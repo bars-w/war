@@ -11,7 +11,7 @@ function weather(scene, p) {
   halo(scene, 1510, -511, -76, 163, 40, 0x1bdfff, 0.76);
   const scope = new T.Group();
   scene.add(scope);
-  scope.position.set(1510, -460, -109);
+  scope.position.set(1510, -441, -109);
   const globe = new T.Mesh(
     new T.SphereGeometry(36, 36, 22),
     new T.ShaderMaterial({
@@ -27,7 +27,7 @@ function weather(scene, p) {
         float grid=1.-smoothstep(.0,1.1,min(lines.x,lines.y));
         float rim=pow(1.-abs(normalize(eye).z),1.85);
         float bright=clamp(.65*grid+rim,0.,1.);
-        gl_FragColor=vec4(mix(vec3(.015,.23,.42),vec3(.49,1.,1.),bright),.42+.54*bright);
+        gl_FragColor=vec4(mix(vec3(.015,.23,.42),vec3(.49,1.,1.),bright),.29+.46*bright);
       }`,
     }),
   );
@@ -46,7 +46,7 @@ function weather(scene, p) {
   halo(probe, 0, 0, 1, 29, 25, 0xffcf82);
   return (t) => {
     globe.rotation.set(0.24, t * 0.39, 0.32);
-    scope.position.y = -460 + 2.7 * Math.sin(t * 1.6);
+    scope.position.y = -441 + 2.7 * Math.sin(t * 1.6);
     probe.position.set(49 * Math.cos(t * 1.13), 49 * Math.sin(t * 1.13), 0);
   };
 }
@@ -81,6 +81,8 @@ function vents(scene, p) {
     [2527, 637],
     [827, 914],
     [2814, 907],
+    [2220, 922],
+    [2460, 922],
     [3677, 914],
   ];
   const steam = new T.InstancedMesh(

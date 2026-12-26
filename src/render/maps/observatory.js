@@ -140,9 +140,15 @@ export function skyline(scene, p) {
 export function turbine(scene, p) {
   const x = 2340,
     y = 511,
-    z = -99;
+    z = -109;
   // Static concentric casing, a recessed impeller and a separate drive shaft.
   p.pin(x, y, z - 52, 283, 32, 0x102032);
+  p.rim(x, y, z - 15, 146, 146, 0x11182a);
+  p.rim(x, y, z + 6, 143, 143, 0x303f54);
+  for (const sign of [-1, 1]) {
+    p.bar(x + sign * 114, y + 84, x + sign * 157, 678, -92, 25, 41, 0x192334);
+    p.box(x + sign * 157, 672, -86, 51, 24, 56, 0x313950);
+  }
   for (const [r, c] of [
     [139, 0x151723],
     [133, 0x507477],
@@ -198,11 +204,11 @@ export function turbine(scene, p) {
     [13, 81, 0x121a2d],
     [21, 66, 0x47757b],
     [26, 47, 0x122431],
-    [29, 27, 0xff8935],
-    [31, 13, 0xffeda8],
+    [29, 27, 0xb26b32],
+    [31, 13, 0xffce84],
   ])
     p.pin(x, y, z + depth, d, 10, color, depth >= 29);
-  halo(scene, x, -y, z + 42, 145, 145, 0xff6d22, 0.67);
+  halo(scene, x, -y, z + 42, 97, 97, 0xff6d22, 0.32);
   return (t) => {
     wheel.rotation.z = t * 0.74;
   };

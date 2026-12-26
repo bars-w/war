@@ -56,6 +56,20 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
   g.scale(state.zoom, state.zoom);
   g.translate(-X, -Y);
   const labels = [];
+  const centers = P.filter((a) => !a.dead).map((a) => ({
+    x: (a.x - X) * state.zoom,
+    y: (a.y - Y - hitHeight(a) * 0.55) * state.zoom,
+  }));
+  function occupied(x, y) {
+    if (Math.abs(x - mx) < 62 && Math.abs(y - my) < 35) return true;
+    if (y < 148 && (x < 315 || x > 1021 || Math.abs(x - 640) < 184))
+      return true;
+    return centers.some(
+      (c) =>
+        Math.abs(x - c.x) < 39 + 16 * state.zoom &&
+        Math.abs(y - 6 - c.y) < 11 + 26 * state.zoom,
+    );
+  }
   for (const a of P) {
     if (a.dead) continue;
     const f = tint(a.r);
@@ -68,20 +82,39 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
       g.restore();
       continue;
     }
-    const [tx, ty] = placeTag(labels, sx, sy);
+    const crowded =
+      centers.filter(
+        (c) =>
+          Math.abs(sx - c.x) < 74 && Math.abs(sy + 39 * state.zoom - c.y) < 70,
+      ).length > 1;
+    const compact = a !== p && (crowded || state.zoom < 1.2);
+    const [tx, ty] = placeTag(labels, sx, sy, occupied);
     labels.push([tx, ty]);
     const x = tx - sx,
       y = ty - sy;
-    if (x || y) line(x, y + 7, 0, 14, f + "ad", 1);
+    if (x || y) {
+      line(x, y + 6, 0, 10, ink, 3);
+      line(x, y + 6, 0, 10, f, 1.4);
+    }
     g.font = "bold 12px Arial";
     const tagWidth = cl(g.measureText(a.name).width + 14, 64, 84);
-    box(x - tagWidth / 2, y - 18, tagWidth, 17, "#030e19b8");
+    if (!compact) box(x - tagWidth / 2, y - 18, tagWidth, 17, "#030e19b8");
     box(x - 32, y - 1, 64, 9, ink);
     box(x - 31, y, (62 * a.hp) / a.max, 3, a === p ? white : tint(a.r));
     box(x - 31, y + 4, (62 * a.armor) / a.cap, 2, a.r ? "#ff9865" : "#53aaff");
     g.shadowColor = "black";
     g.shadowBlur = 4;
-    txt(a.name, x, y - 5, 12, a === p ? white : f, "center", 78);
+    if (!compact) txt(a.name, x, y - 5, 12, a === p ? white : f, "center", 78);
+    // Different shapes retain friend/foe and third-team identity without hue.
+    if (a !== p) {
+      const px = x - 31,
+        py = y + 3;
+      dot(px, py, 7, ink);
+      if (a.r === 1) poly(f, px - 5, py - 4, px + 5, py - 4, px, py + 5);
+      else if (a.r === 2)
+        poly(f, px, py - 5, px + 5, py, px, py + 5, px - 5, py);
+      else dot(px, py, 3.8, f);
+    }
     g.shadowBlur = 0;
     if (a === p && p.reload > 0) {
       g.beginPath();
@@ -96,7 +129,12 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
       );
       g.stroke();
     }
-    if (a === p) poly(blue, x - 6, y - 28, x + 6, y - 28, x, y - 22);
+    if (a === p) {
+      for (const s of [-1, 1]) {
+        line(x + s * 10, y - 29, x, y - 22, ink, 7);
+        line(x + s * 10, y - 29, x, y - 22, blue, 4);
+      }
+    }
     g.restore();
   }
   g.restore();
@@ -479,7 +517,12 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
           "left",
         );
         progress(zone, 660, 627, 180);
-      } else if (!p.dead && t > rule.seconds - 10 && !scoreboard) {
+      } else if (
+        !p.dead &&
+        t > rule.seconds - 7 &&
+        !scoreboard &&
+        !control.points.some((z) => z.owner === 0)
+      ) {
         panel(464, 601, 352, 43);
         txt("ЗАЙМИТЕ ЗОНУ НА 3 СЕКУНДЫ", 640, 619, 14, white);
         txt(
@@ -791,8 +834,8 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
       }
     }
     for (let i of [-1, 1]) {
-      for (let w of [4, 2]) {
-        let f = w === 4 ? ink : white;
+      for (let w of [5, 2]) {
+        let f = w === 5 ? "#030811" : white;
         const spread = p.recoil * 0.84;
         line(mx + (7 + spread) * i, my, mx + (16 + spread) * i, my, f, w);
         line(mx, my + (7 + spread) * i, mx, my + (16 + spread) * i, f, w);
@@ -801,7 +844,14 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
         for (let j of [-1, 1])
           line(mx + 7 * i, my + 7 * j, mx + 15 * i, my + 15 * j, gold, 3);
     }
-    dot(mx, my, 2, blue);
+    g.beginPath();
+    g.arc(mx, my, 2.8, 0, 2 * Math.PI);
+    g.strokeStyle = ink;
+    g.lineWidth = 3;
+    g.stroke();
+    g.strokeStyle = mark > 0 ? gold : blue;
+    g.lineWidth = 1.5;
+    g.stroke();
   }
   if (map || scoreboard)
     overlays(state, pen, { mx, my, map, scoreboard }, rule);

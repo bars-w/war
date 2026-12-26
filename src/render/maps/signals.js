@@ -71,8 +71,8 @@ export function signals(scene, p) {
   const cones = new T.InstancedMesh(geo, lamp, lamps.length);
   const s = new T.Object3D();
   lamps.forEach(([x, y], i) => {
-    const cool = y > 860 || (x > 1300 && x < 1700);
-    const tint = cool ? 0x75ddff : 0xffae56;
+    const cool = y > 860 ? x < 2820 : x > 1300 && x < 1700;
+    const tint = cool ? (y > 860 && x < 1650 ? 0x57d8b8 : 0x75ddff) : 0xffae56;
     const h = y > 860 ? 118 : 204;
     p.box(x, y - 6, -69, 50, 10, 16, dark);
     p.glow(x, y, -65, 36, 3, 12, cool ? 0xc1faff : 0xffedb5);

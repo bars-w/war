@@ -396,7 +396,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     $("kit").append(btn);
   }
   try {
-    cast.skin = platform.storage.getItem("sector07.skin") !== "base";
+    cast.skin = platform.storage.getItem("sector07.skin") === "named";
   } catch {
     /* local files may have no persistent storage */
   }

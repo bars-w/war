@@ -282,3 +282,12 @@ test("D-23 trained dome protects allies, slows exposed enemies and leaves invuln
     );
   }
 });
+
+test("labels avoid the reticle and use separate fallback slots in a full HUD", () => {
+  const blocked = (x, y) => Math.abs(x - 640) < 60 && Math.abs(y - 310) < 40;
+  const first = placeTag([], 640, 310, blocked);
+  assert.ok(!blocked(...first));
+  const second = placeTag([first], 640, 310, () => true);
+  const third = placeTag([first, second], 640, 310, () => true);
+  assert.notDeepEqual(third, second);
+});

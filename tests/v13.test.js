@@ -137,3 +137,17 @@ test("Retired matches stay archived when the active map migrates", () => {
   assert.equal(saved.levelId, "ridge");
   assert.equal(restore(saved).history[0].levelId, null);
 });
+
+test("the camera leads a rising character but settles on the original sight line", () => {
+  const player = { x: 2340, y: 572, v: 0, level: ridge };
+  const view = { X: 1800, Y: 340, zoom: 1.83 };
+  function track(v) {
+    player.v = v;
+    for (let i = 0; i < 320; i++) follow(view, player, 1 / 180, 640, 360, 1.83);
+    return (player.y - view.Y) * view.zoom;
+  }
+  const rest = track(0),
+    air = track(-720);
+  assert.ok(air > rest + 40 && air < rest + 95);
+  assert.ok(Math.abs(track(0) - rest) < 1);
+});

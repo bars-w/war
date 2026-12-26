@@ -1,3 +1,4 @@
+import { icon } from "../components/icons.js";
 import { preview } from "../components/previews.js";
 import { spec } from "../../game/progression/career.js";
 import { loadout } from "../../data/data.js";
@@ -176,7 +177,7 @@ export function library(
             ),
           );
         }
-        if (compare.children.length) detail.append(compare);
+        if (compare.children.length) detail.insertBefore(compare, grid);
       }
     }
     const desc = el(
@@ -210,6 +211,21 @@ export function library(
       btn.onclick = () => onEquip(row.ID, slot, dest);
       detail.append(btn);
     } else if (g) {
+      const badge = el("div", "", "gearBadge");
+      badge.innerHTML = icon(
+        {
+          s120: "helmet",
+          s130: "shield",
+          s140: "armor",
+          s150: "watch",
+          s180: "pack",
+          s190: "boot",
+          s168: "helmet",
+          s169: "paint",
+          mod: "gear",
+        }[g.socket] ?? "bolt",
+      );
+      detail.insertBefore(badge, desc);
       const installed = kit.gear[g.socket],
         active = installed === row.ID;
       detail.append(

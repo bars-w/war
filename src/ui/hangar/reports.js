@@ -40,10 +40,22 @@ export function reports({
         )
         .join("") +
       '</div><h3>Последние бои</h3><div id="records"></div></div>';
+    const progress = contracts.map((_, i) => contractProgress(p, i));
+    const closest = progress
+      .filter((q) => !q.done && !q.ready && q.current > 0)
+      .sort((a, b) => b.current / b.target - a.current / a.target)[0];
     contracts.forEach(([name, desc, , , , again, symbol], i) => {
-      const { current, target, reward, done, ready } = contractProgress(p, i);
+      const { current, target, reward, done, ready } = progress[i];
       const line = document.createElement("div");
-      line.className = "mission";
+      line.className =
+        "mission" +
+        (ready
+          ? " ready"
+          : done
+            ? " completed"
+            : progress[i] === closest
+              ? " nearest"
+              : "");
       line.innerHTML =
         icon(symbol) +
         "<div><b>" +

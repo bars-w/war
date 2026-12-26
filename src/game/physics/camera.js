@@ -8,8 +8,11 @@ export function follow(view, p, dt, mx, my, zoom) {
     h = 720 / view.zoom;
   const lead = ((cl(mx, 0, 1280) - 640) * 0.31) / view.zoom,
     offset = ((cl(my, 0, 720) - 360) * 0.23) / view.zoom;
+  // Lead an ascent enough to keep the head and team marker below the score.
+  // Limit the lead at high zoom so the take-off platform stays in frame.
+  const rise = cl(-(p.v ?? 0) * 0.083, 0, 94 / view.zoom);
   const dx = cl(p.x - w / 2 + lead, 0, W - w),
-    dy = cl(p.y - h * 0.575 + offset, 0, H - h);
+    dy = cl(p.y - h * 0.575 + offset - rise, 0, H - h);
   view.X = cl(view.X + (dx - view.X) * (1 - Math.exp(-11 * dt)), 0, W - w);
   view.Y = cl(view.Y + (dy - view.Y) * (1 - Math.exp(-12 * dt)), 0, H - h);
 }

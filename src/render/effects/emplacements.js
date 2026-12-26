@@ -1,5 +1,5 @@
 import * as T from "three";
-import { joint, halo } from "../engine/finish.js";
+import { joint, halo, kit } from "../engine/finish.js";
 import { instance } from "../../resources/assets.js";
 import { catalog } from "../../data/catalog.mjs";
 import { sampler } from "../characters/fitting.mjs";
@@ -41,12 +41,52 @@ function construct(scene, type, team) {
     );
     mount.add(dome, rim);
   }
+  const display = joint(mount);
+  const marker = kit(display, false);
+  if (type === 1 || type === 2) {
+    // At ground level the trigger is limited to 15 metres each side.
+    for (const s of [-1, 1]) {
+      marker.box(s * 44, 4, 10, 2, 8, 1, color);
+      marker.box(s * 41, 7, 10, 7, 2, 1, color, s * 0.48);
+      for (let j = 0; j < 4; j++)
+        marker.box(s * (18 + j * 6), 1, 8, 3, 1.4, 1, color);
+    }
+  } else if (type === 4) {
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 8; j++) {
+        const t = j * 0.176;
+        marker.box(
+          s * 90 * Math.cos(t),
+          90 * Math.sin(t),
+          0,
+          1.1,
+          7,
+          1,
+          "#69e7b5",
+          s * t,
+        );
+      }
+      marker.box(59 * s, 12, 4, 11, 3, 1, "#75ffd2");
+      marker.box(59 * s, 12, 4, 3, 11, 1, "#75ffd2");
+    }
+  } else if (type === 0) {
+    marker.box(39, 0, 6, 15, 1.45, 1, "#ffb454");
+    marker.box(51, 0, 6, 4, 1.45, 1, "#ffde82");
+  }
+  marker.finish();
   return {
     mount,
     draw(d) {
       mount.visible = true;
       mount.position.set(d.x, -d.y, -8);
       const age = [10, 16, 16, 8, 11][type] - d.life;
+      display.visible = age >= unfold.duration;
+      if (type === 0) {
+        display.position.y = 32;
+        display.rotation.z = -(d.angle ?? 0);
+      } else if (type === 1 || type === 2) {
+        display.visible = d.wait <= 0 || Math.sin(age * 17) > 0;
+      }
       if (age < unfold.duration) sample(unfold.name, age);
       else {
         sample(idle.name, (age - unfold.duration) % idle.duration);

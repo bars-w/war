@@ -71,22 +71,27 @@ export function effects(scene) {
     scene.add(l);
     return l;
   });
-  return function paint(state, menu) {
+  return function paint(state, menu, rigs = []) {
     const { B, F, P, events, X, Y, zoom } = state;
     devices(state.devices, menu);
     shock(menu ? [] : events);
     const flashes = [];
     for (let pool of [shine, solids, mist, ring]) pool.reset();
     if (!menu) {
-      for (let a of P) {
+      for (const [index, a] of P.entries()) {
         if (a.dead) continue;
         let x = a.x + Math.cos(a.ang) * 35,
           y = a.y - lineOfFire(a) + Math.sin(a.ang) * 35;
         if (a.flash > 0) {
+          const marker = rigs[index]?.muzzlePosition?.();
+          if (marker) {
+            x = marker.x;
+            y = -marker.y;
+          }
           const pump = a.flash / 0.06;
           flashes.push({ x, y, i: 3720 * pump });
-          shine.draw(x, y, 19, 107, 9, -a.ang, 0xff9638, pump);
-          shine.draw(x, y, 20, 53, 49, -a.ang, 0xffad43, pump * 0.55);
+          shine.draw(x, y, 19, 72, 7, -a.ang, 0xff9638, pump);
+          shine.draw(x, y, 20, 39, 36, -a.ang, 0xffad43, pump * 0.41);
         }
         if (a.dash > 0) {
           const angle = Math.atan2(-a.dv, a.du);
@@ -356,7 +361,9 @@ export function effects(scene) {
         }
         const fade = Math.max(0, 1 - t * 2.7);
         if (fade > 0) {
-          flashes.push({ x, y, i: 15600 * fade });
+          // Keep the expanding rim and travelling sparks legible after the flash.
+          const core = fade * fade * fade;
+          flashes.push({ x, y, i: 8600 * core });
           const r = 133 * (e.scale ?? 1) * (1 - Math.exp(-11 * t));
           ring.draw(x, y, 12, r, r, 0, 0xffb66e, fade * 0.52);
           for (let i = 0; i < 12; i++) {
@@ -365,25 +372,16 @@ export function effects(scene) {
               x + 0.5 * r * Math.cos(angle),
               y - 0.5 * r * Math.sin(angle),
               23,
-              2 * r,
-              16,
+              1.28 * r,
+              8,
               angle,
               0xff8e36,
-              fade * 0.48,
+              fade * 0.29,
             );
           }
-          shine.draw(x, y, 30, 275, 189, 0, 0xff6826, fade * 0.54);
-          shine.draw(
-            x,
-            y,
-            32,
-            191 * fade,
-            145 * fade,
-            0,
-            0xffec96,
-            fade * 1.36,
-          );
-          shine.draw(x, y, 33, 500 * fade, 23, 0, 0xffc777, fade);
+          shine.draw(x, y, 30, 188, 118, 0, 0xff6826, fade * 0.34);
+          shine.draw(x, y, 32, 118 * fade, 86 * fade, 0, 0xffec96, core * 1.03);
+          shine.draw(x, y, 33, 233 * fade, 11, 0, 0xffc777, core);
         }
         for (let i = 0; i < 14; i++) {
           let angle = 2.4 * i,
@@ -395,11 +393,11 @@ export function effects(scene) {
               u,
               v,
               17,
-              76 * fade + 14,
-              63 * fade + 13,
+              44 * fade + 10,
+              14 * fade + 6,
               angle,
               0xff9430,
-              fade * 1.6,
+              fade * 0.92,
             );
           if (t > 0.03 && t < 1)
             mist.draw(

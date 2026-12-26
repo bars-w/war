@@ -321,3 +321,43 @@ test("a blade trail follows the tip and never bridges a camera cut or weapon swa
   paint(null, 1.16, 0, false);
   assert.equal(mesh.visible, false);
 });
+
+test("planted toes stay within three screen pixels during a level stride", async () => {
+  const { contacts, footwork, plant } =
+    await import("../src/render/characters/footwork.js");
+  const { strideRate } = await import("../src/game/characters/motion.js");
+  for (const [h, id] of slots.entries()) {
+    const asset = await load(id + "_Distance");
+    const clips = new Map(asset.animations.map((c) => [c.name, c]));
+    const body = sampler(asset),
+      centers = contacts(body, clips);
+    const unit = h === 3 ? 34.8 : 37;
+    for (const name of Object.keys(centers)) {
+      const advance = footwork(),
+        a = {
+          h,
+          phase: 0,
+          crouch: +(name === "CH_CROUCH_MOVE"),
+          u: name === "CH_RUN_B" ? -300 : 300,
+          face: 1,
+        };
+      const length = advance(a, name, true).length;
+      for (const [j, side] of ["R", "L"].entries()) {
+        const points = [];
+        for (let i = 10; i <= 40; i++) {
+          const distance = length * (j * 0.5 + i / 100);
+          a.phase = Math.abs(distance) * strideRate * (1 + 1.85 * a.crouch);
+          const step = advance(a, name, false);
+          body.sample(name, step.fraction * clips.get(name).duration);
+          plant(body.nodes, step, unit, centers[name]);
+          points.push(
+            distance +
+              body.nodes["Toe" + side].getWorldPosition(new Vector3()).z * unit,
+          );
+        }
+        const drift = 1.83 * (Math.max(...points) - Math.min(...points));
+        assert.ok(drift <= 3, id + " " + name + " " + side + " " + drift);
+      }
+    }
+  }
+});

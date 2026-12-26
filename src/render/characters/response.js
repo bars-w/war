@@ -29,6 +29,8 @@ export function response(n) {
   const follow = follower(21),
     lean = follower(18),
     kick = follower(42);
+  const thrust = follower(17),
+    surge = follower(24);
   const trail = [follower(18), follower(15), follower(14), follower(12)];
   const hair = [n.HairHigh, n.HairMid, n.HairLow, n.HairTip];
   const hems = ["L", "R"].map((s) => [
@@ -48,6 +50,8 @@ export function response(n) {
     const aim = follow(special ? 0 : clamp(pitch / 1.2), dt);
     const drive = lean(acceleration, dt);
     const shot = kick(sat(a.recoil / 7), dt);
+    const lift = thrust(a.jet && !a.ground ? 1 : 0, dt);
+    const dash = surge(a.dash > 0 ? 1 : 0, dt);
     const impact = sat(a.hit / 0.13);
     const rhythm = time * 3.1 + a.i * 2.7;
     const breath = sin(rhythm);
@@ -68,7 +72,38 @@ export function response(n) {
         );
       }
     }
-    if (special) return;
+    if (special) {
+      if (a.h === 1 && a.wall && !a.dead) {
+        n.Spine.rotateX(0.13);
+        n.Head.rotateX(-0.09);
+      }
+      return;
+    }
+    const calm = a.ground && !a.land && !a.slash ? 1 - sat(abs(a.u) / 145) : 0;
+    const stance = [-0.06, 0.038, 0.15, 0.08][a.h] * calm;
+    n.Spine.rotateX(stance);
+    n.Head.rotateX(-stance * 0.78);
+    n.Chest.rotateY([-0.07, 0.08, -0.14, 0.13][a.h] * calm);
+    if (a.h === 0) {
+      // The folded vanes fan out behind the coat and trail the shoulder on lift.
+      for (const [sign, s] of [
+        [-1, "R"],
+        [1, "L"],
+      ]) {
+        n["Hem" + s].rotateZ(sign * (0.13 + lift * 0.14));
+        n["Wing" + s].rotateX(0.19 * (1 - lift));
+      }
+    } else if (a.h === 1) {
+      n.HairHigh.rotateX(0.16);
+      n.HairLow.rotateX(0.13);
+    } else if (a.h === 2) {
+      n.Spine.rotateX(0.18 * dash);
+      n.HairRoot.rotateX(0.16 * dash - 0.1 * drive);
+      if (!a.dash) n.Chest.rotateX(-0.26 * dash);
+    } else {
+      n.Chest.rotateX(-0.12 * lift);
+      n.Spine.rotateX(0.16 * compression);
+    }
     // The spine absorbs the first impulse. Head tracking continues through a stride.
     if (a.slash > 0) {
       const { wind, cut, lunge } = bladeMotion(a.slash);
@@ -78,7 +113,9 @@ export function response(n) {
       n.Spine.rotateX(-0.11 * wind + 0.16 * lunge);
       n.Head.rotateY(-0.74 * turn);
     }
-    const recoil = shot * 0.135 + impact * 0.12;
+    const recoil =
+      shot * (a.gun === 4 ? 0.068 : a.gun === 1 || a.gun === 2 ? 0.2 : 0.128) +
+      impact * 0.12;
     n.Spine.rotateX(0.105 * drive - 0.44 * recoil + 0.012 * breath);
     n.Chest.rotateX(-0.56 * recoil - 0.115 * aim + 0.012 * sin(rhythm - 0.5));
     n.Chest.rotateY(0.075 * shot - 0.09 * impact);
@@ -141,7 +178,7 @@ export function incline(n, slope) {
 }
 
 export function expression(body, a, time, age) {
-  const blink = (time + 0.74 + a.i * 0.39) % 3.47;
+  const blink = (time + 0.74 + a.i * 0.39) % [3.47, 3.04, 2.71, 3.92][a.h];
   if (a.hit > 0) body.overlay("Face_Pain", 0.39 - a.hit);
   else if (blink < 0.19) body.overlay("Face_Blink", blink);
   else if (a.dash > 0 || a.flip > 0 || a.jet || a.land > 0)
@@ -149,6 +186,9 @@ export function expression(body, a, time, age) {
   else if (a.aimDemo || a.recoil > 0 || a.reload > 0)
     body.overlay("Face_Focus", min(0.84, age + 0.35));
   else if (a.relaxed)
-    body.overlay("Face_Smile", min(1.7, (time + a.h * 1.1) % 8));
+    body.overlay(
+      a.h === 1 || a.h === 3 ? "Face_Focus" : "Face_Smile",
+      min(1.7, (time + a.h * 1.1) % 8),
+    );
   else body.overlay("Face_Blink", 0.19);
 }

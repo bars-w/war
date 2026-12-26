@@ -1,3 +1,4 @@
+import { gallery } from "./gallery.js";
 import { instruments } from "./station.js";
 import { crane } from "./freight.js";
 import { garden } from "./garden.js";
@@ -43,6 +44,7 @@ export function observatory(scene, level) {
   const petals = garden(scene);
   const hoist = crane(scene);
   const operate = instruments(scene, p);
+  gallery(scene, p, level);
   function room(x, bottom, w, h, tile, z = -160, atlas = "station") {
     finish.wall(
       atlas,
@@ -52,8 +54,8 @@ export function observatory(scene, level) {
       z,
       w,
       h,
-      0xcacddf,
-      0x8186a2,
+      x === 1510 ? 0x92acbc : 0xbfc6d7,
+      bottom === 1095 ? 0x667987 : 0x707792,
     );
     for (const s of [-1, 1]) {
       const a = x + (s * w) / 2;
@@ -73,9 +75,9 @@ export function observatory(scene, level) {
       1095,
       360,
       338,
-      i % 3 === 0 ? 3 : 2,
+      i === 6 ? 3 : 2,
       -236,
-      i % 3 === 0 ? "station" : "rooms",
+      i === 6 ? "station" : "rooms",
     );
   }
   room(221, 917, 490, 364, 2, -160);
@@ -124,11 +126,11 @@ export function observatory(scene, level) {
       box(x + dx, (top + 1010) / 2, -112, 13, 1010 - top, 26, red);
       tube(x + dx + 9, top, x + dx + 9, 989, -97, 5, steel);
     }
-    for (let y = top; y < 980; y += 102) {
+    for (let y = top; y < 885; y += 108) {
       bar(x - 37, y, x + 37, y + 102, -119, 9, 12, ink);
-      bar(x + 37, y, x - 37, y + 102, -125, 7, 10, red);
+      if (y < 375) bar(x + 37, y, x - 37, y + 102, -125, 6, 10, 0x553941);
       box(x, y, -103, 102, 12, 33, ink);
-      glow(x, y, -85, 23, 3, 2, gold);
+      if (y === top) glow(x, y, -85, 23, 3, 2, gold);
     }
   }
   for (const [a, y, b, v, d, kind] of level.floors) {
@@ -163,21 +165,13 @@ export function observatory(scene, level) {
         box(x, y - 0.45, 32, 14, 0.62, 3, 0xe8a23b);
     }
     if (kind === "roof" || kind === "base") continue;
-    for (const off of [16, 36])
-      tube(
-        a,
-        y - off,
-        b,
-        v - off,
-        -55,
-        off === 36 ? 4 : 2,
-        off === 36 ? red : steel,
-      );
+    for (const off of [13, 27])
+      tube(a, y - off, b, v - off, -55, off === 27 ? 2.8 : 1.4, 0x343b53);
     for (let j = 0; j <= Math.ceil(w / 68); j++) {
       const k = j / Math.ceil(w / 68),
         x = a + w * k,
         h = y + (v - y) * k;
-      box(x, h - 16, -55, 4, 41, 6, ink);
+      box(x, h - 13, -55, 3, 31, 6, ink);
       if (j % 3 === 1) {
         glow(x, h + d - 1, 27, 34, 4, 8, ivory);
         halo(scene, x, -h - d, 41, 116, 48, 0xff882a, 0.65);
@@ -201,14 +195,13 @@ export function observatory(scene, level) {
       box(x, h + 46, -128, 7, 112, 8, ink);
       glow(x, h - 9, -125, 7, 4, 9, gold);
     }
-    for (const sag of [34, 48])
-      p.path(
-        (k) => [a + (b - a) * k, y + (v - y) * k + sag * 4 * k * (1 - k)],
-        14,
-        -133,
-        2.6,
-        ink,
-      );
+    p.path(
+      (k) => [a + (b - a) * k, y + (v - y) * k + 156 * k * (1 - k)],
+      14,
+      -133,
+      2.6,
+      ink,
+    );
   }
   // Suspension cables, saddle and cabin all lie behind the roof silhouettes.
   const cableHeight = (x) => 104 + (x - 2940) * 0.087;
@@ -242,11 +235,11 @@ export function observatory(scene, level) {
   car.finish();
   // Uneven utility runs break up the repeating service galleries.
   for (const [x, u, h] of [
-    [0, 790, 916],
+    [0, 790, 861],
     [1020, 1630, 875],
     [1880, 2780, 816],
-    [2830, 3600, 909],
-    [3890, 4680, 934],
+    [2830, 3600, 829],
+    [3890, 4680, 827],
   ]) {
     for (const off of [0, 22]) {
       const c = off ? 0x2d6871 : red;

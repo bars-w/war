@@ -13,7 +13,8 @@ export function inspection() {
     zero = 0,
     last = 0,
     distance = 0,
-    framing = 0;
+    framing = 0,
+    shopping = false;
   const cameras = [...document.querySelectorAll("#framing button")];
   const frame = (n) => {
     framing = n;
@@ -68,7 +69,11 @@ export function inspection() {
       if (w === 9 && action === 3) buttons[2].click();
     }
     const dt = time - last,
-      alpha = !last || dt < 0 || dt > 0.2 ? 1 : 1 - Math.exp(-dt * 20);
+      alpha =
+        !last || shopping !== !!options.shopping || dt < 0 || dt > 0.2
+          ? 1
+          : 1 - Math.exp(-dt * 20);
+    shopping = !!options.shopping;
     last = time;
     const elapsed = time - zero;
     const run = action === 1,
@@ -106,7 +111,7 @@ export function inspection() {
       (model(options, w).FireRate *
         (options.previewSlot === 1 ? (options.bonus?.interval ?? 1) : 1));
     const rate = model(options, w).ReloadTime * (options.reloadFactor || 1);
-    const depth =
+    const framingDepth =
       (framing === 1
         ? 52
         : framing === 2
@@ -129,9 +134,14 @@ export function inspection() {
                       ? 145
                       : w === 6
                         ? 110
-                        : options.center
+                        : options.center || options.shopping
                           ? 118
                           : 99) + distance;
+    const longGun = w !== 4 && w !== 9;
+    const depth =
+      shopping && framing !== 1 && longGun
+        ? Math.max(framingDepth, w === 1 || w === 3 || w === 6 ? 157 : 133)
+        : framingDepth;
     const full = depth >= 145 && !hang;
     const cam = camera.position;
     cam.x +=
@@ -143,7 +153,7 @@ export function inspection() {
               ? -0.015
               : -0.052
           : options.shopping
-            ? 0.27
+            ? 0.222
             : 0.24) -
         (framing === 1 ? 2 : 0) -
         cam.x) *

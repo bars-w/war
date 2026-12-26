@@ -9,8 +9,8 @@ const series = {
   trim: [0.34, 0.4, 0.06, 36, 0, 0],
   cloth: [0.39, 0.31, 0.041, 18, 1, 0],
   jersey: [0.47, 0.36, 0.069, 26, 1, 0],
-  nylon: [0.31, 0.53, 0.28, 65, 1, 0],
-  satin: [0.42, 0.51, 0.21, 39, 1, 0],
+  nylon: [0.31, 0.43, 0.14, 65, 1, 0],
+  satin: [0.42, 0.49, 0.16, 39, 1, 0],
   hose: [0.34, 0.24, 0.055, 20, 1, 0],
   rubber: [0.36, 0.24, 0.072, 28, 0, 0],
   lacquer: [0.33, 0.68, 0.5, 103, 0, 0],
@@ -57,13 +57,18 @@ export function shade(model) {
     });
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader =
-        "varying vec3 rest;\n" +
-        shader.vertexShader.replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\nrest=position;",
-        );
+        "varying vec3 rest; varying vec2 worldXY;\n" +
+        shader.vertexShader
+          .replace(
+            "#include <project_vertex>",
+            "#include <project_vertex>\n worldXY=(modelMatrix * vec4(transformed,1.)).xy;",
+          )
+          .replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\nrest=position;",
+          );
       shader.fragmentShader =
-        "varying vec3 rest;\n" +
+        "varying vec3 rest; varying vec2 worldXY;\n" +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
@@ -96,6 +101,13 @@ export function shade(model) {
     lit+=${rim}*edge*mix(vec3(.55,.225,.08),vec3(.14,.41,.69),smoothstep(-.5,.4,n.x));
     lit*=mix(1.-.44*(1.-${face}),1.,smoothstep(.02,.16,ndv));
     ${["liner", "eyes", "glint"].includes(name) ? "lit=base*" + ambient + ";" : ""}
+    // Reflected light in the arena. The showroom lies above the first deck.
+    float field=smoothstep(50.,180.,-worldXY.y);
+    float amber=smoothstep(2520.,3090.,worldXY.x);
+    vec3 bounce=mix(vec3(.08,.38,.53),vec3(.62,.24,.055),amber);
+    float fresnel=1.-smoothstep(.0,.38,ndv);
+    lit+=field*(.075*base+.53*edge)*bounce;
+    lit=mix(lit,vec3(.008,.015,.045),field*.58*fresnel);
     outgoingLight=lit;
     #include <opaque_fragment>
    `,

@@ -100,19 +100,18 @@ export function bindModes(actions) {
       "rules",
       levels.length > 1 ? "Выбор карты" : "Об арене",
       course
-        ? `<div id="maps"></div><p><b>Забег • ${info[actions.p.hero][0]}</b><br>Выберите арену. Пройдите точки по порядку, начиная с A.</p><div class="guide">Наведите на карту для просмотра схемы. Голубые стрелки отмечают трамплины.</div>`
+        ? `<div id="maps"></div><p><b>Забег • ${info[actions.p.hero][0]}</b><br>Выберите арену. Пройдите точки по порядку, начиная с A.</p><div class="guide">Голубые стрелки отмечают трамплины. Ромбы показывают порядок прохождения.</div>`
         : `<div id="maps"></div><p><b>${rules[actions.p.gameType].name}　 /　 ${formatMode(actions.p.gameType)}</b><br>
     ${rules[actions.p.gameType].detail}</p>
-    <div class="guide">Наведите на карту, чтобы увидеть схему.　 <kbd>Пробел</kbd> Прыжок с трамплина　 <kbd>S</kbd> / <kbd>C</kbd> Пройти под вентиляцией</div>`,
+    <div class="guide">Голубые стрелки отмечают трамплины.　 <kbd>Пробел</kbd> Прыжок с трамплина　 <kbd>S</kbd> / <kbd>C</kbd> Пройти под вентиляцией</div>`,
     );
     for (const level of levels) {
       const chosen = actions.p.levelId === level.id;
       const card = button(
         "map-" + level.id,
         `<div class="location"><img alt="" src="${url("maps/map-" + level.id)}">
-       ${briefingMap(level, dom)}
        <strong>${level.name}<small>${chosen ? "✓ ВЫБРАНА" : level.id === "ridge" ? "НОВАЯ" : ""}</small></strong></div>
-       <span>${course ? level.team : dom ? level.route : level.team}</span>`,
+       <span>${briefingMap(level, dom)}${course ? level.team : dom ? level.route : level.team}</span>`,
         () => {
           actions.p.levelId = level.id;
           persist();
@@ -142,7 +141,11 @@ export function bindModes(actions) {
     );
     panel.append(
       button("startRun", "На старт", beginRun, "primary"),
-      button("chooseRunMap", levels.length > 1 ? "Сменить карту" : "Об арене", () => chooseMap(true)),
+      button(
+        "chooseRunMap",
+        levels.length > 1 ? "Сменить карту" : "Об арене",
+        () => chooseMap(true),
+      ),
     );
   }
   $("trial").onclick = trialInfo;

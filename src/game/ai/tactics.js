@@ -51,9 +51,10 @@ export function waypoint({ p, P, objective: o, control: c, round: r }) {
 }
 
 // Keep nameplates readable even when an entire wave enters at the same edge.
-export function placeTag(taken, x, y) {
+export function placeTag(taken, x, y, blocked = () => false) {
   const anchor = Math.max(45, Math.min(1235, x)),
     base = Math.max(34, Math.min(633, y));
+  let fallback;
   for (const [dx, dy] of [
     [0, 0],
     [-88, 0],
@@ -80,8 +81,10 @@ export function placeTag(taken, x, y) {
       taken.every(
         ([x0, y0]) => Math.abs(tx - x0) >= 86 || Math.abs(ty - y0) >= 38,
       )
-    )
-      return [tx, ty];
+    ) {
+      if (!blocked(tx, ty)) return [tx, ty];
+      fallback ??= [tx, ty];
+    }
   }
-  return [anchor, base];
+  return fallback ?? [anchor, base];
 }

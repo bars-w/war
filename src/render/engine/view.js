@@ -226,7 +226,7 @@ export function createView(canvas) {
     });
     if (!menu) {
       drawBeacons(state.control, time);
-      paint(state, false);
+      paint(state, false, actors);
     }
     renderer.clear();
     if (menu) bay(renderer, time, options.center);

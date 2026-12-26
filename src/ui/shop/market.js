@@ -1,6 +1,7 @@
 import { $, cost, button } from "../components/dom.js";
 import {
   buy,
+  spec,
   toggleItem,
   types,
   catalog,
@@ -29,6 +30,11 @@ export function market({ p, shopState, refresh, persist, toast }) {
     ),
   );
   const list = shop.querySelector(".products");
+  const tip = document.createElement("small");
+  tip.className = "fitTip";
+  let hovered = "",
+    focused = "";
+  const current = spec(p);
   catalog.forEach(([name, type, price, effect, symbol, palette], id) => {
     if (type !== shopState.category) return;
     const owned = p.owned.includes(id),
@@ -105,9 +111,55 @@ export function market({ p, shopState, refresh, persist, toast }) {
       action.title = owned
         ? "Снимите один из имплантов"
         : "Не хватает " + (price - p.credits) + " кредитов";
+    if (type !== 2) {
+      // Preview with a copy only. Hovering never spends credits or changes a kit.
+      const equipped = p.equipped.filter((n) =>
+        type === 0 ? n !== id : catalog[n][1] !== type,
+      );
+      if (!used) equipped.push(id);
+      const next = spec({ ...p, equipped });
+      const attributes = [
+        ["max", "Здоровье"],
+        ["cap", "Щит"],
+        ["pace", "Скорость"],
+        ["regen", "Энергия/с"],
+        ["jumpFactor", "Импульс прыжка"],
+        ["recovery", "Задержка щита, с"],
+        ["switchDuration", "Смена оружия, с"],
+        ["mainReload", "Время перезарядки ×"],
+        ["spread", "Разброс ×"],
+        ["mainFactor", "Урон ×"],
+        ["interval", "Интервал ×"],
+      ];
+      const fmt = (n) => n.toLocaleString("ru", { maximumFractionDigits: 3 });
+      const changes = attributes
+        .filter(([k]) => current[k] !== next[k])
+        .map(
+          ([k, label]) => label + " " + fmt(current[k]) + " → " + fmt(next[k]),
+        );
+      const message = full
+        ? "Освободите слот для импланта"
+        : (used ? "Если снять  ·  " : "Если надеть  ·  ") +
+          changes.join("   /   ");
+      row.onmouseenter = () => {
+        hovered = tip.textContent = message;
+      };
+      row.onmouseleave = () => {
+        hovered = "";
+        tip.textContent = focused;
+      };
+      action.onfocus = () => {
+        focused = tip.textContent = message;
+      };
+      action.onblur = () => {
+        focused = "";
+        tip.textContent = hovered;
+      };
+    }
     row.append(action);
     list.append(row);
   });
+  shop.append(tip);
   shop.insertAdjacentHTML(
     "beforeend",
     "<small>" +

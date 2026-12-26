@@ -3,7 +3,7 @@ import { catalog, heroes } from "./catalog.mjs";
 // Profile IDs are gameplay slots. Preserve the movement, upgrades and saves of v13.
 export const slots = ["Selin", "Noel", "Aira", "Ren"];
 export const names = slots.map((slot) => heroes[slot]);
-export const cast = { skin: true };
+export const cast = { skin: false };
 export function weaponItem(family, spec) {
   const kind = spec.BulletDescription;
   if (family === 9) {

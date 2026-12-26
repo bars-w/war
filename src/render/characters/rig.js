@@ -28,16 +28,16 @@ float h=max(dot(cell,vec2(.5,.866)),cell.x);
 vec3 n=normalize(norm);
 float rim=pow(1.-abs(n.z),2.);
 float edge=smoothstep(.435,.49,h);
-float alpha=.033+rim*.88+edge*(.075+rim*.27);
+float alpha=.012+rim*.78+edge*(.033+rim*.16);
 vec3 light=tint;
 if(dot(incoming,incoming)>.5){
   float facing=dot(n.xy,incoming);
   float arc=smoothstep(.12,.95,facing);
   float wave=1.-smoothstep(.015,.11,abs(facing-(.2+.8*power)));
   light=mix(tint,vec3(1.),.38*rim+.25*wave+.34*broken);
-  alpha=arc*(.10+edge*.49+.45*wave+1.6*rim+.15*broken);
+  alpha=arc*(.035+edge*.32+.31*wave+1.22*rim+.1*broken);
 }
-gl_FragColor=vec4(light,power*alpha);}`,
+gl_FragColor=vec4(light,min(.76,power*alpha));}`,
     }),
   );
 }

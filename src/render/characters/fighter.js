@@ -1,3 +1,4 @@
+import { footwork, plant, contacts } from "./footwork.js";
 import { bladeTrail } from "./sweep.js";
 import { fittings } from "./gear.js";
 import * as T from "three";
@@ -7,7 +8,7 @@ import { lineOfFire } from "../../game/physics/physics.js";
 import { bladeMotion, reloadPose } from "../../game/characters/motion.js";
 import { response, incline, expression } from "./response.js";
 import { defenses } from "./rig.js";
-import { guards, muzzle } from "./hardware.js";
+import { guards, muzzle, barrelKit } from "./hardware.js";
 import { joint } from "../engine/finish.js";
 import { rail } from "../engine/acrobatics.js";
 import { catalog } from "../../data/catalog.mjs";
@@ -51,19 +52,24 @@ function tint(scene, team, style) {
       mat.customProgramCacheKey = source.customProgramCacheKey;
       mat.userData.personal = true;
       const accent = ["metal", "lacquer", "trim"].includes(source.name);
-      mat.color.lerp(new T.Color(palette[+accent]), 0.76).multiplyScalar(1.38);
+      // Retain the costume's values. Faction stripes sit on the shoulder plates.
+      const strength = team ? (accent ? 0.6 : 0.12) : 0.76;
+      mat.color
+        .lerp(new T.Color(palette[+accent]), strength)
+        .multiplyScalar(team ? 1.08 : 1.38);
       copies.set(source, mat);
     }
     o.material = copies.get(source);
   });
 }
 
-function armament(item) {
+function armament(item, spec) {
   const asset = instance(weaponKey(item));
   const { nodes: n, sample } = sampler(asset);
   const magazine = n.Magazine || n.ZNT_Magazine || n.Canister;
   const bolt = n.Bolt || n.ZNT_Bolt || n.Slide;
   const trigger = n.Trigger || n.ZNT_Trigger;
+  if (n.Muzzle) barrelKit(n.Muzzle, item, spec);
   const flash = n.Muzzle && muzzle(n.Muzzle, item);
   let spin = 0,
     speed = 0;
@@ -91,6 +97,7 @@ function armament(item) {
     scene: asset.scene,
     item,
     animate,
+    barrel: n.Muzzle,
     tip: item.type === 2 ? n.Tip : null,
   };
 }
@@ -118,9 +125,12 @@ export function studioFighter(scene, h, team, preview, options) {
   const asset = instance(slots[h] + (preview ? "_Lite" : "_Distance"));
   const body = sampler(asset);
   tint(asset.scene, team, options.bonus?.style);
+  const clips = new Map(asset.animations.map((c) => [c.name, c]));
+  const centers = contacts(body, clips);
+  const advance = footwork();
   stage.add(asset.scene);
   const actuate = guards(body.nodes, h, team, preview);
-  const equipment = fittings(body.nodes, h, preview);
+  const equipment = fittings(body.nodes, h, preview, team);
   const react = response(body.nodes);
   const defend = defenses(root, team);
   const wrist = cuff(body.nodes.WristModule, options.wristId ?? 0);
@@ -130,7 +140,6 @@ export function studioFighter(scene, h, team, preview, options) {
     wall.rotation.y = -PI / 2;
     wall.position.set(-0.22, 0.94, 0.7);
   }
-  const clips = new Map(asset.animations.map((c) => [c.name, c]));
   const weapons = new Map();
   // Save transforms at a clip boundary for a short crossfade before applying IK.
   const bones = Object.values(body.nodes)
@@ -175,13 +184,19 @@ export function studioFighter(scene, h, team, preview, options) {
       start = time;
     }
     const age = time - start;
-    body.sample(name, clipTime(clips.get(name), a, age));
+    const clip = clips.get(name);
+    const step = advance(a, name, reset);
+    body.sample(
+      name,
+      step ? step.fraction * clip.duration : clipTime(clip, a, age),
+    );
     // Sample all secondary motion in the same local frame as the arm solver.
     stage.matrixWorldAutoUpdate = false;
     stage.matrixWorld.identity();
     const slope = defend(a, preview, a.dead > 0);
     const pitch = Math.atan2(-sin(a.ang), abs(cos(a.ang)));
     react(a, time, reset ? null : dt, preview && !a.aimDemo ? 0 : pitch);
+    if (step) plant(body.nodes, step, unit, centers[name]);
     incline(body.nodes, slope);
     if (age < transition) {
       const blend =
@@ -207,7 +222,8 @@ export function studioFighter(scene, h, team, preview, options) {
         : lerp(heading, target, 1 - Math.exp(-dt * 38));
     stage.rotation.set(0, heading, 0);
     if (!weapons.has(a.gun)) {
-      const gun = armament(weaponItem(a.gun, model(options, a.gun)));
+      const spec = model(options, a.gun);
+      const gun = armament(weaponItem(a.gun, spec), spec);
       weapons.set(a.gun, gun);
       stage.add(gun.scene);
     }
@@ -239,7 +255,9 @@ export function studioFighter(scene, h, team, preview, options) {
     body.nodes.Head.rotateX(load.tuck * 0.2);
     body.nodes.Chest.rotateY(load.tuck * 0.13);
     const aim = (preview && !a.aimDemo ? 0 : 1) * (1 - load.tuck);
-    const ready = a.relaxed ? -0.39 + 0.027 * sin(time * 1.6) : -0.26;
+    const ready = a.relaxed
+      ? [-0.32, -0.46, -0.21, -0.38][h] + 0.027 * sin(time * 1.6)
+      : -0.26;
     fit(body.nodes, active.scene, active.item, {
       aim,
       load,
@@ -247,7 +265,8 @@ export function studioFighter(scene, h, team, preview, options) {
       recoil: a.recoil,
       pitch:
         lerp(ready, clamp(pitch, -1.48, 1.48), aim) +
-        a.recoil * 0.009 +
+        a.recoil *
+          (a.gun === 4 ? 0.021 : a.gun === 1 || a.gun === 2 ? 0.012 : 0.007) +
         load.tuck * 0.52 -
         (a.switchTime || 0) * 1.32,
       yaw: (1 - aim) * (0.64 - load.tuck * 0.25),
@@ -260,5 +279,10 @@ export function studioFighter(scene, h, team, preview, options) {
     }
     stage.matrixWorldAutoUpdate = true;
   }
-  return { root, pose };
+  const lampPosition = new T.Vector3();
+  function muzzlePosition() {
+    if (!root.visible || !active?.scene.visible) return null;
+    return active.barrel?.getWorldPosition(lampPosition);
+  }
+  return { root, pose, muzzlePosition };
 }

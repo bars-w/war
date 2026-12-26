@@ -193,3 +193,26 @@ export function muzzle(marker, item) {
     flare.material.opacity = intensity;
   };
 }
+
+// Distinct brake, shroud and cooling-jacket profiles. Build back from the
+// existing muzzle socket so attachments never move the bore, grip or flash.
+export function barrelKit(marker, item, spec) {
+  if (![0, 1, 2, 3, 4, 8].includes(item.i)) return;
+  const collar = joint(marker);
+  collar.scale.setScalar(item.type === 1 ? 0.0065 : 0.01);
+  const k = kit(collar, false, enamel);
+  const style = spec.TypeId % 3;
+  const paint = spec.Technology === "physical" ? 0xb39465 : 0x7bb6cd;
+  if (style === 0) {
+    k.pin(-4, 0, 0, 2.35, 8, graphite, "x");
+    for (const x of [-7, -4, -1]) k.pin(x, 0, 0, 2.7, 1.1, alloy, "x");
+  } else if (style === 1) {
+    k.pin(-6, 0, 0, 3.15, 12, liner, "x");
+    k.pin(-10, 0, 0, 3.32, 1.6, paint, "x");
+    for (const s of [-1, 1]) k.box(-5, 0, 3 * s, 7, 1.85, 0.8, alloy);
+  } else {
+    k.box(-5, 0, 0, 10, 6, 5.4, graphite);
+    for (const x of [-8, -5, -2]) k.box(x, 0, 0, 1.6, 6.6, 5.9, paint, 0.16);
+  }
+  k.finish();
+}

@@ -272,8 +272,9 @@ export function garden(scene) {
       vec3 p=canopy*vec3(.69,.85,.58);
       float cloud=sin(p.x+sin(p.y))*sin(p.y+p.z)+.49*sin(2.4*p.y+p.x)*sin(2.15*p.z);
       float detail=1.-smoothstep(.85,3.8,length(fwidth(p)));
-      diffuseColor.rgb*=.79+.16*sin(.26*p.x+.13*p.y)*sin(.28*p.y+.19*p.z)
-        +detail*(.38*smoothstep(.22,.6,cloud)-.29*smoothstep(.22,.62,-cloud));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.095,.154),.21);
+      diffuseColor.rgb*=.78+.12*sin(.26*p.x+.13*p.y)*sin(.28*p.y+.19*p.z)
+        +detail*(.28*smoothstep(.22,.6,cloud)-.21*smoothstep(.22,.62,-cloud));
     `,
       );
   };
