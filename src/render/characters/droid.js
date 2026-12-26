@@ -1,9 +1,14 @@
+import { landing } from "../../game/characters/motion.js";
+import { linkage, upper, lower } from "./stride.js";
+import { defenses } from "./rig.js";
 import { joint, kit, halo } from "../engine/finish.js";
 // Armoured machines use the same muzzle height and movement envelope as infantry.
 export function droid(scene, kind) {
   const root = joint(scene),
     body = joint(root, 0, 34),
-    gun = joint(body, 0, 13, 9);
+    gun = joint(body, 0, 13, 9),
+    head = joint(body, 0, 15, 0);
+  const defend = defenses(root, 1);
   const heavy = kind === "heavy",
     boss = kind === "boss",
     fast = kind === "scout";
@@ -30,20 +35,29 @@ export function droid(scene, kind) {
   k.pin(0, 0, 0, 7.6, 24, black);
   k.pin(0, 0, 0, 5.4, 25, tint);
   k.pin(0, 0, 0, 2.7, 26, hot);
-  k.shell(
+  const visor = kit(head);
+  visor.shell(
     tint,
     [
-      [13, 13, 11],
-      [16, d, 18],
-      [23, d - 1, 18],
-      [27, d - 8, 12],
+      [-2, 13, 11],
+      [1, d, 18],
+      [8, d - 1, 18],
+      [12, d - 8, 12],
     ],
     2,
   );
-  k.box(5, 20, 0, d - 1, 6, 19, black);
-  k.box(9, 20, 0, d - 8, 2.2, 19.5, hot);
-  k.pin(-9, 26, 0, 0.68, 11, steel, "y");
-  k.ball(-9, 32, 0, 1.7, 1.6, 1.7, hot);
+  visor.box(5, 5, 0, d - 1, 6, 19, black);
+  visor.box(9, 5, 0, d - 8, 2.2, 19.5, hot);
+  visor.box(8, 9, 0, d - 4, 2.4, 20, steel);
+  visor.pin(-9, 11, 0, 0.68, 11, steel, "y");
+  visor.ball(-9, 17, 0, 1.7, 1.6, 1.7, hot);
+  for (const s of [-1, 1]) {
+    visor.pin(-5, 5, 10 * s, 4.6, 2, black);
+    visor.pin(-5, 5, 11 * s, 3.8, 1.2, steel);
+    visor.pin(-5, 5, 12 * s, 2.5, 1.2, dark);
+    if (fast) visor.box(-10, 11, 9 * s, 13, 2.4, 2.6, tint, -0.61);
+  }
+  visor.finish();
   for (const side of [-1, 1]) {
     k.box(-d * 0.45, 6, side * 7, 8, 24, 10, tint, -0.16);
     for (let i = 0; i < 4; i++)
@@ -61,7 +75,7 @@ export function droid(scene, kind) {
     }
   }
   k.finish();
-  halo(body, 13, 20, 11, 27, 15, hot, 0.8);
+  const scan = halo(head, 13, 5, 11, 27, 15, hot, 0.8);
   const arm = kit(gun);
   arm.box(8, 0, 0, 20, 8, 8, steel);
   arm.box(9, 3, 0, 19, 3, 9, tint);
@@ -69,23 +83,45 @@ export function droid(scene, kind) {
   for (let i = 0; i < 3; i++)
     arm.pin(18 + 5 * i, 0, 0, kind === "rocket" ? 6.2 : 3.8, 1.8, steel, "x");
   arm.pin(33, 0, 0, 2.5, 1, hot, "x");
+  arm.pin(0, 0, 4, 5.6, 3, dark);
+  arm.pin(0, 0, 6, 3.9, 1, steel);
+  arm.pin(0, 0, 6.6, 1.9, 1, hot);
+  for (let i = 0; i < 4; i++)
+    arm.box(6 + 3 * i, 0, 4.1, 1.4, 4, 0.9, black, -0.24);
+  if (heavy || boss) {
+    arm.pin(24, -6, 0, 2.7, 17, steel, "x");
+    arm.pin(31, -6, 0, 3.2, 5, black, "x");
+    arm.box(11, -5, 0, 14, 5, 8, tint);
+  }
   arm.finish();
   const flash = halo(gun, 35, 0, 2, 44, 32, "#ff9b47");
   const legs = [-1, 1].map((s) => {
-    const hip = joint(body, -3, -5, 6 * s),
-      knee = joint(hip, -4, -14, 0);
+    const hip = joint(body, 0, -5, 6 * s),
+      knee = joint(hip, 0, -upper),
+      ankle = joint(knee, 0, -lower);
     const thigh = kit(hip),
-      shin = kit(knee);
+      shin = kit(knee),
+      boot = kit(ankle);
     thigh.pin(0, 0, 0, 4.6, 8, steel);
-    thigh.box(-2, -7, 0, 7, 16, 6, dark, -0.27);
-    thigh.box(-1, -6, 3 * s, 5, 11, 2, tint, -0.27);
+    thigh.box(0, -7, 0, 7, 16, 6, dark);
+    thigh.box(0, -6, 3 * s, 5, 11, 2, tint);
+    thigh.pin(-3, -8, 0, 1.28, 12, steel, "y");
     thigh.finish();
     shin.pin(0, 0, 0, 4.4, 9, tint);
-    shin.box(3, -7, 0, 6, 15, 6, steel, 0.41);
-    shin.box(9, -13, 0, 14, 4, 7, black);
-    shin.box(10, -11, 0, 11, 3, 8, tint);
+    shin.pin(0, 0, 4.5 * s, 3, 1, black);
+    shin.pin(0, 0, 5 * s, 1.6, 1, hot);
+    shin.shell(steel, [
+      [-15, 5, 5],
+      [-8, 7, 6],
+      [-3, 8, 7],
+    ]);
+    shin.box(3, -7, 0, 3, 9, 8, tint, 0.14);
     shin.finish();
-    return { s, hip, knee };
+    boot.pin(0, 0, 0, 3, 8, dark);
+    boot.box(2, -1.7, 0, 15, 2.6, 8, black);
+    boot.box(4, 0.3, 0, 11, 2.4, 8, tint, -0.06);
+    boot.finish();
+    return { s, hip, knee, ankle };
   });
   return {
     root,
@@ -94,21 +130,27 @@ export function droid(scene, kind) {
       if (a.dead) return;
       root.position.set(a.x, -a.y, 0);
       root.rotation.y = a.face > 0 ? -0.08 : -Math.PI + 0.08;
+      const slope = defend(a, false, false);
       body.position.y =
-        34 -
-        16 * a.crouch +
-        Math.sin(time * 4 + a.i) * 0.7 +
-        Math.sin(2 * a.phase) * a.run * 1.6;
-      body.scale.y = 1 - 0.18 * a.crouch;
-      gun.rotation.z = Math.atan2(-Math.sin(a.ang), Math.abs(Math.cos(a.ang)));
-      gun.position.x = -a.recoil;
+        33.2 -
+        15 * a.crouch -
+        5 * landing(a) -
+        1.2 * a.run +
+        Math.sin(time * 4 + a.i) * 0.48 +
+        Math.sin(2 * a.phase) * a.run * 1.35;
+      const angle = Math.atan2(-Math.sin(a.ang), Math.abs(Math.cos(a.ang)));
+      head.rotation.z = angle * 0.38 + 0.035 * Math.sin(time * 3 + a.i);
+      head.position.y = 15 - 2 * a.crouch - a.recoil * 0.19;
+      scan.position.x = 9 + 4 * Math.sin(time * 4 + a.i);
+      gun.rotation.z = angle;
+      gun.position.x = -a.recoil * Math.cos(angle);
+      gun.position.y = 13 - a.recoil * Math.sin(angle);
       flash.visible = a.flash > 0;
-      for (const { s, hip, knee } of legs) {
-        const stride = Math.sin(a.phase) * a.run * s;
-        hip.rotation.z =
-          0.55 * stride - a.crouch * 0.44 - (a.ground ? 0 : 0.19);
-        knee.rotation.z =
-          Math.max(0, -s * Math.cos(a.phase)) * 0.7 * a.run + a.crouch * 0.92;
+      for (const { s, hip, knee, ankle } of legs) {
+        const pose = linkage(a, s, body.position.y - 5, slope);
+        hip.rotation.z = pose.hip;
+        knee.rotation.z = pose.knee;
+        ankle.rotation.z = pose.foot;
       }
     },
   };

@@ -92,7 +92,7 @@ outgoingLight+=edgeLight*vec3(.22,.46,.6)*(.11+paint*2.7);
 const light = new T.MeshBasicMaterial({ vertexColors: true });
 let grey = 0x9aabba;
 // All static pieces on the same moving joint share one geometry per finish.
-export function kit(group, detail = true) {
+export function kit(group, detail = true, surface = casing) {
   let surfaces = [[], []],
     nextTile = null;
   function tile(id) {
@@ -253,7 +253,7 @@ export function kit(group, detail = true) {
   function finish() {
     surfaces.forEach((list, i) => {
       if (list.length) {
-        const mesh = new T.Mesh(mergeGeometries(list), i ? light : casing);
+        const mesh = new T.Mesh(mergeGeometries(list), i ? light : surface);
         mesh.castShadow = mesh.receiveShadow = !i;
         group.add(mesh);
       }

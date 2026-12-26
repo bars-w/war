@@ -1,4 +1,4 @@
-"""Recreate the nine arena thumbnails, optionally save in-game frames in SCENES."""
+"""Recreate arena thumbnails, optionally save in-game frames in SCENES."""
 from pathlib import Path
 import tempfile,threading,functools,shutil,subprocess,base64,os
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer

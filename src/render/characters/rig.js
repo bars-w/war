@@ -1,7 +1,7 @@
 import * as T from "three";
 import { spark } from "../engine/finish.js";
 import { floors, floorY } from "../../data/data.js";
-const { cos, sin, abs, PI } = Math;
+const { cos, sin, PI } = Math;
 const shieldGeo = new T.SphereGeometry(42, 32, 18);
 function barrier(color) {
   return new T.Mesh(
@@ -76,15 +76,28 @@ export function defenses(root, enemy) {
       if (a.inv > 0) u.incoming.value.set(0, 0);
       else u.incoming.value.set(cos(a.shieldAngle), sin(a.shieldAngle));
     }
-    const support = (a.level?.floors ?? floors).find(
-      (f) => a.x >= f[0] && a.x <= f[2] && abs(floorY(f, a.x) - a.y) < 3,
-    );
-    const slope = support
-      ? ((support[1] - support[3]) / (support[2] - support[0])) * a.face
-      : 0;
-    shadow.visible = a.ground && !preview && !fall;
-    shadow.position.y = 0.69;
+    // Project on the highest deck below the actor, including during jumps.
+    // The projected shadow is in world space. Only the rig uses signed grade.
+    shadow.visible = false;
+    if (preview || fall) return 0;
+    let support,
+      distance = 140;
+    for (const f of a.level?.floors ?? floors) {
+      if (a.x < f[0] || a.x > f[2] || f[5] === "wall") continue;
+      const gap = floorY(f, a.x) - a.y;
+      if (gap >= -2 && gap < distance) {
+        distance = gap;
+        support = f;
+      }
+    }
+    if (!support) return 0;
+    const slope = (support[1] - support[3]) / (support[2] - support[0]);
+    const height = Math.max(0, distance) / 140;
+    shadow.visible = true;
+    shadow.scale.setScalar(1 + height * 0.56);
+    shadow.material.opacity = 0.94 * (1 - height) ** 2;
+    shadow.position.y = 0.88 - distance;
     shadow.rotation.set(-PI / 2, 0, Math.atan(slope), "ZXY");
-    return slope;
+    return a.ground && distance < 3 ? slope * a.face : 0;
   };
 }

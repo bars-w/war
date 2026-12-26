@@ -24,6 +24,8 @@ export function mapAssets(level) {
   return [
     "textures/summit",
     "textures/rooms",
+    "textures/station",
+    "textures/panels",
     "textures/trim",
     "textures/armor",
     "textures/hangar",

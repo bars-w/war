@@ -4,11 +4,25 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { Vector3 } from "three";
-import { weapons, weaponSlot, playable } from "../src/game/equipment/arsenal.js";
+import {
+  weapons,
+  weaponSlot,
+  playable,
+} from "../src/game/equipment/arsenal.js";
 import { catalog } from "../src/data/catalog.mjs";
 import { slots, weaponItem } from "../src/data/cast.js";
+import {
+  expression,
+  incline,
+  response,
+} from "../src/render/characters/response.js";
+import { linkage, upper, lower } from "../src/render/characters/stride.js";
 import { motion, clipTime } from "../src/render/characters/animation.js";
-import { fit, sampler, displayBody } from "../src/render/characters/fitting.mjs";
+import {
+  fit,
+  sampler,
+  displayBody,
+} from "../src/render/characters/fitting.mjs";
 import { reloadPose, bladeMotion } from "../src/game/characters/motion.js";
 
 async function load(id) {
@@ -65,6 +79,7 @@ test("in-game and hangar rigs have movement clips and hold every Studio weapon",
         { land: 0.2, impact: 1 },
         { ground: false, v: 5 },
         { ground: false, v: -5 },
+        { ground: false, v: -720, airTime: 0.05 },
         { ground: false, jet: true },
         { ground: false, jet: true, v: -310 },
         { ground: false, jet: true, u: -300 },
@@ -127,6 +142,74 @@ test("the five wrist modules and five deployables are animated", async () => {
       asset.scene.updateMatrixWorld(true);
       for (const node of Object.values(nodes))
         assert.ok(node.matrixWorld.elements.every(Number.isFinite));
+    }
+  }
+});
+
+test("takeoff follows simulation time without restarting the fall on long drops", () => {
+  const a = { ground: false, h: 2, airTime: 0.06, v: -690 };
+  const launch = motion(a, 0);
+  assert.equal(launch, "CH_JUMP_LAUNCH");
+  assert.equal(clipTime({ name: launch, duration: 0.13 }, a, 0.01), a.airTime);
+  assert.equal(motion({ ...a, airTime: 0.16 }, 0), "CH_AIR_RISE");
+  const fall = motion({ ...a, v: 340 }, 0);
+  assert.equal(fall, "CH_AIR_FALL");
+  assert.equal(clipTime({ name: fall, duration: 0.36 }, a, 1.3), 0.36);
+  assert.equal(motion({ ...a, h: 0, jet: true }, 0.06), "SELIN_WINGS_OPEN");
+  assert.equal(motion({ ...a, h: 1, flip: 0.32 }, 0), "NOEL_DOUBLE_JUMP");
+});
+
+test("secondary motion resets after a camera cut and keeps both legs articulated on slopes", async () => {
+  for (const [h, id] of slots.entries()) {
+    const asset = await load(id + "_Distance");
+    const body = sampler(asset),
+      n = body.nodes;
+    const react = response(n);
+    const idle = { h, i: h, u: 0, v: 0, land: 0, face: 1, hit: 0, recoil: 0 };
+    const position = (node) => node.getWorldPosition(new Vector3());
+    const pose = (a, dt, pitch) => {
+      body.sample("CH_IDLE", 0.1);
+      react(a, 1, dt, pitch);
+      expression(body, a, 1, 0.1);
+      return n.Head.quaternion.clone();
+    };
+    const rest = pose(idle, null, 0);
+    const shot = pose(
+      { ...idle, recoil: 7, u: 300, pitchVelocity: 20 },
+      0.05,
+      0.76,
+    );
+    assert.ok(rest.angleTo(shot) > 0.01);
+    for (const slope of [-1.02, 0.52]) {
+      assert.deepEqual(pose(idle, null, 0), rest);
+      const foot = position(n.FootR),
+        knee = position(n.ShinR);
+      incline(n, slope);
+      const shifted = position(n.FootR);
+      assert.ok(
+        Math.abs(
+          foot.distanceTo(knee) - shifted.distanceTo(position(n.ShinR)),
+        ) < 1e-6,
+      );
+      assert.ok((shifted.y - foot.y) * slope > 0, id);
+    }
+  }
+});
+
+test("machine soles stay on the deck when suspension compresses", () => {
+  for (const crouch of [0, 0.5, 1]) {
+    for (const side of [-1, 1]) {
+      const height = 28 - 15 * crouch;
+      const { hip, knee, foot } = linkage(
+        { phase: 0, run: 0, crouch, ground: true, u: 0, face: 1 },
+        side,
+        height,
+        0,
+      );
+      const ankle =
+        height - upper * Math.cos(hip) - lower * Math.cos(hip + knee);
+      assert.ok(Math.abs(ankle - 3) < 1e-6);
+      assert.ok(Math.abs(hip + knee + foot) < 1e-6);
     }
   }
 });

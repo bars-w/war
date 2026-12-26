@@ -18,11 +18,13 @@ camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 const level = getLevel("ridge");
 const scene = new T.Scene();
 scene.background = new T.Color(0x051523);
-scene.fog = new T.Fog(0xcb9392, 1400, 2470);
+scene.fog = new T.Fog(0xa699ab, 1400, 2470);
 light(scene)(W / 2, -H / 2);
 const update = observatory(scene, level);
 window.ready = resources.loadGroup("overview", [
   "textures/rooms",
+  "textures/station",
+  "textures/panels",
   "textures/summit",
   "textures/armor",
   "textures/trim",

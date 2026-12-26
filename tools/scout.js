@@ -13,7 +13,7 @@ render.prepare(combat);
 const ctx = document.querySelector("#hud").getContext("2d");
 const p = freshProfile();
 p.callsign = "Вега";
-const views = { ridge: [1080, 25, 1.08] };
+const views = { ridge: [1290, 47, 0.99] };
 window.levels = levels.map((l) => l.id);
 window.scout = (id, play = 0, framing) => {
   const game = createMatch(0, undefined, p.kit, spec(p), "domination", id);

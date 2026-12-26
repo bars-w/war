@@ -29,6 +29,7 @@ export function motion(a, flying) {
     if (a.h === 0 && flying > 0) return "SELIN_GLIDE_LOOP";
     if (a.h === 3 && a.jet)
       return Math.abs(a.v) > 80 ? "REN_ASCEND_LOOP" : "REN_HOVER_LOOP";
+    if (a.v < -250 && a.airTime < 0.13) return "CH_JUMP_LAUNCH";
     return a.v < 0 ? "CH_AIR_RISE" : "CH_AIR_FALL";
   }
   if (a.h === 0 && flying > 0) return "SELIN_WINGS_FOLD";
@@ -43,6 +44,8 @@ export function clipTime(clip, a, age) {
   switch (clip.name) {
     case "NOEL_DOUBLE_JUMP":
       return d * (1 - a.flip / flipTime);
+    case "CH_JUMP_LAUNCH":
+      return Math.min(d, Math.max(0, a.airTime));
     case "CH_DEATH":
       return Math.min(d, Math.max(0, 3.4 - a.dead));
     case "CH_LAND_HARD":
@@ -53,7 +56,7 @@ export function clipTime(clip, a, age) {
     case "CH_CROUCH_MOVE":
       return ((Math.max(0, a.phase) / (Math.PI * 2)) % 1) * d;
     default:
-      return /LOOP|^CH_IDLE|^CH_CROUCH_IDLE|^CH_AIR/.test(clip.name)
+      return /LOOP|^CH_IDLE|^CH_CROUCH_IDLE/.test(clip.name)
         ? age % d
         : Math.min(d, age);
   }

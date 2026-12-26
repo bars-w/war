@@ -1,3 +1,7 @@
+import { cladding } from "./cladding.js";
+import { rooftops } from "./rooftops.js";
+import { skyline, turbine } from "./observatory.js";
+import { signals, launchers } from "./signals.js";
 import * as T from "three";
 import { texture } from "../../resources/textures.js";
 import { ironwork } from "./ironwork.js";
@@ -7,7 +11,7 @@ import { rail } from "../engine/acrobatics.js";
 export function arena(scene) {
   let update;
   return (t, menu, level, state) => {
-    scene.fog.color.set(0xcb9392);
+    scene.fog.color.set(0xa699ab);
     update ??= observatory(scene, level);
     update(t, state);
   };
@@ -16,34 +20,35 @@ export function arena(scene) {
 export function observatory(scene, level) {
   const { width } = level;
   const p = ironwork(scene),
-    { box, bar, glow, pin, tube } = p;
+    { box, bar, glow, tube } = p;
   const ink = 0x171b30,
     steel = 0x485166,
     red = 0x9d3723,
     gold = 0xf99a36,
     ivory = 0xffdfa0;
   const sky = new T.Mesh(
-    new T.PlaneGeometry(4900, 1650),
+    new T.PlaneGeometry(5100, 1720),
     new T.MeshBasicMaterial({ map: texture("summit"), fog: false }),
   );
   scene.add(sky);
-  const walls = new T.MeshBasicMaterial({
-    map: texture("rooms"),
-    color: 0xc2baca,
-  });
-  // Select a quadrant in geometry UVs so every room shares the same texture.
-  function room(x, bottom, w, h, tile, z = -160) {
-    const g = new T.PlaneGeometry(w, h),
-      uv = g.attributes.uv;
-    for (let i = 0; i < 4; i++)
-      uv.setXY(
-        i,
-        ((tile % 2) + 0.008 + 0.984 * uv.getX(i)) / 2,
-        (1 - Math.floor(tile / 2) + 0.008 + 0.984 * uv.getY(i)) / 2,
-      );
-    const m = new T.Mesh(g, walls);
-    m.position.set(x, -bottom + h / 2 - 0.15 * z, z);
-    scene.add(m);
+  const finish = cladding(scene);
+  const track = skyline(scene, p);
+  const spin = turbine(scene, p);
+  const lift = launchers(scene, p, level.pads);
+  signals(scene, p);
+  const wind = rooftops(scene, p);
+  function room(x, bottom, w, h, tile, z = -160, atlas = "station") {
+    finish.wall(
+      atlas,
+      tile,
+      x - w / 2,
+      bottom - h,
+      z,
+      w,
+      h,
+      0xcacddf,
+      0x8186a2,
+    );
     for (const s of [-1, 1]) {
       const a = x + (s * w) / 2;
       box(a, bottom - h / 2, z + 20, 19, h, 39, ink);
@@ -54,17 +59,54 @@ export function observatory(scene, level) {
     box(x, bottom - h, z + 15, w + 34, 16, 70, ink);
     box(x, bottom - h - 8, z + 16, w + 42, 3, 73, steel);
   }
-  for (let i = 0; i < 16; i++)
-    room(((i + 0.5) * width) / 16, 1070, width / 16, 312, 2, -225);
-  for (const x of [225, 4455]) room(x, 837, 450, 300, x < 500 ? 0 : 3);
-  room(1520, 590, 326, 300, 0);
-  room(2340, 731, 442, 412, 1);
-  room(3220, 864, 374, 322, 3);
-  room(2870, 840, 320, 283, 2, -190);
-  // Braced steel towers and insulated risers behind the traversable plane.
-  for (const x of [
-    395, 810, 1030, 1330, 1750, 2090, 2590, 2930, 3380, 3610, 3890, 4320,
+  // Recess the service gallery below the elevated station.
+  for (let i = 0; i < 13; i++) {
+    const x = (i + 0.5) * 360;
+    room(
+      x,
+      1095,
+      360,
+      338,
+      i % 3 === 0 ? 3 : 2,
+      -236,
+      i % 3 === 0 ? "station" : "rooms",
+    );
+  }
+  room(221, 917, 490, 364, 2, -160);
+  room(4440, 911, 504, 357, 0, -165, "rooms");
+  room(1510, 652, 389, 371, 0);
+  room(2340, 800, 550, 483, 3, -185);
+  room(3220, 917, 457, 374, 1);
+  room(2870, 880, 321, 328, 3, -213, "rooms");
+  // A rear parapet joins the back of each raised room to its landing.
+  for (const [x, y, w] of [
+    [1520, 575, 390],
+    [2340, 697, 550],
+    [3220, 829, 465],
+    [220, 827, 480],
+    [4450, 826, 490],
   ]) {
+    box(x, y, -110, w, 28, 139, ink);
+    for (const side of [-1, 1])
+      bar(
+        x + side * (w / 2 - 85),
+        y + 105,
+        x + side * (w / 2 - 85),
+        1010,
+        -180,
+        14,
+        22,
+        ink,
+      );
+    box(x, y - 16, -100, w, 6, 134, steel);
+    for (const side of [-1, 1]) {
+      const a = x + side * (w / 2 - 19);
+      bar(a, y + 20, a - side * 80, y + 105, -91, 16, 24, ink);
+      box(a, y + 52, -86, 23, 126, 37, red);
+    }
+  }
+  // Braced steel towers and insulated risers behind the traversable plane.
+  for (const x of [415, 918, 1320, 1710, 2050, 2640, 2980, 3390, 3670, 4260]) {
     const top = level.floors.reduce(
       (v, [a, y, b, u]) =>
         y > 0 && a <= x && x <= b
@@ -89,13 +131,11 @@ export function observatory(scene, level) {
       continue;
     }
     const w = b - a;
+    finish.deck(a, y, b, v, d, kind);
     if (kind === "cargo" || kind === "vent") {
       box(a + w / 2, y + d / 2, -7, w, d, 76, ink);
-      box(a + w / 2, y + d / 2, 32, w - 7, d - 8, 5, steel);
-      for (let x = a + 10; x < b - 8; x += 10)
-        box(x, y + d / 2, 36, 4, d - 16, 3, ink);
-      for (let x = a + 9; x < b - 6; x += 15)
-        bar(x - 4, y + 12, x + 3, y + 3, 39, 6, 2, gold, true);
+      box(a + w / 2, y + 2, 0, w, 4, 74, steel);
+      for (const x of [a + 3, b - 3]) box(x, y + d / 2, 36, 5, d, 7, ink);
       continue;
     }
     // Vertical section ends remain flush at stair landings.
@@ -105,11 +145,17 @@ export function observatory(scene, level) {
         h = y + ((v - y) * (i + 0.5)) / n;
       box(x, h + d / 2, -10, w / n + 0.3, d, 94, ink);
       box(x, h + 3, -10, w / n - 0.4, 6, 98, steel);
-      box(x, h + 20, 38, w / n - 1, 20, 3, 0x293345);
-      glow(x, h + 3, 40, w / n - 0.6, 2, 2, ivory);
-      if (i % 3 === 0) pin(x, h + 19, 41, 4, 3, 0xa7acbc);
+      if (y !== v) {
+        box(x, h + 1, -9, w / n, 2, 99, 0x948170);
+        glow(x, h + 2, 40, w / n - 0.6, 1.4, 2, ivory);
+      }
     }
-    bar(a, y + d - 5, b, v + d - 5, 37, 5, 8, steel);
+    bar(a, y + 4, b, v + 4, 42, 2.4, 4, ivory, true);
+    bar(a, y + d - 3, b, v + d - 3, 42, 5, 8, ink);
+    if (y === v && kind !== "roof") {
+      for (let x = a + 10; x < b - 8; x += 28)
+        box(x, y - 0.45, 32, 14, 0.62, 3, 0xe8a23b);
+    }
     if (kind === "roof" || kind === "base") continue;
     for (const off of [16, 36])
       tube(
@@ -132,27 +178,37 @@ export function observatory(scene, level) {
       }
     }
   }
-  for (const [x, y] of level.pads) {
-    glow(x, y - 2, 0, 81, 4, 77, 0x50ebff);
-    for (let j = 0; j < 3; j++)
-      for (const s of [-1, 1])
-        bar(
-          x + s * 15,
-          y - 14 - j * 11,
-          x,
-          y - 21 - j * 11,
-          41,
-          4,
-          3,
-          0x67ffff,
-          true,
-        );
+  finish.finish();
+  // Bundled power lines sag between their anchor points.
+  for (const [a, y, b, v] of [
+    [407, 530, 916, 396],
+    [916, 396, 1320, 310],
+    [1710, 205, 2050, 330],
+    [2640, 265, 2990, 455],
+    [3400, 532, 3670, 410],
+    [3670, 410, 4250, 520],
+  ]) {
+    for (const [x, h] of [
+      [a, y],
+      [b, v],
+    ]) {
+      box(x, h + 46, -128, 7, 112, 8, ink);
+      glow(x, h - 9, -125, 7, 4, 9, gold);
+    }
+    for (const sag of [34, 48])
+      p.path(
+        (k) => [a + (b - a) * k, y + (v - y) * k + sag * 4 * k * (1 - k)],
+        14,
+        -133,
+        2.6,
+        ink,
+      );
   }
   // Suspension cables, saddle and cabin all lie behind the roof silhouettes.
   const cableHeight = (x) => 104 + (x - 2940) * 0.087;
   for (const offset of [0, 8])
     tube(2940, 104 + offset, 4840, cableHeight(4840) + offset, -310, 3, ink);
-  box(2950, 290, -310, 16, 380, 25, ink);
+  box(2950, 396, -310, 16, 592, 25, ink);
   bar(2950, 160, 3010, 105, -310, 9, 16, red);
   const cabin = new T.Group();
   scene.add(cabin);
@@ -191,27 +247,6 @@ export function observatory(scene, level) {
       bar(valve - 13, h - d * 13, valve + 13, h + d * 13, -59, 4, 5, red);
   }
   p.finish();
-  const fan = new T.Group();
-  scene.add(fan);
-  fan.position.set(2340, -532, -80);
-  const rotor = ironwork(fan, 5000);
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6;
-    rotor.box(
-      Math.cos(a) * 65,
-      -Math.sin(a) * 65,
-      0,
-      96,
-      16,
-      9,
-      0x365456,
-      a + 0.24,
-    );
-  }
-  rotor.rim(0, 0, 3, 119, 119, 0xa07749);
-  rotor.pin(0, 0, 6, 44, 22, ink);
-  rotor.pin(0, 0, 18, 26, 6, gold);
-  rotor.finish();
   const leaves = new T.InstancedMesh(
     new T.OctahedronGeometry(1),
     new T.MeshBasicMaterial({ color: 0xffbd42 }),
@@ -224,13 +259,16 @@ export function observatory(scene, level) {
     const cx = state.X + 640 / state.zoom,
       cy = state.Y + 360 / state.zoom;
     sky.position.set(
-      width / 2 + (cx - width / 2) * 0.24,
-      -630 - (cy - 540) * 0.34 + 135,
-      -900,
+      width / 2 + (cx - width / 2) * 0.49,
+      -600 - (cy - 540) * 0.57 + 195,
+      -1300,
     );
     const carX = 3810 + 730 * Math.sin(t * 0.115);
     cabin.position.set(carX, -cableHeight(carX), -310);
-    fan.rotation.z = t * 0.62;
+    wind(t);
+    track(t);
+    spin(t);
+    lift(t);
     for (let i = 0; i < leaves.count; i++) {
       leaf.position.set(
         (i * 179 + t * 52) % width,

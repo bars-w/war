@@ -69,29 +69,33 @@ export function shade(model) {
           `
     vec3 n=normal;
     vec3 v=normalize(vViewPosition);
-    vec3 key=normalize(vec3(-.49,.78,.62));
-    vec3 l=normalize(vec3(.58,.42,-.75));
+    vec3 key=normalize(vec3(-.51,.79,.64));
     float ndv=clamp(dot(n,v),0.,1.);
     float d=dot(n,key);
-    float kd=mix(smoothstep(-.28,.26,d),max(d,0.),.57);
-    float amb=${ambient};
+    // Widen the ink and light transitions when a facet approaches one pixel.
+    float aa=clamp(fwidth(d)*.48,.028,.22);
+    float band=smoothstep(.04-aa,.11+aa,d);
+    float kd=.56*band+.27*max(d,0.)+.17*smoothstep(.62-aa,.72+aa,d);
     vec3 base=diffuseColor.rgb;
-    float fill=0.07+0.93*smoothstep(-.41,.63,dot(n,normalize(vec3(.4,.1,1.))));
-    vec3 sky=vec3(.872,.832,.998)+n.y*vec3(.042,.083,.045);
-    vec3 lit=base*(amb*sky+(1.-amb)*(vec3(1.,.945,.854)*kd*1.04+fill*vec3(.27,.275,.311)+vec3(.074,.042,.062)));
-    ${name === "skin" || name === "face" ? "lit+=base*vec3(.042,.066,.029)+vec3(.055,.014,.009)*(1.-kd);" : ""}
-    ${["liner", "eyes", "glint"].includes(name) ? "lit=base*amb;" : ""}
-    float fres=pow(1.-ndv,3.);
-    float rim=(.58*pow(max(0.,dot(n,l)),2.)+.56*fres*smoothstep(-.67,.24,n.y)) * ${rim};
-    lit+=rim*(vec3(.55,.53,.74)+.28*base);
-    lit+=${rim}*pow(max(0.,dot(n,normalize(vec3(-.8,.12,-.56)))),2.)*vec3(.34,.58,.86);
-    float hi=pow(max(0.,dot(n,normalize(key+v))),${gloss});
+    vec3 cool=vec3(.69,.75,1.12)*${ambient};
+    vec3 lit=base*mix(cool,vec3(1.13,1.035,.97),kd);
+    lit+=base*vec3(.12,.13,.19)*smoothstep(-.4,.85,n.z);
+    ${name === "skin" || name === "face" ? "lit+=base*vec3(.085,.044,.038)+vec3(.092,.014,.006)*(1.-kd);" : ""}
     vec3 r=reflect(-v,n);
-    float strip=pow(max(0.,dot(r,normalize(vec3(.98,.17,.23)))),8.)*smoothstep(.62,.95,1.-abs(r.y-.13))+.7*smoothstep(.86,.99,r.y+.09*r.x);
-    lit+=${spec}*(hi*.83+strip*.54+fres*.28)*vec3(1.,.95,1.);
-    ${name === "metal" ? "lit+=.35*smoothstep(.48,.53,r.y)*(.24+.76*smoothstep(.84,.9,r.y))+.21*(1.-smoothstep(-.58,-.54,r.y));" : ""}
-    ${name === "hair" ? "lit+=vec3(.051,.055,.091)*exp(-pow(abs((r.y-.24)*4.),2.));" : ""}
+    float shine=max(dot(n,normalize(key+v)),0.);
+    float rough=clamp(fwidth(shine)*8.,0.,1.);
+    float hi=pow(shine,${gloss}*(1.-rough*.5));
+    float strip=smoothstep(.58,.85,r.y)-smoothstep(.85,1.,r.y);
+    lit+=${spec}*vec3(1.,.945,.84)*(.7*hi+.19*strip)*(1.-rough*.59);
+    ${name === "metal" ? "lit+=vec3(.05,.085,.136)*smoothstep(.32,.68,r.y)+vec3(.055,.032,.018)*(1.-smoothstep(-.72,-.3,r.y));" : ""}
+    ${name === "hair" ? "lit+=mix(vec3(.053,.038,.08),base,.34)*(1.-smoothstep(.05,.18+aa,abs(r.y-.29)))*band;" : ""}
     ${weave === "1.000" ? "vec3 tex=rest*7800.;float fade=1.-smoothstep(.75,6.,length(fwidth(tex)));lit*=1.+fade*.105*sin(tex.y+tex.x+tex.z)*sin(tex.y-tex.x-tex.z);" : ""}
+    // Warm sky on the key side and a cool edge from the hangar floodlights.
+    float silhouette=1.-smoothstep(.1,.55,ndv);
+    float edge=silhouette*smoothstep(-.55,.46,n.y+.36*abs(n.x));
+    lit+=${rim}*edge*mix(vec3(.55,.225,.08),vec3(.14,.41,.69),smoothstep(-.5,.4,n.x));
+    lit*=mix(1.-.44*(1.-${face}),1.,smoothstep(.02,.16,ndv));
+    ${["liner", "eyes", "glint"].includes(name) ? "lit=base*" + ambient + ";" : ""}
     outgoingLight=lit;
     #include <opaque_fragment>
    `,

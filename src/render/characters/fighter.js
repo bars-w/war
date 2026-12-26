@@ -3,8 +3,10 @@ import { catalog as dyes, reloadScale } from "../../game/progression/career.js";
 import { model } from "../../game/equipment/arsenal.js";
 import { lineOfFire } from "../../game/physics/physics.js";
 import { bladeMotion, reloadPose } from "../../game/characters/motion.js";
+import { response, incline, expression } from "./response.js";
 import { defenses } from "./rig.js";
-import { joint, halo } from "../engine/finish.js";
+import { guards, muzzle } from "./hardware.js";
+import { joint } from "../engine/finish.js";
 import { rail } from "../engine/acrobatics.js";
 import { catalog } from "../../data/catalog.mjs";
 import { instance } from "../../resources/assets.js";
@@ -12,7 +14,7 @@ import { sampler, fit } from "./fitting.mjs";
 import { motion, clipTime } from "./animation.js";
 import { slots, weaponItem, weaponKey } from "../../data/cast.js";
 
-const { PI, sin, cos, abs, min, max } = Math;
+const { PI, sin, cos, abs } = Math;
 const { clamp, lerp } = T.MathUtils;
 
 // Geometry, clips and undyed materials belong to the template cache. Local changes
@@ -60,15 +62,12 @@ function armament(item) {
   const magazine = n.Magazine || n.ZNT_Magazine || n.Canister;
   const bolt = n.Bolt || n.ZNT_Bolt || n.Slide;
   const trigger = n.Trigger || n.ZNT_Trigger;
-  const flash = n.Muzzle && joint(n.Muzzle);
-  if (flash) {
-    halo(flash, 0.03, 0, 0, 1.05, 0.82, 0xff7030, 1);
-    halo(flash, 0.08, 0, 0, 0.68, 0.39, 0xffefac, 1);
-  }
-  let spin = 0;
+  const flash = n.Muzzle && muzzle(n.Muzzle, item);
+  let spin = 0,
+    speed = 0;
   function animate(a, load, dt) {
     sample("", 0);
-    if (flash) flash.visible = a.flash > 0 && !a.dead;
+    flash?.(a);
     if (magazine) {
       magazine.position.y -= load.pull * 0.16;
       magazine.position.x -= load.belt * 0.06;
@@ -79,7 +78,8 @@ function armament(item) {
     if (trigger) trigger.rotation.z -= a.flash > 0 ? 0.25 : 0;
     if (n.Pump) n.Pump.position.x -= 0.08 * load.bolt;
     if (n.Rotor) {
-      if (a.recoil > 0) spin += dt * 31;
+      speed = a.recoil > 0 ? 31 : speed * Math.exp(-dt * 5);
+      spin = (spin + speed * dt) % (2 * PI);
       n.Rotor.rotation.x = spin;
     }
     if (n.Drum) n.Drum.rotation.x = load.pull * PI * 2;
@@ -111,6 +111,8 @@ export function studioFighter(scene, h, team, preview, options) {
   const body = sampler(asset);
   tint(asset.scene, team, options.bonus?.style);
   stage.add(asset.scene);
+  const actuate = guards(body.nodes, h, team, preview);
+  const react = response(body.nodes);
   const defend = defenses(root, team);
   const wrist = cuff(body.nodes.WristModule, options.wristId ?? 0);
   const wall = preview && h === 1 ? rail(stage, 0, 0, 96, true) : null;
@@ -150,7 +152,14 @@ export function studioFighter(scene, h, team, preview, options) {
     else if (a.ground && a.land <= 0) flight = 0;
     const name = motion(a, flight);
     if (reset || name !== current) {
-      transition = reset || a.flip > 0 ? 0 : a.dash > 0 ? 0.035 : 0.105;
+      transition =
+        reset || a.flip > 0
+          ? 0
+          : a.dash > 0
+            ? 0.035
+            : name === "CH_JUMP_LAUNCH" || a.land > 0
+              ? 0.045
+              : 0.105;
       for (const { o, p, q } of bones) {
         p.copy(o.position);
         q.copy(o.quaternion);
@@ -160,18 +169,22 @@ export function studioFighter(scene, h, team, preview, options) {
     }
     const age = time - start;
     body.sample(name, clipTime(clips.get(name), a, age));
+    // Sample all secondary motion in the same local frame as the arm solver.
+    stage.matrixWorldAutoUpdate = false;
+    stage.matrixWorld.identity();
+    const slope = defend(a, preview, a.dead > 0);
+    const pitch = Math.atan2(-sin(a.ang), abs(cos(a.ang)));
+    react(a, time, reset ? null : dt, preview && !a.aimDemo ? 0 : pitch);
+    incline(body.nodes, slope);
     if (age < transition) {
-      const blend = 1 - age / transition;
+      const blend = 1 - T.MathUtils.smoothstep(age, 0, transition);
       for (const { o, p, q } of bones) {
         o.position.lerp(p, blend);
         o.quaternion.slerp(q, blend);
       }
     }
-    const blink = (time + 0.74 + a.i * 0.39) % 3.47;
-    if (a.hit > 0) body.overlay("Face_Pain", 0.39 - a.hit);
-    else body.overlay("Face_Blink", min(blink, 0.19));
+    expression(body, a, time, age);
     if (wall) wall.visible = !!a.demoRail;
-    const slope = defend(a, preview, a.dead > 0);
     const target = preview
       ? a.rotation + (a.demoRail ? -0.33 : 0.5)
       : (a.wall && !a.flash ? -1 : 1) * a.face * (PI / 2 - 0.025);
@@ -180,7 +193,6 @@ export function studioFighter(scene, h, team, preview, options) {
         ? target
         : lerp(heading, target, 1 - Math.exp(-dt * 38));
     stage.rotation.set(0, heading, 0);
-    stage.position.y = a.ground ? abs(slope) * 2 : 0;
     if (!weapons.has(a.gun)) {
       const gun = armament(weaponItem(a.gun, model(options, a.gun)));
       weapons.set(a.gun, gun);
@@ -191,7 +203,11 @@ export function studioFighter(scene, h, team, preview, options) {
     const stowed = a.dead || ((a.wall || a.flip > 0) && !a.flash);
     active.scene.visible = !stowed;
     wrist(a, time);
-    if (stowed) return;
+    actuate(a, time);
+    if (stowed) {
+      stage.matrixWorldAutoUpdate = true;
+      return;
+    }
     const reload =
       a.reload > 0
         ? clamp(
@@ -206,12 +222,7 @@ export function studioFighter(scene, h, team, preview, options) {
     const load = reloadPose(reload);
     active.animate(a, load, reset ? 0 : dt);
     const aim = (preview && !a.aimDemo ? 0 : 1) * (1 - load.tuck);
-    const pitch = Math.atan2(-sin(a.ang), abs(cos(a.ang)));
     const ready = a.relaxed ? -0.39 + 0.027 * sin(time * 1.6) : -0.26;
-    // Studio's solver operates in metres, with +Z forward. Isolate that frame
-    // while solving both arms, then let Three propagate the arena transform.
-    stage.matrixWorldAutoUpdate = false;
-    stage.matrixWorld.identity();
     fit(body.nodes, active.scene, active.item, {
       aim,
       load,
