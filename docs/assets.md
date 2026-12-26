@@ -23,6 +23,21 @@
 
 ## Подготовка графики
 
-Для обновления моделей распакуй `tools/studio/Studio_02_Source.zip` за пределами проекта. Из каталога Studio_02 запусти `npm ci`, `npm run model`, `npm run validate`. Из корня игры запусти `node tools/pack-studio.js /путь/к/Studio_02`. У генератора собственные зависимости. Для обычной сборки он не требуется.
+Исходный архив Studio хранится без изменений. Поверх него применяется `tools/studio/costumes.patch` с выкройками плащей, рукавами и механизмом крыльев. Для пересборки нужны Bash, g++ с OpenMP и отдельные зависимости Studio. Из корня игры выполни в новом рабочем каталоге за пределами проекта следующие шаги.
+
+```bash
+game="$PWD"
+studio=$(mktemp -d)
+unzip -q tools/studio/Studio_02_Source.zip -d "$studio"
+(
+  cd "$studio/Studio_02" || exit 1
+  git apply "$game/tools/studio/costumes.patch" &&
+  npm ci &&
+  MODE=--ao npm run model &&
+  npm run validate
+) && node tools/pack-studio.js "$studio/Studio_02"
+```
+
+Флаг `--ao` обновляет затенение вершин под новую геометрию. Старые файлы `ao.bin` из архива подходят только исходным сеткам. Для обычной сборки игры достаточно готовых ресурсов из `assets/models`.
 
 Команды `npm run portraits` и `python3 tools/scout.py` обновляют отслеживаемые изображения. Для выбора карт используй `ONLY=ridge`. Просмотри изменения, затем повтори сборку. Для отдельных снимков используй `OUTPUT=ridge.jpg python3 tools/overview.py` или `OUTPUT=frames python3 tools/record.py`. Требуются Python, Playwright и Chromium.

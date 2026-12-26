@@ -19,6 +19,7 @@
 | Облицовка и механизмы обсерватории | `render/maps/arena.js`, `gallery.js`, `cladding.js`, `observatory.js`, `rooftops.js`, `signals.js` | overview, scout, smoke |
 | Сад, грузовой кран и приборы станций | `render/maps/garden.js`, `freight.js`, `station.js` | overview, scout |
 | Профиль, экономика | `game/progression/career.js`, `ui/shop/`, `ui/settings/` | loadout, v4 |
+| Осмотр бойцов, камера и показ способностей | `render/hangar/inspection.js`, `showcase.js`, `platform.js` | studio, studio-smoke |
 | Экраны ангара | `ui/hangar/menu.js`, `training.js`, `reports.js` | layout, smoke |
 | Индикация боя | `ui/hud/` | smoke |
 | Модели и текстуры | `resources/groups.js`, `resources/assets.js` | resources, loading |

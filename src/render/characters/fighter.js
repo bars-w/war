@@ -1,6 +1,6 @@
 import { footwork, plant, contacts } from "./footwork.js";
 import { bladeTrail } from "./sweep.js";
-import { fittings } from "./gear.js";
+import { fittings, wristMount } from "./gear.js";
 import * as T from "three";
 import { catalog as dyes, reloadScale } from "../../game/progression/career.js";
 import { model } from "../../game/equipment/arsenal.js";
@@ -52,7 +52,7 @@ function tint(scene, team, style) {
       mat.customProgramCacheKey = source.customProgramCacheKey;
       mat.userData.personal = true;
       const accent = ["metal", "lacquer", "trim"].includes(source.name);
-      // Retain the costume's values. Faction stripes sit on the shoulder plates.
+      // Retain the costume's values.
       const strength = team ? (accent ? 0.6 : 0.12) : 0.76;
       mat.color
         .lerp(new T.Color(palette[+accent]), strength)
@@ -130,15 +130,19 @@ export function studioFighter(scene, h, team, preview, options) {
   const advance = footwork();
   stage.add(asset.scene);
   const actuate = guards(body.nodes, h, team, preview);
-  const equipment = fittings(body.nodes, h, preview, team);
+  const equipment = fittings(body.nodes, h, preview);
   const react = response(body.nodes);
   const defend = defenses(root, team);
-  const wrist = cuff(body.nodes.WristModule, options.wristId ?? 0);
+  const wrist = cuff(
+    wristMount(body.nodes, h, preview, team),
+    options.wristId ?? 0,
+  );
   const wall = preview && h === 1 ? rail(stage, 0, 0, 96, true) : null;
   if (wall) {
     wall.scale.setScalar(1 / 36);
     wall.rotation.y = -PI / 2;
-    wall.position.set(-0.22, 0.94, 0.7);
+    // The palm and soles meet the near face at 1.38 m.
+    wall.position.set(0, 1.32, 1.58);
   }
   const weapons = new Map();
   // Save transforms at a clip boundary for a short crossfade before applying IK.
@@ -148,6 +152,7 @@ export function studioFighter(scene, h, team, preview, options) {
       o,
       p: o.position.clone(),
       q: o.quaternion.clone(),
+      scale: o.scale.clone(),
     }));
   const unit = h === 3 ? 34.8 : 37;
   stage.scale.setScalar(unit);
@@ -165,20 +170,25 @@ export function studioFighter(scene, h, team, preview, options) {
     const dt = time - last,
       reset = last < 0 || dt > 0.35 || dt < 0;
     last = time;
-    root.position.set(a.x, -a.y, 0);
-    const name = action(a, reset ? null : dt);
+    root.position.set(a.x, -a.y, preview ? a.z : 0);
+    const show = preview && a.showcase;
+    const name = show || action(a, reset ? null : dt);
     if (reset || name !== current) {
       transition =
-        reset || a.flip > 0
+        reset || (!preview && a.flip > 0)
           ? 0
-          : a.dash > 0 || name === "AIRA_DASH_EXIT"
-            ? 0.035
-            : name === "CH_JUMP_LAUNCH" || a.land > 0
-              ? 0.045
-              : 0.105;
-      for (const { o, p, q } of bones) {
+          : preview &&
+              (show || current.endsWith("_Showcase") || name === "CH_RUN_F")
+            ? 0.21
+            : a.dash > 0 || name === "AIRA_DASH_EXIT"
+              ? 0.035
+              : name === "CH_JUMP_LAUNCH" || a.land > 0
+                ? 0.045
+                : 0.105;
+      for (const { o, p, q, scale } of bones) {
         p.copy(o.position);
         q.copy(o.quaternion);
+        scale.copy(o.scale);
       }
       current = name;
       start = time;
@@ -188,14 +198,19 @@ export function studioFighter(scene, h, team, preview, options) {
     const step = advance(a, name, reset);
     body.sample(
       name,
-      step ? step.fraction * clip.duration : clipTime(clip, a, age),
+      show
+        ? a.showTime
+        : step
+          ? step.fraction * clip.duration
+          : clipTime(clip, a, age),
     );
     // Sample all secondary motion in the same local frame as the arm solver.
     stage.matrixWorldAutoUpdate = false;
     stage.matrixWorld.identity();
     const slope = defend(a, preview, a.dead > 0);
     const pitch = Math.atan2(-sin(a.ang), abs(cos(a.ang)));
-    react(a, time, reset ? null : dt, preview && !a.aimDemo ? 0 : pitch);
+    const sight = preview ? a.aimDemo : 1;
+    if (!show) react(a, time, reset ? null : dt, sight * pitch);
     if (step) plant(body.nodes, step, unit, centers[name]);
     incline(body.nodes, slope);
     if (age < transition) {
@@ -206,21 +221,23 @@ export function studioFighter(scene, h, team, preview, options) {
           0,
           transition,
         );
-      for (const { o, p, q } of bones) {
+      for (const { o, p, q, scale } of bones) {
         o.position.lerp(p, blend);
         o.quaternion.slerp(q, blend);
+        o.scale.lerp(scale, blend);
       }
     }
-    expression(body, a, time, age);
-    if (wall) wall.visible = !!a.demoRail;
+    if (!show) expression(body, a, time, age);
+
     const target = preview
-      ? a.rotation + (a.demoRail ? -0.33 : 0.5)
+      ? a.rotation
       : (a.wall && !a.flash ? -1 : 1) * a.face * (PI / 2 - 0.025);
     heading =
       reset || preview || a.flash > 0
         ? target
         : lerp(heading, target, 1 - Math.exp(-dt * 38));
     stage.rotation.set(0, heading, 0);
+    if (wall) wall.visible = !!a.demoRail;
     if (!weapons.has(a.gun)) {
       const spec = model(options, a.gun);
       const gun = armament(weaponItem(a.gun, spec), spec);
@@ -229,7 +246,7 @@ export function studioFighter(scene, h, team, preview, options) {
     }
     if (active) active.scene.visible = false;
     active = weapons.get(a.gun);
-    const stowed = a.dead || ((a.wall || a.flip > 0) && !a.flash);
+    const stowed = show || a.dead || ((a.wall || a.flip > 0) && !a.flash);
     active.scene.visible = !stowed;
     wrist(a, time);
     actuate(a, time);
@@ -254,10 +271,12 @@ export function studioFighter(scene, h, team, preview, options) {
     active.animate(a, load, reset ? 0 : dt);
     body.nodes.Head.rotateX(load.tuck * 0.2);
     body.nodes.Chest.rotateY(load.tuck * 0.13);
-    const aim = (preview && !a.aimDemo ? 0 : 1) * (1 - load.tuck);
-    const ready = a.relaxed
-      ? [-0.32, -0.46, -0.21, -0.38][h] + 0.027 * sin(time * 1.6)
-      : -0.26;
+    const aim = sight * (1 - load.tuck);
+    const ready = lerp(
+      -0.26,
+      [-0.32, -0.46, -0.21, -0.38][h] + 0.027 * sin(time * 1.6),
+      a.relaxed ?? 0,
+    );
     fit(body.nodes, active.scene, active.item, {
       aim,
       load,

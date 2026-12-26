@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { Group, Vector3 } from "three";
+import { firing, showcase } from "../src/render/hangar/showcase.js";
 import { bladeTrail } from "../src/render/characters/sweep.js";
 import {
   weapons,
@@ -25,6 +26,7 @@ import {
 } from "../src/render/characters/animation.js";
 import {
   fit,
+  fitCuff,
   sampler,
   displayBody,
 } from "../src/render/characters/fitting.mjs";
@@ -360,4 +362,100 @@ test("planted toes stay within three screen pixels during a level stride", async
       }
     }
   }
+});
+
+test("the sleeve sits inside the wrist shoe and below the payload in both LODs", async () => {
+  const rifle = await load("VLR-7");
+  const point = new Vector3();
+  for (const [h, name] of slots.entries()) {
+    for (const lod of ["_Lite", "_Distance"]) {
+      const hero = await load(name + lod);
+      const { nodes, sample } = sampler(hero);
+      const seat = new Group();
+      nodes.WristModule.add(seat);
+      fitCuff(nodes, h, seat);
+      for (const aim of [0, 1]) {
+        sample("CH_IDLE", 0.5);
+        fit(nodes, rifle.scene, catalog[0], {
+          aim,
+          pitch: aim ? 0 : -0.39,
+          yaw: aim ? 0 : 0.64,
+          bore: 1.28,
+          recoil: 0,
+          load: reloadPose(aim ? 0 : 0.5),
+          slash: bladeMotion(0),
+        });
+        hero.scene.updateMatrixWorld(true);
+        const inverse = seat.matrixWorld.clone().invert();
+        let outside = -Infinity;
+        hero.scene.traverse((mesh) => {
+          if (!mesh.isSkinnedMesh) return;
+          const arm = mesh.skeleton.bones.indexOf(nodes.ForearmL);
+          const { skinIndex } = mesh.geometry.attributes;
+          for (let i = 0; i < skinIndex.count; i++) {
+            if (skinIndex.getX(i) !== arm && skinIndex.getY(i) !== arm)
+              continue;
+            mesh
+              .getVertexPosition(i, point)
+              .applyMatrix4(mesh.matrixWorld)
+              .applyMatrix4(inverse);
+            // Shared 14 x 9 cm footprint of the five device housings.
+            if (Math.abs(point.y) < 0.07 && Math.abs(point.z) < 0.045)
+              outside = Math.max(outside, point.x);
+          }
+        });
+        assert.ok(outside < 0 && outside > -0.019, name + lod + " " + outside);
+      }
+    }
+  }
+});
+
+test("folded feathers fan out sideways and extend on takeoff", async () => {
+  for (const lod of ["_Lite", "_Distance"]) {
+    const { nodes, sample } = sampler(await load("Selin" + lod));
+    for (const side of ["L", "R"]) {
+      const tip = () =>
+        nodes.Chest.worldToLocal(
+          nodes["Blade0" + side].localToWorld(
+            new Vector3(side === "L" ? 0.82 : -0.82, -0.079, 0),
+          ),
+        );
+      sample("CH_IDLE", 0);
+      const idle = tip();
+      assert.ok(Math.abs(idle.x) > 0.65 && idle.z > -0.4);
+      sample("SELIN_FLIGHT_HOVER_LOOP", 0);
+      assert.ok(Math.abs(tip().x) > Math.abs(idle.x) + 0.18);
+    }
+  }
+});
+
+test("hangar choreography matches each Studio clip and clears jets on exit", async () => {
+  for (const h of [0, 1, 3]) {
+    const asset = await load(slots[h] + "_Lite");
+    const { nodes, sample } = sampler(asset);
+    for (const wall of h === 1 ? [true, false] : [false]) {
+      const { clip, t } = showcase(h, wall, 2.2);
+      const { duration } = asset.animations.find((c) => c.name === clip);
+      assert.ok(Math.abs(showcase(h, wall, duration + 0.01).t - 0.01) < 1e-5);
+      sample(clip, t);
+      assert.ok(nodes.Hips.position.y > 1.2);
+      sample("CH_RUN_F", 0);
+      for (const node of Object.values(nodes))
+        if (/^(GyroFX|JetFX)/.test(node.name)) assert.ok(node.scale.x < 0.001);
+    }
+  }
+  assert.ok(showcase(2, false, 0.9).dash > 0);
+  assert.ok(showcase(2, false, 1.8).land > 0);
+  assert.equal(showcase(2, false, 2.7).x, 0);
+});
+
+test("inspection raises the weapon before firing and pauses after a burst", () => {
+  const shot = (t) => firing(t, 0.17, 3);
+  assert.equal(shot(0).aim, 0);
+  assert.equal(shot(0.2).cycle, Infinity);
+  assert.equal(shot(0.42).aim, 1);
+  assert.equal(shot(0.42).cycle, 0);
+  assert.ok(shot(0.77).cycle < 0.02);
+  assert.ok(shot(0.94).cycle > 0.17);
+  assert.equal(shot(1.8).aim, 0);
 });

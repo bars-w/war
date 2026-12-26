@@ -101,9 +101,9 @@ export function guards(nodes, h, team, preview) {
   if (h === 0) {
     // A pulse travels along the eight blades as their hinges open.
     for (const side of ["L", "R"]) {
-      for (const [i, length] of [0.73, 0.9, 0.84, 0.71].entries()) {
+      for (const [i, length] of [0.82, 0.87, 0.76, 0.61].entries()) {
         const blade = nodes["Blade" + i + side];
-        const spark = halo(blade, 0, -0.041, 0.033, 0.32, 0.32, light);
+        const spark = halo(blade, 0, -0.041, 0.016, 0.26, 0.26, light);
         rays.push({
           spark,
           length: side === "L" ? length : -length,
@@ -118,6 +118,7 @@ export function guards(nodes, h, team, preview) {
       if (!spark.visible) continue;
       const progress = (time * 1.58 + 1 - delay) % 1;
       spark.position.x = length * (0.19 + 0.78 * progress);
+      spark.position.y = 0.002 - 0.079 * progress;
       spark.material.opacity = Math.sin(progress * Math.PI);
     }
     const active =

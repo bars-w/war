@@ -18,7 +18,8 @@ export function sampler(asset) {
     channels = new Map();
   asset.scene.traverse((o) => {
     nodes[o.name] = o;
-    if (o.isBone || !o.isMesh)
+    // Reset animated jet meshes too. Run and hit clips omit the thruster tracks.
+    if (!o.isMesh || /^(GyroFX|JetFX)/.test(o.name))
       rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
   });
   for (const clip of asset.animations) {
@@ -53,6 +54,30 @@ export function displayBody(scene, armed = false) {
     if (o.name === "Razryad") o.visible = armed;
   });
 }
+// Studio devices point down -Y with their payload on +X. Align the shoe to
+// the elbow–wrist line, then offset to the outside of each dressed forearm.
+export function fitCuff(n, h, seat) {
+  // Distance from elbow, sleeve radius (cm), flare towards the wrist (rad).
+  const [along, radius, flare] = [
+    [15, 11.6, 0.17],
+    [15.8, 11.3, 0.04],
+    [15.8, 11.3, 0.04],
+    [19.5, 7.8, 0.08],
+  ][h];
+  const up = n.HandL.position.clone().normalize().negate();
+  const front = vec(1, 0, 0).cross(up).normalize();
+  const outer = up.clone().cross(front);
+  seat.position
+    .copy(outer)
+    .multiplyScalar(radius / 100)
+    .addScaledVector(up, -along / 100)
+    .sub(n.WristModule.position);
+  seat.quaternion.setFromRotationMatrix(
+    new T.Matrix4().makeBasis(outer, up, front),
+  );
+  seat.rotateZ(flare);
+}
+
 export function fit(n, gear, item, pose) {
   const { i, type } = item;
   const { aim, pitch, yaw, recoil, load, slash, bore } = pose;

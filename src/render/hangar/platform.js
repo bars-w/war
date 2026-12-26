@@ -75,7 +75,9 @@ export function platform(scene) {
   shade.position.y = 0.15;
   base.add(shade);
   return (a) => {
-    shade.material.opacity = 0.98 + Math.min(0, a.y * 0.044);
+    shade.position.set(a.x, 0.15, a.z);
+    shade.material.opacity =
+      0.98 - Math.min(0.9, (a.shadowLift ?? -a.y) * 0.044);
     base.visible = a.full;
   };
 }

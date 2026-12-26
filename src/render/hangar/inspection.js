@@ -1,4 +1,5 @@
-import { flipTime, ease } from "../../game/characters/motion.js";
+import { strideRate } from "../../game/characters/motion.js";
+import { showcase, firing } from "./showcase.js";
 import { loadout } from "../../data/data.js";
 import { model, rack } from "../../game/equipment/arsenal.js";
 // Same skeletal solver in the hangar and in the match.
@@ -6,6 +7,7 @@ export function inspection() {
   const target = document.getElementById("turntable"),
     buttons = [...document.querySelectorAll("#poses button")];
   let smoothYaw = 0,
+    relaxed = 1,
     startX,
     initial = 0,
     rotation = 0,
@@ -72,7 +74,7 @@ export function inspection() {
       alpha =
         !last || shopping !== !!options.shopping || dt < 0 || dt > 0.2
           ? 1
-          : 1 - Math.exp(-dt * 20);
+          : 1 - Math.exp(-dt * 11);
     shopping = !!options.shopping;
     last = time;
     const elapsed = time - zero;
@@ -81,116 +83,65 @@ export function inspection() {
       reload = action === 3,
       jump = action === 4,
       hang = action === 5;
-    const acrobat = jump && h === 1;
-    const age = acrobat ? (elapsed * 0.66) % 2.06 : elapsed % 2.1,
-      soar = jump && age < 1.38;
-    const second = acrobat && age >= 0.48 && age < 1.38;
-    let high = soar ? 16 * Math.sin((age * Math.PI) / 1.38) : 0;
-    if (acrobat && soar)
-      high = second
-        ? 9 * (1 - (age - 0.48) / 0.9) +
-          14 * Math.sin((Math.PI * (age - 0.48)) / 0.9)
-        : 10 * Math.sin((age / 0.747) * Math.PI);
-    if (hang) high = 5;
-    const wings = h === 0 && jump;
-    const gliding = (h === 3 || wings) && soar;
-    const dash = h === 2 && soar;
-    if (gliding)
-      high =
-        18 * (ease(0, 0.61, age) - ease(0.95, 1.38, age)) +
-        0.43 * Math.sin(9 * age);
-    const boost = dash ? ease(0.46, 0.79, age) - ease(1.05, 1.38, age) : 0;
-    const lateral = dash
-      ? 18 * (boost - 0.38 * ease(0, 0.45, age) * (1 - ease(0.48, 0.75, age)))
-      : 0;
-    let vel = soar ? -722 * Math.cos((age * Math.PI) / 1.38) : 0;
-    if (second) vel = -720 * Math.cos(((age - 0.48) * Math.PI) / 0.9);
-    if (gliding) vel = age < 0.59 ? -290 : age > 0.95 ? 420 : 0;
-    const cycle =
-      elapsed %
-      (model(options, w).FireRate *
-        (options.previewSlot === 1 ? (options.bonus?.interval ?? 1) : 1));
-    const rate = model(options, w).ReloadTime * (options.reloadFactor || 1);
-    const framingDepth =
-      (framing === 1
-        ? 52
-        : framing === 2
-          ? 178
-          : hang
-            ? 181
-            : jump
-              ? wings
-                ? 222
-                : 201
-              : run
-                ? 174
-                : shoot
-                  ? w === 9
-                    ? 173
-                    : 142
-                  : reload
-                    ? 123
-                    : w === 1
-                      ? 145
-                      : w === 6
-                        ? 110
-                        : options.center || options.shopping
-                          ? 118
-                          : 99) + distance;
-    const longGun = w !== 4 && w !== 9;
-    const depth =
-      shopping && framing !== 1 && longGun
-        ? Math.max(framingDepth, w === 1 || w === 3 || w === 6 ? 157 : 133)
-        : framingDepth;
-    const full = depth >= 145 && !hang;
+    const demo = jump || hang ? showcase(h, hang, elapsed) : null;
+    const gun = model(options, w);
+    const interval =
+      gun.FireRate *
+      (options.previewSlot === 1 ? (options.bonus?.interval ?? 1) : 1);
+    const { aim, cycle } =
+      shoot && w !== 9
+        ? firing(elapsed, interval, gun.ClipSize)
+        : { aim: 0, cycle: Infinity };
+    const rate = gun.ReloadTime * (options.reloadFactor || 1);
+    let depth = options.center || shopping ? 118 : 99;
+    let offset = options.center ? 0.052 : shopping ? -0.222 : -0.24;
+    let center = Math.max(30, (options.center ? 43 : 45) - distance * 0.24);
+    let yaw = options.center ? 0.14 : 0;
+    if (framing === 1) {
+      depth = 52;
+      center = 55;
+      if (options.center) offset = 0.015;
+      yaw = 0;
+    } else if (framing === 2) {
+      depth = 178;
+      center = 32;
+      yaw = 0;
+    } else if (demo) {
+      depth = demo.depth;
+      center =
+        demo.center + (demo.lift ?? 0) * (h === 1 && !hang ? 0.87 : 0.66);
+      offset = 0;
+      yaw = demo.yaw;
+    } else if (run) {
+      depth = 174;
+      center = 30;
+      yaw = 0.49;
+    } else if (shoot) {
+      depth = w === 9 ? 173 : 166;
+      center = 37;
+      yaw = 0.32;
+    } else if (reload) {
+      depth = 123;
+      yaw = 0;
+    } else if (options.center && h === 0) {
+      // Keep the folded tips between the roster and loadout panels.
+      depth = w === 1 ? 145 : 138;
+      center = Math.max(32, 40 - distance * 0.24);
+      offset = 0.014;
+    } else if (w === 1) depth = 145;
+    else if (w === 6) depth = 110;
+    depth += distance;
+    if (shopping && framing !== 1 && w !== 4 && w !== 9)
+      depth = Math.max(depth, w === 1 || w === 3 || w === 6 ? 157 : 133);
+    const full = depth >= 145;
     const cam = camera.position;
-    cam.x +=
-      (-depth *
-        (options.center
-          ? hang
-            ? -0.024
-            : framing === 1
-              ? -0.015
-              : -0.052
-          : options.shopping
-            ? 0.222
-            : 0.24) -
-        (framing === 1 ? 2 : 0) -
-        cam.x) *
-      alpha;
-    cam.y +=
-      ((framing === 1
-        ? 55
-        : framing === 2
-          ? 32
-          : hang
-            ? 36
-            : jump
-              ? wings
-                ? 47
-                : 40
-              : run
-                ? 30
-                : shoot
-                  ? 37
-                  : Math.max(
-                      30,
-                      (options.center ? 43 : 45) - distance * 0.24,
-                    )) -
-        cam.y) *
-      alpha;
+    cam.x += (depth * offset - (framing === 1 ? 2 : 0) - cam.x) * alpha;
+    cam.y += (center - cam.y) * alpha;
     cam.z += (depth - cam.z) * alpha;
-    // A three-quarter side view exposes the vectoring nozzles at lift-off.
-    const yaw = hang
-      ? 1.83
-      : wings
-        ? -0.45
-        : acrobat || dash
-          ? 0.45
-          : gliding
-            ? 0.86
-            : 0;
     smoothYaw += (yaw - smoothYaw) * alpha;
+    relaxed += (Number(action === 0) - relaxed) * alpha;
+    // Centre both the takeoff point and the rail on the rotating plinth.
+    const facing = rotation + smoothYaw + 0.5;
     return {
       i: 0,
       h,
@@ -198,45 +149,43 @@ export function inspection() {
       gun: w,
       models: options.models,
       gear: options.gear,
-      slash: w === 9 && shoot ? Math.max(0, 0.35 - (elapsed % 0.76)) : 0,
-      x: lateral,
-      y: -high,
-      relaxed: action === 0,
-      aimDemo: shoot,
+      slash: w === 9 && shoot ? Math.max(0, 0.35 - (elapsed % 1.1)) : 0,
+      x: hang ? -25 * Math.sin(facing) : (demo?.x ?? 0),
+      z: hang ? -25 * Math.cos(facing) : 0,
+      y: demo?.y ?? 0,
+      relaxed,
+      aimDemo: aim,
+      showcase: demo?.clip,
+      showTime: demo?.t,
+      shadowLift: demo?.lift,
       demoRail: hang,
-      flip: second ? Math.max(0, flipTime - (age - 0.48)) : 0,
-      flipDir: 1,
-      launchX: 0,
-      launchY: -9,
+      flip: demo?.flip ?? 0,
       reloadFactor: options.reloadFactor,
       face: 1,
       dead: 0,
       hit: 0,
-      rotation:
-        rotation +
-        smoothYaw +
-        (options.center && framing === 0 && action === 0 ? 0.14 : 0),
-      ang: hang ? -0.09 : shoot ? -0.035 : run ? 0.18 : 0.34,
-      phase: run ? elapsed * 17.1 : 0,
-      ground: !soar && !hang,
-      airTime: soar ? age : 0,
-      u: gliding ? 0 : run || soar ? 300 : 0,
-      v: vel,
-      jet: soar && age < (gliding ? 0.95 : 0.82),
+      rotation: facing,
+      ang: shoot ? -0.035 : run ? 0.18 : 0.34,
+      phase: run ? elapsed * 120 * strideRate : 0,
+      ground: demo?.ground ?? !demo?.lift,
+      airTime: demo?.airTime ?? 0,
+      u: run ? 120 : demo?.airTime ? 300 : 0,
+      v: demo?.v ?? 0,
+      jet: demo?.jet ?? false,
       reload: reload ? Math.max(0, rate - (elapsed % (rate + 0.63))) : 0,
-      flash: w !== 9 && shoot && cycle < 0.054 ? 0.06 - cycle : 0,
+      flash: cycle < 0.054 ? 0.06 - cycle : 0,
       recoil:
-        w !== 9 && shoot
+        cycle < 0.15
           ? Math.max(
               0,
               [5.3, 9, 8.5, 4.45, 5.75, 3.8, 9, 1.5, 4.2][w] - cycle * 65,
             )
           : 0,
       switchTime: 0,
-      wall: hang,
+      wall: demo?.wall ?? false,
       crouch: 0,
-      dash: dash && age > 0.53 && age < 0.78 ? 0.78 - age : 0,
-      land: jump && age >= 1.38 ? Math.max(0, 1.62 - age) : 0,
+      dash: demo?.dash ?? 0,
+      land: demo?.land ?? 0,
       inv: 0,
       armor: 0,
     };

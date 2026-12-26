@@ -1,5 +1,6 @@
 import * as T from "three";
 import { joint, kit, halo } from "../engine/finish.js";
+import { fitCuff } from "./fitting.mjs";
 import { landing } from "../../game/characters/motion.js";
 
 // Rigid equipment lives on the Studio bones. The modeller's unit here is a cm.
@@ -256,90 +257,34 @@ function boosters(n, h, detail) {
   };
 }
 
-// Light-catching enamel crests give each shoulder a different side profile.
-// Both sides carry the same team stripe when the character faces left.
-function mantles(n, h, detail, team) {
-  const paint = [0x542a96, 0xe2edff, 0xd02250, 0xf29916][h];
+// A recessed shoe bridges the flat device back and the curved sleeve.
+export function wristMount(n, h, detail, team) {
+  const seat = joint(n.WristModule);
+  fitCuff(n, h, seat);
+  const plate = joint(seat);
+  plate.scale.setScalar(0.01);
+  const k = kit(plate, detail, enamel);
+  const rim = [gold, silver, 0xc92251, 0xf49c1b][h];
   const signal = team === 1 ? "#ff583e" : team === 2 ? "#68ff96" : "#71e5fc";
+  k.shell(
+    black,
+    [
+      [-6.6, 3.4, 6.4],
+      [-4.6, 4.4, 9.2],
+      [4.6, 4.4, 9.2],
+      [6.6, 3.4, 6.4],
+    ],
+    -2.35,
+  );
   for (const s of [-1, 1]) {
-    const node = mount(n.Chest, -s * (h === 3 ? 21 : 17), 13, -1);
-    const k = kit(node, detail, enamel);
-    if (h === 0) {
-      k.shell(black, [
-        [-4, 13, 10],
-        [3, 17, 13],
-        [7, 10, 9, -3],
-      ]);
-      k.shell(paint, [
-        [0, 18, 14],
-        [6, 16, 13, -2],
-        [12, 3, 3, -14],
-      ]);
-      k.box(-6, 7, 5 * s, 15, 1.3, 1, gold, -0.43);
-      k.box(-2, 4, 7 * s, 11, 0.8, 1, gold);
-      k.pin(-7, 4.5, 7.6 * s, 1.7, 1, gold);
-    } else if (h === 1) {
-      k.shell(carbon, [
-        [-6, 14, 9],
-        [4, 18, 15],
-        [8, 11, 10, -3],
-      ]);
-      k.shell(paint, [
-        [-1, 20, 16],
-        [7, 22, 14, -4],
-        [9, 9, 10, -8],
-      ]);
-      k.shell(
-        silver,
-        [
-          [4, 14, 3, -7],
-          [10, 10, 2, -13],
-          [19, 1, 1, -22],
-        ],
-        0,
-        5 * s,
-      );
-      k.box(-11, 9, 7 * s, 13, 1.6, 1, signal, -0.6);
-    } else if (h === 2) {
-      k.shell(black, [
-        [-3, 14, 10],
-        [5, 18, 14],
-        [7, 12, 10],
-      ]);
-      k.shell(paint, [
-        [0, 17, 15],
-        [4, 21, 15, -2],
-        [8, 10, 12, -5],
-      ]);
-      for (let j = 0; j < 2; j++)
-        k.box(-10 - j * 4, 4 + j * 3, 5 * s, 10, 1.6, 2, silver, -0.38);
-    } else {
-      k.shell(black, [
-        [-9, 15, 16],
-        [-2, 22, 17],
-        [9, 18, 15],
-      ]);
-      k.shell(paint, [
-        [-4, 23, 18],
-        [7, 24, 17, -2],
-        [11, 14, 13, -4],
-      ]);
-      for (let j = 0; j < 3; j++)
-        k.box(-8 + j * 3, 6, 9 * s, 1.4, 6, 1, black, -0.21);
-    }
-    const z = s * (h === 3 ? 9.5 : 8);
-    k.box(0, 1, z, 13, 5.4, 1.6, black);
-    k.box(0, 1, z + s, 10, 2.4, 0.9, signal);
-    if (detail) {
-      k.box(-2, 1, z + 1.6 * s, 1, 3.2, 0.45, black, -0.31);
-      for (const x of [-5, 5]) k.bolt(x, -0.96, z + 1.3 * s, 0.42);
-    }
-    k.finish();
+    k.box(-0.88, 0, s * 4.58, 1.1, 9.1, 0.54, rim);
+    k.box(-0.84, 0, s * 4.88, 0.65, 5.2, 0.23, signal);
   }
+  k.finish();
+  return seat;
 }
 
-export function fittings(n, h, detail, team) {
-  mantles(n, h, detail, team);
+export function fittings(n, h, detail) {
   const mounts =
     h === 0
       ? [pendant(n, detail)]

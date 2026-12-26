@@ -1,0 +1,328 @@
+diff --git a/Noel/coat.mjs b/Noel/coat.mjs
+index 090e11b..ab2f304 100644
+--- a/Noel/coat.mjs
++++ b/Noel/coat.mjs
+@@ -2,17 +2,17 @@ import {T,V,PI,TAU,sin,cos,abs,pow,min,max,sqrt,exp,mix,clamp,smooth,gauss,sp,C,
+ export function coat(){
+  // Open shoulder cape and folded hood.
+- group('Yoke','Bolero')
++ group('Yoke','Chest')
+  const back=(u,v,d=0)=>{
+   let w=2*u-1,h=abs(w)
+-  const x=w*(22.97-v*1.87)
+-  return [x,114.21+v*12.01+4.57*w*w-.81*sin(u*PI),-12.31-2.79*sin(v*PI)+6.71*pow(h,3)+.34*sin(u*32+v*5)*sin(v*PI)-d]
++  const x=w*(20.3-v*1.87)
++  return [x,114.21+v*12.01+4.57*w*w-.81*sin(u*PI),-12.31-2.79*sin(v*PI)+5.7*pow(h,3)+.34*sin(u*32+v*5)*sin(v*PI)-d]
+  }
+  grid('nylon',ice,62,28,(u,v)=>back(u,v),false,true)
+  for(let s of [-1,1]){
+    let id=s>0?'L':'R'
+-   group('Yoke','Bolero')
++   group('Yoke','Chest')
+    const fold=(u,v,d=0)=>{
+-    let a=u*1.93
+-    return [s*(23.09*sin(a)+v*(1.71+3.09*sin(a))),121.32+v*7.59-1.72*cos(a*3)-.59*cos(7*u+v)+2.53*sin(a),
++    let a=u*1.22
++    return [s*(21.09*sin(a)+v*(1.26+1.6*sin(a))),121.32+v*7.59-1.72*cos(a*3)-.59*cos(7*u+v)+2.53*sin(a),
+      -12.63*cos(a)-1.21-1.31*sin(v*PI)-1.14*v-.81*sin(u*6)-d]
+    }
+@@ -52,16 +52,33 @@ export function coat(){
+        return [s*x,y,z]
+      }
+-     grid('satin',(u,v)=>blend(0x1d2264,0x4b59ba,.54+.24*sin(u*18+v*9)),32,52,(u,v)=>surf(u,v,-.205),false,s>0)
+-     grid('nylon',(u,v)=>tint(blend(white,0xaec4ff,.19+.11*sin(13*u+v*4)+.11*sin(v*8)),.96+.041*sin(u*23+v*13)),32,52,(u,v)=>surf(u,v,.043),false,s<0)
+-     function stripe(a,b,c,mat='satin',d=.117){
+-      grid(mat,c,6,56,(u,v)=>surf(mix(a,b,u),v,d),false,s<0)
++     grid('satin',(u,v)=>blend(0x1d2264,0x4b59ba,.54+.24*sin(u*18+v*9)),32,52,(u,v)=>surf(u,v,-.37),false,s>0)
++     // A single continuous colour field keeps the stripes on the cloth
++     // through mesh simplification, even where the coat is folded.
++     function cloth(u,v){
++       if(v>.974)return black
++       if(side){
++         if(u>.947)return black
++         if(u>.792&&u<.836)return pink
++         if(u>.135&&u<.841&&v>=.5&&v<=.75)return white
++         if(u>.135&&u<.841)return 0x313d89
++         if(u>.035&&u<.356)return ice
++       }else{
++         if(u<.062||(v>=.625&&v<=.75))return plum
++         if(u>.702&&u<.782)return hot
++       }
++       return tint(blend(white,0xaec4ff,.19+.11*sin(13*u+v*4)+.11*sin(v*8)),.96+.041*sin(u*23+v*13))
+      }
++     // Map rows to the diagonal piping instead of stair-stepping across UVs.
++     grid('nylon',cloth,64,64,(u,v)=>{
++       const lo=side?.52+.083*u:.656+.141*u
++       const hi=lo+(side?.269:.099)
++       const start=side?.5:.625
++       const q=v<start ? mix(0,lo-.002,v/(start-1/64))
++         : v<=.75 ? mix(lo,hi,(v-start)/(.75-start))
++         : mix(hi+.002,1,(v-.75-1/64)/(.25-1/64))
++       return surf(u,q,.043)
++     },false,s<0)
+      if(side){
+-      stripe(.035,.356,ice)
+-      stripe(.135,.841,0x313d89)
+-      stripe(.792,.836,pink,'lacquer',.193)
+-      stripe(.947,1,black)
+       for(let a of [.135,.384,.43,.472,.844,.959])sweep('trim',a===.959?gold:ice,t=>surf(a,t,.218),a===.959?.156:.078,49)
+-      grid('nylon',white,24,17,(u,v)=>surf(.13+.72*u,.52+.083*u+v*.269,.232),false,s<0)
+       for(let k=0;k<3;k++)sweep('trim',k===2?gold:coal,t=>surf(.14+.672*t,.48+.081*t-.021*k,.228),.133,22)
+       local(surf(.491,.332,.413),[-.17,s*1.655,.076*s],()=>{
+@@ -73,15 +90,12 @@ export function coat(){
+       })
+      }else{
+-      stripe(0,.062,plum);stripe(.702,.782,hot)
+       for(let a of [.066,.802,.98])sweep('trim',a===.066?gold:ice,v=>surf(a,v,.174),.112,54)
+-      grid('nylon',plum,31,9,(u,v)=>surf(u,.656+.141*u+v*.099,.102),false,s<0)
+       sweep('trim',pink,u=>surf(u,.657+.141*u,.16),.15,38)
+      }
+      for(let u of [0,1]){
+-       grid('satin',hot,4,50,(w,v)=>surf(u,v,mix(-.24,.125,w)))
++       grid('satin',hot,4,50,(w,v)=>surf(u,v,mix(-.39,.125,w)))
+        sweep('trim',side&&u?gold:ice,t=>surf(u,t,.173),.132,57)
+      }
+      for(let h of [.967,1])sweep('trim',h===1?ink:gold,u=>surf(u,h,.22),h===1?.28:.12,41)
+-     grid('satin',black,30,4,(u,v)=>surf(u,.972+.027*v,.21),false,s<0)
+      for(let i of [.084,.93]){
+        const p=surf(i,.929,.279)
+diff --git a/Noel/optimize.mjs b/Noel/optimize.mjs
+index 46202f6..23aced5 100644
+--- a/Noel/optimize.mjs
++++ b/Noel/optimize.mjs
+@@ -22,5 +22,5 @@ export async function reduce(model,lite=false){
+       piece==='Torso'?.155:piece==='Legs'?.198:
+       piece==='Shorts'?.193:piece==='Bustier'?.173:piece==='Arms'?.163:
+-      piece==='Jacket'&&o.material.name!=='nylon'?.185:piece==='Gloves'?.209:piece==='Coat'?.245:piece==='Glasses'?.296:piece==='Headphones'?.19:piece==='Heels'?.188:.126;
++      piece==='Jacket'&&o.material.name!=='nylon'?.185:piece==='Gloves'?.209:piece==='Coat'?.37:piece==='Glasses'?.296:piece==='Headphones'?.19:piece==='Heels'?.188:.126;
+     let locked=new Uint8Array(n);
+     for(let i=0;i<n;i++){
+diff --git a/Selin/coat.mjs b/Selin/coat.mjs
+index 30d15bd..c5f31c9 100644
+--- a/Selin/coat.mjs
++++ b/Selin/coat.mjs
+@@ -2,9 +2,9 @@ import {T,V,PI,TAU,sin,cos,abs,pow,min,max,sqrt,exp,mix,clamp,smooth,gauss,sp,C,
+ export function coat(){
+  // Open shoulder cape and folded hood.
+- group('Yoke','Bolero')
++ group('Yoke','Chest')
+  const back=(u,v,d=0)=>{
+   let w=2*u-1,h=abs(w)
+-  const x=w*(22.97-v*1.87)
+-  return [x,114.21+v*12.01+4.57*w*w-.81*sin(u*PI),-12.31-2.79*sin(v*PI)+6.71*pow(h,3)+.34*sin(u*32+v*5)*sin(v*PI)-d]
++  const x=w*(20.3-v*1.87)
++  return [x,114.21+v*12.01+4.57*w*w-.81*sin(u*PI),-12.31-2.79*sin(v*PI)+5.7*pow(h,3)+.34*sin(u*32+v*5)*sin(v*PI)-d]
+  }
+  grid('nylon',ice,62,28,(u,v)=>back(u,v),false,true)
+@@ -32,17 +32,33 @@ export function coat(){
+        return [s*x,y,z]
+      }
+-     grid('satin',(u,v)=>blend(0x29123d,0x782daa,.54+.24*sin(u*18+v*9)),32,52,(u,v)=>surf(u,v,-.205),false,s>0)
+-     grid('nylon',(u,v)=>tint(blend(white,0xc0adfd,.19+.11*sin(13*u+v*4)+.11*sin(v*8)),.96+.041*sin(u*23+v*13)),32,52,(u,v)=>surf(u,v,.043),false,s<0)
+-     for(let k=0;k<8;k++)for(let d of [-1,1])sweep('trim',0x9256c8,t=>surf(t,.24+.074*k+.074*d*(t-.5),-.248),.041,31,5)
+-     function stripe(a,b,c,mat='satin',d=.117){
+-      grid(mat,c,6,56,(u,v)=>surf(mix(a,b,u),v,d),false,s<0)
++     grid('satin',(u,v)=>blend(0x29123d,0x782daa,.54+.24*sin(u*18+v*9)),32,52,(u,v)=>surf(u,v,-.37),false,s>0)
++     // A single continuous colour field keeps the stripes on the cloth
++     // through mesh simplification, even where the coat is folded.
++     function cloth(u,v){
++       if(v>.974)return black
++       if(side){
++         if(u>.947)return black
++         if(u>.792&&u<.836)return pink
++         if(u>.135&&u<.841&&v>=.5&&v<=.75)return white
++         if(u>.135&&u<.339)return 0x361a4d
++         if(u>.035&&u<.356)return ice
++       }else{
++         if(u<.062||(v>=.625&&v<=.75))return plum
++         if(u>.702&&u<.782)return hot
++       }
++       return tint(blend(white,0xc0adfd,.19+.11*sin(13*u+v*4)+.11*sin(v*8)),.96+.041*sin(u*23+v*13))
+      }
++     // Map rows to the diagonal piping instead of stair-stepping across UVs.
++     grid('nylon',cloth,64,64,(u,v)=>{
++       const lo=side?.52+.083*u:.656+.141*u
++       const hi=lo+(side?.269:.099)
++       const start=side?.5:.625
++       const q=v<start ? mix(0,lo-.002,v/(start-1/64))
++         : v<=.75 ? mix(lo,hi,(v-start)/(.75-start))
++         : mix(hi+.002,1,(v-.75-1/64)/(.25-1/64))
++       return surf(u,q,.043)
++     },false,s<0)
+      if(side){
+-      stripe(.035,.356,ice)
+-      stripe(.135,.339,0x361a4d)
+-      stripe(.792,.836,pink,'lacquer',.193)
+-      stripe(.947,1,black)
+       for(let a of [.135,.384,.43,.472,.844,.959])sweep('trim',a===.959?gold:ice,t=>surf(a,t,.218),a===.959?.156:.078,49)
+-      grid('nylon',white,24,17,(u,v)=>surf(.13+.72*u,.52+.083*u+v*.269,.232),false,s<0)
+       for(let k=0;k<3;k++)sweep('trim',k===2?gold:coal,t=>surf(.14+.672*t,.48+.081*t-.021*k,.228),.133,22)
+       local(surf(.491,.332,.413),[-.17,s*1.655,.076*s],()=>{
+@@ -54,15 +70,12 @@ export function coat(){
+       })
+      }else{
+-      stripe(0,.062,plum);stripe(.702,.782,hot)
+       for(let a of [.066,.802,.98])sweep('trim',a===.066?gold:ice,v=>surf(a,v,.174),.112,54)
+-      grid('nylon',plum,31,9,(u,v)=>surf(u,.656+.141*u+v*.099,.102),false,s<0)
+       sweep('trim',pink,u=>surf(u,.657+.141*u,.16),.15,38)
+      }
+      for(let u of [0,1]){
+-       grid('satin',hot,4,50,(w,v)=>surf(u,v,mix(-.24,.125,w)))
++       grid('satin',hot,4,50,(w,v)=>surf(u,v,mix(-.39,.125,w)))
+        sweep('trim',side&&u?gold:ice,t=>surf(u,t,.173),.132,57)
+      }
+      for(let h of [.967,1])sweep('trim',h===1?ink:gold,u=>surf(u,h,.22),h===1?.28:.12,41)
+-     grid('satin',black,30,4,(u,v)=>surf(u,.972+.027*v,.21),false,s<0)
+      for(let i of [.084,.93]){
+        const p=surf(i,.929,.279)
+diff --git a/Selin/flight.mjs b/Selin/flight.mjs
+index 5843004..2108aed 100644
+--- a/Selin/flight.mjs
++++ b/Selin/flight.mjs
+@@ -32,14 +32,14 @@ export function flight(){
+   hinge(s*7,130,-33,4.11)
+   hinge(s*30,139,-33,4.42)
+-  cylinder('metal',steel,[s*30,139,-33],[s*30,139,-55],1.68)
+-  hinge(s*30,139,-55,3.54)
++  cylinder('metal',steel,[s*30,139,-33],[s*30,139,-46],1.68)
++  hinge(s*30,139,-46,3.54)
+   for(let j=0;j<4;j++){
+    group('Feather'+j+i,'Blade'+j+i)
+-   const L=[69,85,80,71][j],w=[4.2,5.15,5.21,4.39][j]
+-   local([s*30,139,-38-j*5.04],null,()=>{
+-    const contour=[[0,.9,.16],[.09,1,.65],[.243,-.69,1],[.37,-2.62,.886],[.6,-4.46,.653],[.84,-5.7,.367],[1,-7.95,.002]]
++   const L=[82,87,76,61][j],w=[6.2,7.4,7.2,6.1][j]
++   local([s*30,139,-37-j*2.85],null,()=>{
++    const contour=[[0,.9,.16],[.09,1,.65],[.243,-.69,1],[.37,-2.62,1],[.6,-4.46,.81],[.84,-5.7,.418],[1,-7.95,.002]]
+     function feather(t,h,f=1,d=0){
+       const[y,b]=track(contour,t)
+-      return [s*t*L,y+h*b*w,(.042+d+(.24+.767*(1-abs(h)))*b*1.67)*f]
++      return [s*t*L,y+h*b*w,.53*(.042+d+(.24+.767*(1-abs(h)))*b*1.67)*f]
+     }
+     for(let f of [-1,1]){
+@@ -47,20 +47,20 @@ export function flight(){
+        grid('lacquer',(u,v)=>tint(blend([ink,0x8e32c9,plum,0x992dff][k],[0xb855ff,0xd18cff,0xe29dff,0x9640ed][k],smooth(.23,.94,u)),.81+.21*sin(PI*v)+.14*sin(23*u+k)),36,3,(u,v)=>feather(u,(k+v)/2-1,f),false,f*s<0)
+      }
+-     for(const [k,d,r,c] of [[-1,.88,.154,rose],[0,.97,.111,pink],[.932,.92,.097,0xffcbff]]){
++     for(const [k,d,r,c] of [[-1,.88,.173,rose],[0,.91,.17,pink],[.935,.89,.16,0xffcbff]]){
+       sweep('glint',c,t=>feather(.086+t*d,k,f,.048),r,32,5)
+      }
+-     const panel=(pts,h,z,c)=>patch('metal',c,pts.map(([x,y])=>[s*x,y]),h,f*z,.062)
++     const panel=(pts,h,z,c)=>patch('metal',c,pts.map(([x,y])=>[s*x,y]),h*.53,f*z*.53,.04)
+      panel([[-2,-1],[0,2.7],[10,3.8],[24,.437],[27,-1.62],[18,-.78],[10,-4.04],[5,-3.22]],.714,1.56,ink)
+      panel([[0,2.14],[6,4.42],[18,2.52],[29,-.82],[14,1.04],[6,.699],[2,-1.3]],.314,2.061,j%2?edge:white)
+      panel([[6.1,-.011],[14,.32],[24,-1.16],[12,-1.35],[9,-2.55]],.382,2.096,gold)
+      panel([[4,.288],[7,-.406],[10,-.071],[7,1.21]],.451,2.421,pink)
+-     for(let a=0;a<4;a++)box('glint',rose,[s*(11+a*1.29),2.49-.181*a,f*2.33],[.543,1.09,.157],.026,[0,0,-.477*s])
++     for(let a=0;a<4;a++)box('glint',rose,[s*(11+a*1.29),2.49-.181*a,f*1.24],[.543,1.09,.157],.026,[0,0,-.477*s])
+     }
+-    cylinder('metal',gold,[0,0,-2.36],[0,0,2.36],2.29)
++    cylinder('metal',gold,[0,0,-1.43],[0,0,1.43],2.29)
+     // An independent rigid strip expands from the hinge in local X.
+     group('Ray'+j+i,'Ray'+j+i)
+     for(let f of [-1,1]){
+       const p=[[0,0],[.22*L,1.3],[.99*L,-7.77],[.44*L,-2.41],[.185*L,.03]]
+-      patch('glint',j%2?0xa9fff9:0xffe6ff,p.map(([x,y])=>[x*s,y]),.12,f*2.28,.018)
++      patch('glint',j%2?0xa9fff9:0xffe6ff,p.map(([x,y])=>[x*s,y]),.12,f*1.21,.018)
+     }
+    })
+diff --git a/Selin/jacket.mjs b/Selin/jacket.mjs
+index 01270d1..126c5f6 100644
+--- a/Selin/jacket.mjs
++++ b/Selin/jacket.mjs
+@@ -16,8 +16,8 @@ function shoulder(s){
+  const robe=(u,v,d=0)=>{
+     let a=u*TAU,drop=(1-cos(a))*.5,flare=v*v,fx=.86*sin(5*a+2*v)+.51*sin(9*a-v*4),k=sin(PI*v)
+-    let y=mix(125.24+1.26*cos(a)-.86*sin(a),95.32-19.85*drop,v)+.61*k*fx
+-    let x=mix(22.09,27.18,v)+1.85*k+1.11*v*drop
+-    let z=-sin(v*PI)*1.85+v*3.93-8*drop*flare
+-    let r=6.02+6.49*flare-.63*k+fx*(.23+v*.63)+d
++    let y=mix(125.24+1.26*cos(a)-.86*sin(a),96.8-11.2*drop,v)+.61*k*fx
++    let x=mix(22.09,27.18,v)+1.2*k+.8*v*drop
++    let z=-sin(v*PI)*1.85+v*5.1-4.1*drop*flare
++    let r=6.02+4.1*flare-.63*k+fx*(.23+v*.63)+d
+     return [s*(x+sin(a)*r),y,z+cos(a)*(r+1.79*drop)]
+  }
+diff --git a/Selin/optimize.mjs b/Selin/optimize.mjs
+index 46202f6..3e126ab 100644
+--- a/Selin/optimize.mjs
++++ b/Selin/optimize.mjs
+@@ -22,5 +22,6 @@ export async function reduce(model,lite=false){
+       piece==='Torso'?.155:piece==='Legs'?.198:
+       piece==='Shorts'?.193:piece==='Bustier'?.173:piece==='Arms'?.163:
+-      piece==='Jacket'&&o.material.name!=='nylon'?.185:piece==='Gloves'?.209:piece==='Coat'?.245:piece==='Glasses'?.296:piece==='Headphones'?.19:piece==='Heels'?.188:.126;
++      piece.startsWith('Feather')?.327:piece.startsWith('Pinion')?.27:
++      piece==='Jacket'&&o.material.name!=='nylon'?.185:piece==='Gloves'?.209:piece==='Coat'?.37:piece==='Glasses'?.296:piece==='Headphones'?.19:piece==='Heels'?.188:.126;
+     let locked=new Uint8Array(n);
+     for(let i=0;i<n;i++){
+diff --git a/Selin/pose.mjs b/Selin/pose.mjs
+index 71ea061..0ba0901 100644
+--- a/Selin/pose.mjs
++++ b/Selin/pose.mjs
+@@ -64,8 +64,13 @@ export function wings(n,o={}){
+   const spread=span*(1-(s>0?.59:0)*(o.damage||0))
+   const beat=stroke*(1+s*roll*1.84)
+-  n['Hub'+i].rotation.set(.008+.006*breath,.076*s,s*(-1.065*(1-spread)+beat)+.34*roll)
++  // The folded fan follows the back. A shallow hinge keeps all four roots on the axle.
++  n['Hub'+i].rotation.set(-.08*(1-spread)+.006*breath,mix(-.05,.14,spread)*s,s*(-.47*(1-spread)+beat)+.34*roll)
+   for(let j=0;j<4;j++){
+-    const a=[.391,-.041,-.482,-.91][j]
+-    n['Blade'+j+i].rotation.set(.012,(.047+.186*(1-spread))*s,s*(mix(-.19-.097*j,a,spread)+fan*(1.1-.73*j)+.008*breath-.27*beat))
++    const a=[.56,.158,-.225,-.657][j]
++    n['Blade'+j+i].scale.x=mix(.72,1,spread)
++    // Stagger the tips in depth so they nest around the coat in profile.
++    const sweep=mix(-.29+.112*j,-.018,spread)
++    n['Blade'+j+i].rotation.set(.012,sweep*s,s*(mix(-.119-.267*j,a,spread)+fan*(.68-.45*j)+.008*breath-.27*beat))
++    n['Blade'+j+i].rotateX(mix(-.78+.075*j,-.4,spread))
+     const power=sm(.08+.132*j,.53+.14*j,spread)*(1-.91*(o.flicker||0))*(1-.53*(o.dim||0))
+     n['Ray'+j+i].scale.set(.001+.999*power,.001+.999*power,1)
+@@ -124,5 +129,5 @@ export function clips(model,n,facial){
+  })
+  const v=vec()
+- const rays=bones.filter(b=>b.name.startsWith('Ray'))
++ const rays=bones.filter(b=>/^(Blade|Ray)/.test(b.name))
+  function sample(op){
+   const {breath=0,sway=0,air=0,up=0,down=0,bend=0,spin=0,wall=0,grasp=0,turn=0,
+diff --git a/Selin/rig.mjs b/Selin/rig.mjs
+index a45a1b0..ef179d4 100644
+--- a/Selin/rig.mjs
++++ b/Selin/rig.mjs
+@@ -27,5 +27,5 @@ export function assemble(ao){
+   bone('Hub'+i,'Chest',s*7,130,-33)
+   for(let j=0;j<4;j++){
+-    const p=[s*30,139,-38-j*5.04]
++    const p=[s*30,139,-37-j*2.85]
+     bone('Blade'+j+i,'Hub'+i,...p)
+     bone('Ray'+j+i,'Blade'+j+i,...p)
+@@ -73,5 +73,5 @@ export function assemble(ao){
+  const skeleton=new T.Skeleton(joints);
+  model.updateMatrixWorld(true);skeleton.calculateInverses();
+- function weights(rig,x,y,z){
++ function weights(rig,x,y,z,part){
+    let i=rig.slice(-1),pair=(a,b,t)=>[ids[a],ids[b],1-t,t],blend=(a,b,lo,hi)=>pair(a,b,smooth(lo,hi,y));
+    if(fingers[rig]){
+@@ -127,4 +127,6 @@ export function assemble(ao){
+      return [ids.Chest,ids['Clavicle'+i],(1-arm)-collar,collar,ids['UpperArm'+i],arm]
+     }
++    // The loose hem belongs to the sleeve. Wrist twist only affects the glove.
++    if(part==='Jacket')return blend('Forearm'+i,'UpperArm'+i,104,119)
+     return y>98?blend('Forearm'+i,'UpperArm'+i,106,119):blend('Hand'+i,'Forearm'+i,85.47,90.23);
+    }
+@@ -150,5 +152,5 @@ export function assemble(ao){
+   if(b.mat==='lens'){mat.transparent=true;mat.opacity=.083;mat.depthWrite=false}
+   for(let [a,len,bone] of b.ranges)for(let k=a;k<a+len;k++){
+-   let x=b.p[k*3],y=b.p[k*3+1],z=b.p[k*3+2],[i,j,u,v,k3=0,w3=0,k4=0,w4=0]=weights(bone,x,y,z);
++   let x=b.p[k*3],y=b.p[k*3+1],z=b.p[k*3+2],[i,j,u,v,k3=0,w3=0,k4=0,w4=0]=weights(bone,x,y,z,b.part);
+    if(i===undefined||j===undefined||!Number.isFinite(x+y+z+b.n[k*3]+b.c[k*3]))throw new Error(key+' '+bone+' '+k);
+    skinI[k*4]=u?i:0;skinI[k*4+1]=v?j:0;skinW[k*4]=u;skinW[k*4+1]=v;skinI[k*4+2]=w3?k3:0;skinW[k*4+2]=w3;skinI[k*4+3]=w4?k4:0;skinW[k*4+3]=w4;
+diff --git a/actions.mjs b/actions.mjs
+index 669dd46..4566c4a 100644
+--- a/actions.mjs
++++ b/actions.mjs
+@@ -31,5 +31,5 @@ export function extend(model,animations,who){
+    for(const [k,b] of Object.entries(n)){
+     save(k+'.quaternion',b.quaternion.toArray())
+-    if(k.startsWith('Ray'))save(k+'.scale',b.scale.toArray())
++    if(/^(Blade|Ray)/.test(k))save(k+'.scale',b.scale.toArray())
+    }
+   }

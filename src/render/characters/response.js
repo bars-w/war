@@ -1,6 +1,6 @@
 import { Quaternion } from "three";
 import { bladeMotion, landing } from "../../game/characters/motion.js";
-import { sat, pos, rot, setRot, vec, solve } from "./motion.mjs";
+import { smooth, sat, pos, rot, setRot, vec, solve } from "./motion.mjs";
 
 const { sin, abs, exp, max, min } = Math;
 const clamp = (x) => max(-1, min(1, x));
@@ -85,17 +85,17 @@ export function response(n) {
     n.Head.rotateX(-stance * 0.78);
     n.Chest.rotateY([-0.07, 0.08, -0.14, 0.13][a.h] * calm);
     if (a.h === 0) {
-      // The folded vanes fan out behind the coat and trail the shoulder on lift.
+      // Wing and Hem are the side and back panels of the coat.
       for (const [sign, s] of [
         [-1, "R"],
         [1, "L"],
       ]) {
-        n["Hem" + s].rotateZ(sign * (0.13 + lift * 0.14));
-        n["Wing" + s].rotateX(0.19 * (1 - lift));
+        n["Hem" + s].rotateZ(sign * (0.034 + lift * 0.055));
+        n["Wing" + s].rotateX(0.046 * (1 - lift));
       }
     } else if (a.h === 1) {
-      n.HairHigh.rotateX(0.16);
-      n.HairLow.rotateX(0.13);
+      n.HairHigh.rotateX(-0.15 * calm);
+      n.HairLow.rotateX(-0.18 * calm);
     } else if (a.h === 2) {
       n.Spine.rotateX(0.18 * dash);
       n.HairRoot.rotateX(0.16 * dash - 0.1 * drive);
@@ -121,9 +121,23 @@ export function response(n) {
     n.Chest.rotateY(0.075 * shot - 0.09 * impact);
     n.Head.rotateX(-0.44 * aim + 0.45 * recoil - 0.06 * drive - 0.022 * breath);
     n.Head.rotateZ(0.088 * impact);
-    if (a.relaxed) {
-      n.Head.rotateY(-0.16 + 0.095 * sin(time * 0.89));
-      n.Head.rotateZ(0.032 * sin(time * 1.52));
+    if (a.relaxed > 0.001) {
+      // Glance to the side, then let the shoulders follow and settle.
+      const t = (time + a.h * 1.1) % 8;
+      const glance =
+        (smooth(2.24, 2.98, t) - smooth(3.88, 4.93, t)) * a.relaxed;
+      const turn = (smooth(2.45, 3.34, t) - smooth(4.12, 5.26, t)) * a.relaxed;
+      const direction = a.h % 2 ? -1 : 1;
+      n.Chest.rotateY(direction * 0.09 * turn);
+      n.Spine.rotateZ(direction * 0.035 * turn);
+      n.Head.rotateY(
+        (-0.21 + 0.05 * sin(time * 0.89)) * a.relaxed +
+          direction * (0.32 * glance - 0.1 * turn),
+      );
+      n.Head.rotateX(0.065 * glance);
+      n.Head.rotateZ(
+        0.025 * sin(time * 1.52) * a.relaxed - direction * 0.046 * glance,
+      );
     }
     for (const [j, [edge, lower, tail, tip, ribbon]] of hems.entries()) {
       const flutter =
@@ -185,7 +199,7 @@ export function expression(body, a, time, age) {
     body.overlay("Face_Effort", min(0.42, age + 0.13));
   else if (a.aimDemo || a.recoil > 0 || a.reload > 0)
     body.overlay("Face_Focus", min(0.84, age + 0.35));
-  else if (a.relaxed)
+  else if (a.relaxed > 0.5)
     body.overlay(
       a.h === 1 || a.h === 3 ? "Face_Focus" : "Face_Smile",
       min(1.7, (time + a.h * 1.1) % 8),
