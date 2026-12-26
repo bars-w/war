@@ -1,0 +1,27 @@
+{
+  "name": "dock3d",
+  "version": "13.0.0",
+  "description": "Сектор 07 • Таласса",
+  "scripts": {
+    "test": "node tools/convert.js && node --test",
+    "format": "prettier --write src/*.js src/*.css test/*.js tools/*.js build.js",
+    "build": "node build.js",
+    "portraits": "python3 tools/studio-icons.py",
+    "smoke": "python3 tools/smoke.py"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.177.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,15 @@
+import { cl, W as defaultWidth, H } from "./data.js";
+export function follow(view, p, dt, mx, my, zoom) {
+  const W = p.level?.width ?? defaultWidth;
+  const target = cl(zoom ?? 1.83, 1, 2.65),
+    scale = view.zoom;
+  view.zoom += (target - scale) * (1 - Math.exp(-7 * dt));
+  const w = 1280 / view.zoom,
+    h = 720 / view.zoom;
+  const lead = ((cl(mx, 0, 1280) - 640) * 0.31) / view.zoom,
+    offset = ((cl(my, 0, 720) - 360) * 0.23) / view.zoom;
+  const dx = cl(p.x - w / 2 + lead, 0, W - w),
+    dy = cl(p.y - h * 0.575 + offset, 0, H - h);
+  view.X = cl(view.X + (dx - view.X) * (1 - Math.exp(-11 * dt)), 0, W - w);
+  view.Y = cl(view.Y + (dy - view.Y) * (1 - Math.exp(-12 * dt)), 0, H - h);
+}

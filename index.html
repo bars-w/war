@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Сектор 07 • Таласса • Ателье 02</title>
+  <link rel="icon" href="data:,">
+  <style>/*style*/</style>
+</head>
+<body>
+<div id="preparing" role="status"><strong>СЕКТОР <em>07</em></strong><span>Загрузка моделей</span><progress max="52" value="0"></progress></div>
+<main>
+  <canvas id="world"></canvas><canvas id="hud" width="1600" height="900"></canvas>
+  <section id="menu">
+   <div id="base">
+    <div id="turntable" aria-label="Вращение бойца мышью, масштаб колесом"></div>
+    <header>
+      <button id="brand" title="В ангар"><svg viewBox="0 0 42 38" fill="currentColor"><path d="M1 3H40L33 11H13L24 25L19 32ZM19 15H31L25 22ZM11 21L20 34H10L1 21Z"/></svg>СЕКТОР<em>07</em></button>
+      <nav id="nav">
+       <button class="on">Ангар</button><button>Навыки<i id="skillBadge"></i></button><button>Магазин</button><button>Контракты<i id="claimBadge"></i></button>
+      <button id="medals">Достижения</button></nav>
+      <button id="wallet" title="Кредиты • Открыть магазин"></button>
+      <button id="level" title="Уровень профиля и опыт"></button>
+      <button id="help" title="Как играть и управление" aria-label="Как играть и управление"></button><button id="settings" title="Настройки" aria-label="Настройки"></button>
+    </header>
+    <article id="hangar">
+      <section id="roster">
+        <div class="sectionTop"><h3>Мой боец</h3><button id="editName" title="Изменить позывной"></button></div>
+        <div id="kit" aria-label="Выбор бойца"></div>
+        <h1 id="title"></h1>
+        <div id="trait"></div>
+        <p id="tip"></p>
+        <div id="stats"></div>
+        <button id="roleChange" aria-haspopup="dialog"></button>
+        <button id="learnNow"></button>
+      </section>
+      <section id="loadout">
+        <div class="sectionTop"><h3>Снаряжение</h3><button id="presets">Комплекты</button></div>
+        <div id="sidearms" aria-label="Выбор оружия"><button></button><button></button><button></button><button></button><button></button></div>
+        <div id="gadgets"><button id="wristId"></button><button id="deviceId"></button></div>
+        <div id="gearButtons"><button id="locker"></button><button id="arsenal">Весь арсенал</button></div>
+      </section>
+    </article>
+    <article id="train" hidden></article>
+    <article id="store" hidden></article>
+    <article id="jobs" hidden></article>
+    <div id="viewer">
+      <button id="inspect">Осмотр</button><div id="poses"><button class="on">Стойка</button><button>Бег</button><button>Стрельба</button><button>Перезарядка</button><button>Прыжок</button><button hidden>Стена</button></div>
+      <div id="framing" role="group" aria-label="Ракурс бойца"><button aria-pressed="true">Обзор</button><button aria-pressed="false">Портрет</button><button aria-pressed="false">В полный рост</button></div>
+      <label id="armorSwitch"><input type="checkbox" id="basic" checked><span id="finishLabel">Скин оружия</span></label>
+      <span id="rotate">Мышь — вращение　·　Колесо — масштаб</span>
+    </div>
+    <footer>
+      <div id="modes"><button id="modePicker" aria-haspopup="dialog"></button><button id="rules" aria-haspopup="dialog"></button></div>
+      <div id="briefing"></div>
+      <button id="trial" title="Опробовать карту без ботов и установить рекорд" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M12 2v3M9 2h6m-3 12 4-4m2-3 2-2"/></svg>Забег</button>
+      <button class="primary" id="go">В бой <span>Enter　→</span></button>
+    </footer>
+   </div>
+   <div id="overlay" hidden>
+    <div id="box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+     <button id="backDialog" hidden>← Назад</button><button id="close" aria-label="Закрыть">×</button>
+     <h2 id="modalTitle"></h2>
+     <div id="body"></div>
+     <div id="options" hidden>
+      <div class="row">
+        <label>Графика　<select id="quality"><option value="auto">Авто</option><option value="high">Максимум</option><option value="eco">Эконом</option></select></label>
+        <button id="sound">Звук включён</button>
+        <button id="full">На весь экран</button>
+      </div>
+      <div class="row mixer">
+       <label>Музыка<input id="music" type="range" min="0" max="100"></label>
+       <label>Эффекты<input id="sfx" type="range" min="0" max="100"></label>
+       <label>Меню<input id="clicks" type="range" min="0" max="100"></label></div>
+      <div class="row backups">
+       <button id="save">Скачать профиль</button>
+       <button id="load">Загрузить из файла</button>
+       <input hidden id="file" type="file" accept=".json,application/json">
+      </div>
+      <p id="storage"></p>
+     </div>
+    </div>
+   </div>
+   <div role="status" id="toast" hidden></div>
+  </section>
+</main>
+<!--licenses-->
+<!--bundle-->
+</body></html>

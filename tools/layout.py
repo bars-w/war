@@ -1,0 +1,64 @@
+"""Check the self-contained HTML and the in-game menus at different display sizes."""
+from pathlib import Path
+import shutil
+from playwright.sync_api import sync_playwright
+
+html = Path(__file__).resolve().parents[1] / 'dist' / 'sector3d.html'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=shutil.which("chromium"),
+        args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda r: errors.append(r.url) if r.url.startswith(('http:', 'https:')) else None)
+    page.add_init_script('window.requestAnimationFrame = () => 1')
+    page.evaluate("() => {window.requestAnimationFrame = () => 1}")
+    page.set_content(html.read_text(encoding="utf-8"),timeout=130000)
+    page.wait_for_function("!document.getElementById('preparing')",polling=100,timeout=120000)
+    page.evaluate("document.fonts.ready")
+    for w,h in [(1280,720),(1366,768),(1440,900),(1920,1080),(1024,768)]:
+        page.set_viewport_size({"width":w,"height":h})
+        found=page.evaluate("""() => {
+          const $=s=>document.querySelector(s), click=s=>$(s).click(), errors=[];
+          const check=(name)=>{
+            const box=$('#box');
+            if(box.clientWidth+1<box.scrollWidth || box.clientHeight+1<box.scrollHeight)errors.push([name,box.clientWidth,box.scrollWidth,box.clientHeight,box.scrollHeight]);
+          };
+          const inside=(selector)=>{
+            const r=$(selector).getBoundingClientRect(), main=$('main').getBoundingClientRect();
+            if(r.left<main.left-1 || r.right>main.right+1 || r.top<main.top-1 || r.bottom>main.bottom+1 || !r.width)errors.push(selector)
+          };
+          click('#brand');
+          for(const hero of [0,2,3,1,0]){
+            click('#hero'+hero)
+            for(const s of ['#title','#roster','#loadout','#roleChange','#help','#settings','#go','#trial','#modePicker','#rules'])inside(s);
+            if($('#roleChange').scrollWidth>$('#roleChange').clientWidth+1)errors.push('role'+hero);
+          }
+          if($('#go').disabled)errors.push('WebGL');
+          for(const s of ['#trial','#settings','#help','#medals','#locker','#modePicker','#rules','#roleChange','#presets','#wristId','#deviceId','#arsenal']){
+            click(s);check(s);
+            if(s==='#rules'){
+               const cards=document.querySelectorAll('#maps button');
+               if(cards.length!==9)errors.push('map count');
+               for(const c of cards){
+                const row=c.getBoundingClientRect(), image=c.querySelector('.location').getBoundingClientRect();
+                const tag=c.querySelector('small'), copy=c.querySelector('span');
+                if(image.height<row.height*.90||copy.scrollHeight>c.clientHeight+1)errors.push(c.id);
+                if(tag.textContent && tag.getBoundingClientRect().top<row.top)errors.push('badge '+c.id);
+               }
+            }
+            click('#close');
+          }
+          for(const id of [3,2,0]){
+            click('#roleChange');click('#role'+id);click('#learnNow');click('#schoolButton');check('skills'+id);
+            if(id===3 && !$('#schools').innerText.includes('Разряд'))errors.push('root');
+            if(id===2 && !$('#schools').innerText.includes('Контузия'))errors.push('stun');
+            click('#close');click('#brand');
+          }
+          return errors
+        }""")
+        print(w,h,found,flush=True)
+        if found:
+            errors.append((w,h,found))
+    browser.close()
+    assert not errors,errors

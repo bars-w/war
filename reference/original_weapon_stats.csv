@@ -1,0 +1,388 @@
+TypeId,subclass,Level,Rarity,Technology,Damage,FireRate,ReloadTime,Density,BulletSpeed,ClipSize,Weight,Range,BulletDescription,Action,ScriptParams
+200000,melee,1,1,energy,68.4263,0.27,0,16,75,1,-6,80,Taser,,Order=0;ItemType=200000
+200002,melee,12,2,physical,118.019,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=1;ItemType=200002
+200003,melee,21,1,plasma,92.0982,0.27,0,16,67,1,-6,80,Knife_Melee_Energy,,Order=2;ItemType=200003
+200006,melee,19,4,physical,123.979,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=3;ItemType=200006
+200007,melee,19,4,energy,187.847,0.55,0,16,75,1,-3,80,Hammer_Melee,,Order=4;ItemType=200007
+200008,melee,6,1,physical,73.6645,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=5;ItemType=200008
+200010,melee,11,1,physical,79.2356,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=6;ItemType=200010
+200012,melee,13,3,physical,122.623,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=7;ItemType=200012
+200015,melee,22,2,plasma,95.802,0.27,0,16,67,1,-6,80,Knife_Melee,,Order=8;ItemType=200015
+200016,melee,23,3,plasma,99.5059,0.27,0,16,67,1,-6,80,Knife_Melee,,Order=9;ItemType=200016
+200017,melee,24,4,plasma,147.728,0.27,0,16,67,1,-6,80,Knife_Melee,,Order=10;ItemType=200017
+200019,melee,7,2,energy,109.428,0.35,0,16,75,1,-4,80,BigTaser,,Order=11;ItemType=200019
+200020,melee,8,3,energy,113.416,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=12;ItemType=200020
+200021,melee,2,2,energy,70.8789,0.27,0,16,75,1,-6,80,Taser,,Order=13;ItemType=200021
+200022,melee,8,3,energy,79.2356,0.27,0,16,75,1,-6,80,Taser,,Order=14;ItemType=200022
+200023,melee,13,3,medium,110.864,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=15;ItemType=200023
+200025,melee,8,3,physical,155.364,0.55,0,16,75,1,-3,80,Hammer_Melee,,Order=16;ItemType=200025
+200030,melee,16,1,physical,85.668,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=17;ItemType=200030
+200031,melee,18,3,physical,92.0982,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=18;ItemType=200031
+200032,melee,7,2,physical,76.45,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=19;ItemType=200032
+200033,melee,12,2,physical,82.4518,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=20;ItemType=200033
+200036,melee,14,4,physical,127.225,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=21;ItemType=200036
+200040,melee,17,2,energy,127.225,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=22;ItemType=200040
+200041,melee,18,3,energy,131.827,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=23;ItemType=200041
+200043,melee,14,4,physical,115.025,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=24;ItemType=200043
+200049,melee,23,3,physical,195.11,0.55,0,16,75,1,-3,80,Hammer_Melee,,Order=25;ItemType=200049
+200050,melee,24,4,physical,202.367,0.55,0,16,75,1,-3,80,Hammer_Melee,,Order=26;ItemType=200050
+200053,melee,20,5,demon,142.43,0.35,0,16,75,1,-4,80,Sword_Melee_Electric,,Order=27;ItemType=200053
+200054,melee,25,5,angel,153.025,0.35,0,16,75,1,-4,80,Sword_Melee,,Order=28;ItemType=200054
+200055,melee,13,3,physical,85.668,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=29;ItemType=200055
+200067,melee,17,2,physical,88.8831,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=30;ItemType=200067
+200068,melee,22,2,physical,123.979,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=31;ItemType=200068
+200069,melee,2,2,physical,91.7256,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=32;ItemType=200069
+200070,melee,18,3,physical,119.186,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=33;ItemType=200070
+200071,melee,14,4,physical,88.8831,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=34;ItemType=200071
+200072,melee,23,3,physical,128.772,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=35;ItemType=200072
+200073,melee,19,4,physical,95.802,0.27,0,16,75,1,-6,80,Knife_Melee,,Order=36;ItemType=200073
+200076,melee,24,4,physical,133.562,0.35,0,16,75,1,-5,80,Fist_Melee,,Order=37;ItemType=200076
+210000,handgun,2,2,physical,38.4431,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=38;ItemType=210000
+210001,handgun,12,2,physical,44.72,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=39;ItemType=210001
+210002,handgun,22,2,energy,82.2958,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=40;ItemType=210002
+210003,handgun,13,3,energy,73.5905,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=41;ItemType=210003
+210004,handgun,8,3,chemical,21.8372,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=42;ItemType=210004
+210007,handgun,21,1,physical,49.9519,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=43;ItemType=210007
+210013,handgun,23,3,energy,85.4775,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=44;ItemType=210013
+210017,handgun,13,3,physical,46.4643,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=45;ItemType=210017
+210020,handgun,11,1,physical,42.9756,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=46;ItemType=210020
+210021,handgun,14,4,energy,76.3523,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=47;ItemType=210021
+210023,handgun,6,1,physical,39.9539,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=48;ItemType=210023
+210025,handgun,2,2,energy,60.8863,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=49;ItemType=210025
+210029,handgun,18,3,chemical,25.3821,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=50;ItemType=210029
+210033,handgun,14,4,physical,48.2081,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=51;ItemType=210033
+210034,handgun,22,2,physical,51.9608,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=52;ItemType=210034
+210035,handgun,24,4,energy,88.6569,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=53;ItemType=210035
+210040,handgun,23,3,physical,53.9697,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=54;ItemType=210040
+210041,handgun,24,4,physical,55.9771,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=55;ItemType=210041
+210045,handgun,17,2,energy,76.3523,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=56;ItemType=210045
+210046,handgun,18,3,energy,79.1141,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=57;ItemType=210046
+210047,handgun,19,4,energy,82.2958,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=58;ItemType=210047
+210048,handgun,1,1,physical,37.1129,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=59;ItemType=210048
+210049,handgun,7,2,physical,41.4647,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=60;ItemType=210049
+210050,handgun,8,3,physical,42.9756,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=61;ItemType=210050
+210051,handgun,16,1,physical,46.4643,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=62;ItemType=210051
+210052,handgun,7,2,energy,65.6721,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=63;ItemType=210052
+210053,handgun,12,2,energy,70.8277,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=64;ItemType=210053
+210064,handgun,19,4,chemical,26.4029,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=65;ItemType=210064
+210068,handgun,20,5,demon,53.9697,0.492,1.476,150,450,10,-2,150,HandgunDemonicBullet,,Order=66;ItemType=210068
+210071,handgun,25,5,angel,57.9846,0.492,1.476,150,450,10,-2,150,HandgunAngelicBullet,,Order=67;ItemType=210071
+210073,handgun,17,2,physical,48.2081,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=68;ItemType=210073
+210074,handgun,18,3,physical,49.9519,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=69;ItemType=210074
+210077,handgun,13,3,chemical,23.6099,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=70;ItemType=210077
+210079,handgun,14,4,chemical,24.496,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=71;ItemType=210079
+210080,handgun,8,3,energy,68.0649,0.767002,1.476,150,450,6,-2,150,HandgunEnerBullet,,Order=72;ItemType=210080
+210081,handgun,19,4,physical,51.9608,0.492,1.476,150,450,10,-2,150,HandgunPhysBullet,,Order=73;ItemType=210081
+210084,handgun,23,3,chemical,27.4236,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=74;ItemType=210084
+210085,handgun,24,4,chemical,28.4437,0.25,1.275,150,450,17,-2,150,HandgunChemBullet,,Order=75;ItemType=210085
+220000,shotgun,2,2,physical,113.267,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=76;ItemType=220000
+220001,shotgun,1,1,physical,109.348,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=77;ItemType=220001
+220002,shotgun,22,2,physical,153.095,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=78;ItemType=220002
+220004,shotgun,23,3,physical,159.014,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=79;ItemType=220004
+220005,shotgun,2,2,energy,158.672,1.221125,2.4,65,400,4,0,65,BullShotgunEnerBullet,,Order=80;ItemType=220005
+220006,shotgun,13,3,physical,136.901,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=81;ItemType=220006
+220007,shotgun,21,1,physical,147.176,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=82;ItemType=220007
+220009,shotgun,24,4,physical,164.929,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=83;ItemType=220009
+220011,shotgun,14,4,physical,142.038,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=84;ItemType=220011
+220012,shotgun,6,1,physical,117.718,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=85;ItemType=220012
+220013,shotgun,7,2,physical,122.17,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=86;ItemType=220013
+220022,shotgun,8,3,energy,177.379,1.221125,2.4,65,400,4,0,65,BullShotgunEnerBullet,,Order=87;ItemType=220022
+220025,shotgun,8,3,physical,126.621,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=88;ItemType=220025
+220029,shotgun,17,2,plasma,198.977,1.221125,2.4,65,360,4,0,65,BullShotgunEnerBullet,,Order=89;ItemType=220029
+220037,shotgun,20,5,demon,159.014,1,2.4,65,400,8,0,65,BullShotgunDemonicBullet,,Order=90;ItemType=220037
+220040,shotgun,14,4,plasma,198.977,1.221125,2.4,65,360,4,0,65,BullShotgunEnerBullet,,Order=91;ItemType=220040
+220041,shotgun,25,5,angel,170.843,1,2.4,65,400,8,0,65,BullShotgunAngelicBullet,,Order=92;ItemType=220041
+220042,shotgun,11,1,physical,126.621,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=93;ItemType=220042
+220043,shotgun,12,2,physical,131.761,1,2.4,65,400,8,0,65,ShotgunPhysBullet,,Order=94;ItemType=220043
+220044,shotgun,18,3,physical,147.176,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=95;ItemType=220044
+220045,shotgun,16,1,physical,136.901,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=96;ItemType=220045
+220046,shotgun,17,2,physical,142.038,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=97;ItemType=220046
+220047,shotgun,19,4,physical,153.095,1,2.4,65,400,8,0,65,BullShotgunPhysBullet,,Order=98;ItemType=220047
+220049,shotgun,8,3,chemical,50.6485,0.4,2.4,65,400,20,0,65,ShotgunChemBullet,,Order=99;ItemType=220049
+220050,shotgun,13,3,chemical,54.7602,0.4,2.4,65,400,20,0,65,ShotgunChemBullet,,Order=100;ItemType=220050
+220051,shotgun,14,4,chemical,56.8153,0.4,2.4,65,400,20,0,65,BullShotgunChemBullet,,Order=101;ItemType=220051
+220052,shotgun,18,3,chemical,58.8705,0.4,2.4,65,400,20,0,65,BullShotgunChemBullet,,Order=102;ItemType=220052
+220053,shotgun,12,2,energy,184.579,1.221125,2.4,65,400,4,0,65,BullShotgunEnerBullet,,Order=103;ItemType=220053
+220054,shotgun,13,3,energy,191.779,1.221125,2.4,65,400,4,0,65,BullShotgunEnerBullet,,Order=104;ItemType=220054
+220055,shotgun,7,2,energy,171.144,1.221125,2.4,65,400,4,0,65,BullShotgunEnerBullet,,Order=105;ItemType=220055
+220056,shotgun,19,4,physical,153.095,1,2.4,65,200,8,0,65,ShotgunEnerBullet,,Order=106;ItemType=220056
+220057,shotgun,23,3,chemical,63.6056,0.4,2.4,65,400,20,0,65,BullShotgunChemBullet,,Order=107;ItemType=220057
+220058,shotgun,19,4,chemical,61.238,0.4,2.4,65,400,20,0,65,BullShotgunChemBullet,,Order=108;ItemType=220058
+220060,shotgun,24,4,chemical,65.9714,0.4,2.4,65,400,20,0,65,BullShotgunChemBullet,,Order=109;ItemType=220060
+220065,shotgun,18,3,plasma,206.174,1.221125,2.4,65,360,4,0,65,BullShotgunEnerBullet,,Order=110;ItemType=220065
+220066,shotgun,19,4,plasma,214.466,1.221125,2.4,65,360,4,0,65,BullShotgunEnerBullet,,Order=111;ItemType=220066
+220067,shotgun,22,2,electro,153.095,1,2.4,65,400,8,0,65,BullShotgunEnerBullet,,Order=112;ItemType=220067
+220068,shotgun,23,3,electro,159.014,1,2.4,65,400,8,0,65,BullShotgunEnerBullet,,Order=113;ItemType=220068
+220069,shotgun,24,4,electro,164.929,1,2.4,65,400,8,0,65,BullShotgunEnerBullet,,Order=114;ItemType=220069
+230000,smg,7,2,physical,11.4444,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=115;ItemType=230000
+230001,smg,8,3,physical,11.8614,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=116;ItemType=230001
+230002,smg,13,3,energy,21.275,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=117;ItemType=230002
+230004,smg,13,3,chemical,10.089,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=118;ItemType=230004
+230006,smg,21,1,physical,13.7868,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=119;ItemType=230006
+230007,smg,8,3,energy,19.6776,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=120;ItemType=230007
+230008,smg,8,3,chemical,9.33148,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=121;ItemType=230008
+230009,smg,19,4,energy,23.7918,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=122;ItemType=230009
+230012,smg,18,3,physical,13.7868,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=123;ItemType=230012
+230015,smg,14,4,chemical,10.4677,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=124;ItemType=230015
+230017,smg,12,2,energy,20.4763,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=125;ItemType=230017
+230021,smg,23,3,chemical,11.7187,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=126;ItemType=230021
+230026,smg,16,1,physical,12.8243,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=127;ItemType=230026
+230027,smg,17,2,physical,13.3056,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=128;ItemType=230027
+230028,smg,19,4,physical,14.3413,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=129;ItemType=230028
+230030,smg,24,4,energy,25.6307,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=130;ItemType=230030
+230040,smg,24,4,chemical,12.1546,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=131;ItemType=230040
+230043,smg,12,2,physical,12.3428,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=132;ItemType=230043
+230045,smg,24,4,physical,15.4498,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=133;ItemType=230045
+230053,smg,22,2,energy,23.7918,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=134;ItemType=230053
+230054,smg,20,5,demon,14.8958,0.11,0.99,80,300,30,-3,80,SmgDemonicBullet,,Order=135;ItemType=230054
+230056,smg,25,5,angel,16.0039,0.11,0.99,80,300,30,-3,80,SmgAngelicBullet,,Order=136;ItemType=230056
+230060,smg,23,3,energy,24.7116,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=137;ItemType=230060
+230064,smg,1,1,physical,10.2432,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=138;ItemType=230064
+230065,smg,2,2,physical,10.6104,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=139;ItemType=230065
+230066,smg,6,1,physical,11.0274,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=140;ItemType=230066
+230067,smg,11,1,physical,11.8614,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=141;ItemType=230067
+230068,smg,22,2,physical,14.3413,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=142;ItemType=230068
+230069,smg,2,2,energy,17.6023,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=143;ItemType=230069
+230070,smg,7,2,energy,18.9858,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=144;ItemType=230070
+230071,smg,14,4,energy,22.0735,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=145;ItemType=230071
+230072,smg,18,3,chemical,10.8463,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=146;ItemType=230072
+230073,smg,19,4,chemical,11.2825,0.1,0.5,80,300,40,-3,80,SmgChemBullet,,Order=147;ItemType=230073
+230075,smg,13,3,physical,12.8243,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=148;ItemType=230075
+230076,smg,14,4,physical,13.3056,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=149;ItemType=230076
+230078,smg,23,3,physical,14.8958,0.11,0.99,80,300,30,-3,80,SmgPhysBullet,,Order=150;ItemType=230078
+230079,smg,17,2,energy,22.0735,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=151;ItemType=230079
+230080,smg,18,3,energy,22.8719,0.187732,0.99,80,300,20,-3,80,SmgEnerBullet,,Order=152;ItemType=230080
+240000,assaultrifle,1,1,physical,14.1524,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=153;ItemType=240000
+240001,assaultrifle,2,2,physical,14.6596,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=154;ItemType=240001
+240002,assaultrifle,17,2,energy,27.0617,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=155;ItemType=240002
+240003,assaultrifle,11,1,physical,16.388,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=156;ItemType=240003
+240006,assaultrifle,12,2,physical,17.0532,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=157;ItemType=240006
+240007,assaultrifle,17,2,physical,18.3833,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=158;ItemType=240007
+240010,assaultrifle,18,3,physical,19.0483,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=159;ItemType=240010
+240012,assaultrifle,22,2,energy,29.1682,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=160;ItemType=240012
+240014,assaultrifle,6,1,physical,15.2357,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=161;ItemType=240014
+240016,assaultrifle,13,3,physical,17.7184,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=162;ItemType=240016
+240017,assaultrifle,14,4,physical,18.3833,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=163;ItemType=240017
+240018,assaultrifle,16,1,physical,17.7184,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=164;ItemType=240018
+240020,assaultrifle,8,3,energy,24.1244,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=165;ItemType=240020
+240021,assaultrifle,7,2,energy,23.2763,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=166;ItemType=240021
+240022,assaultrifle,23,3,plasma,30.2959,0.255422,1.7955,120,495,25,0,120,AssaultEnerBullet,,Order=167;ItemType=240022
+240023,assaultrifle,7,2,physical,15.8119,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=168;ItemType=240023
+240024,assaultrifle,23,3,physical,20.5804,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=169;ItemType=240024
+240028,assaultrifle,2,2,energy,21.58,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=170;ItemType=240028
+240032,assaultrifle,21,1,physical,19.0483,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=171;ItemType=240032
+240033,assaultrifle,19,4,physical,19.8144,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=172;ItemType=240033
+240034,assaultrifle,12,2,energy,25.1036,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=173;ItemType=240034
+240035,assaultrifle,13,3,energy,26.0828,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=174;ItemType=240035
+240036,assaultrifle,14,4,energy,27.0617,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=175;ItemType=240036
+240037,assaultrifle,24,4,plasma,31.4228,0.255422,1.7955,120,495,25,0,120,AssaultEnerBullet,,Order=176;ItemType=240037
+240038,assaultrifle,8,3,physical,16.388,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=177;ItemType=240038
+240039,assaultrifle,22,2,physical,19.8144,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=178;ItemType=240039
+240040,assaultrifle,24,4,physical,21.3459,0.171,1.7955,120,550,35,0,120,AssaultPhysBullet,,Order=179;ItemType=240040
+240041,assaultrifle,19,4,energy,29.1682,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=180;ItemType=240041
+240045,assaultrifle,20,5,demon,20.5804,0.171,1.7955,120,550,35,0,120,AssaultDemonicBullet,,Order=181;ItemType=240045
+240046,assaultrifle,25,5,angel,22.1114,0.171,1.7955,120,550,35,0,120,AssaultAngelicBullet,,Order=182;ItemType=240046
+240056,assaultrifle,14,4,chemical,12.9006,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=183;ItemType=240056
+240057,assaultrifle,18,3,chemical,13.3672,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=184;ItemType=240057
+240058,assaultrifle,19,4,chemical,13.9048,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=185;ItemType=240058
+240059,assaultrifle,23,3,chemical,14.4424,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=186;ItemType=240059
+240060,assaultrifle,19,4,energy,29.1682,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=187;ItemType=240060
+240061,assaultrifle,13,3,chemical,12.434,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=188;ItemType=240061
+240062,assaultrifle,8,3,chemical,11.5003,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=189;ItemType=240062
+240063,assaultrifle,24,4,chemical,14.9796,0.12,1.8,120,550,50,0,120,AssaultChemBullet,,Order=190;ItemType=240063
+240065,assaultrifle,18,3,energy,28.0406,0.255422,1.7955,120,550,25,0,120,AssaultEnerBullet,,Order=191;ItemType=240065
+250000,rifle,1,1,physical,92.8748,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=192;ItemType=250000
+250001,rifle,2,2,physical,96.2036,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=193;ItemType=250001
+250002,rifle,12,2,physical,111.912,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=194;ItemType=250002
+250004,rifle,14,4,energy,170.751,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=195;ItemType=250004
+250006,rifle,11,1,physical,107.546,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=196;ItemType=250006
+250008,rifle,12,2,energy,158.396,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=197;ItemType=250008
+250012,rifle,17,2,energy,170.751,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=198;ItemType=250012
+250014,rifle,13,3,physical,116.277,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=199;ItemType=250014
+250016,rifle,6,1,physical,99.9845,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=200;ItemType=250016
+250020,rifle,17,2,physical,120.641,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=201;ItemType=250020
+250021,rifle,22,2,plasma,184.042,2.349056,3.042,200,630,4,2,200,SniperEnerBullet,,Order=202;ItemType=250021
+250024,rifle,19,4,plasma,184.042,2.349056,3.042,200,630,4,2,200,SniperEnerBullet,,Order=203;ItemType=250024
+250025,rifle,23,3,plasma,191.158,2.349056,3.042,200,630,4,2,200,SniperEnerBullet,,Order=204;ItemType=250025
+250026,rifle,16,1,physical,116.277,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=205;ItemType=250026
+250032,rifle,7,2,physical,103.765,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=206;ItemType=250032
+250033,rifle,18,3,physical,125.005,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=207;ItemType=250033
+250036,rifle,19,4,physical,130.032,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=208;ItemType=250036
+250038,rifle,8,3,physical,107.546,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=209;ItemType=250038
+250039,rifle,18,3,energy,176.927,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=210;ItemType=250039
+250040,rifle,24,4,plasma,198.268,2.349056,3.042,200,630,4,2,200,SniperEnerBullet,,Order=211;ItemType=250040
+250041,rifle,8,3,chemical,63.5842,1,3,200,700,10,2,200,SniperChemBullet,,Order=212;ItemType=250041
+250042,rifle,18,3,chemical,73.9061,1,3,200,700,10,2,200,SniperChemBullet,,Order=213;ItemType=250042
+250043,rifle,19,4,chemical,76.8783,1,3,200,700,10,2,200,SniperChemBullet,,Order=214;ItemType=250043
+250044,rifle,20,5,demon,135.059,1.69,3.042,200,700,6,2,200,SniperDemonicBullet,,Order=215;ItemType=250044
+250045,rifle,25,5,angel,145.106,1.69,3.042,200,700,6,2,200,SniperAngelicBullet,,Order=216;ItemType=250045
+250048,rifle,14,4,physical,120.641,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=217;ItemType=250048
+250051,rifle,13,3,chemical,68.746,1,3,200,700,10,2,200,SniperChemBullet,,Order=218;ItemType=250051
+250052,rifle,2,2,energy,136.163,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=219;ItemType=250052
+250053,rifle,7,2,energy,146.866,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=220;ItemType=250053
+250054,rifle,8,3,energy,152.217,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=221;ItemType=250054
+250055,rifle,13,3,energy,164.574,2.349056,3.042,200,700,4,2,200,SniperEnerBullet,,Order=222;ItemType=250055
+250056,rifle,23,3,physical,135.059,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=223;ItemType=250056
+250057,rifle,22,2,physical,130.032,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=224;ItemType=250057
+250058,rifle,14,4,chemical,71.326,1,3,200,700,10,2,200,SniperChemBullet,,Order=225;ItemType=250058
+250060,rifle,23,3,chemical,79.8505,1,3,200,700,10,2,200,SniperChemBullet,,Order=226;ItemType=250060
+250061,rifle,24,4,chemical,82.8206,1,3,200,700,10,2,200,SniperChemBullet,,Order=227;ItemType=250061
+250062,rifle,21,1,physical,125.005,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=228;ItemType=250062
+250063,rifle,24,4,physical,140.083,1.69,3.042,200,700,6,2,200,SniperPhysBullet,,Order=229;ItemType=250063
+260000,machinegun,1,1,physical,8.44884,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=230;ItemType=260000
+260001,machinegun,6,1,physical,9.09561,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=231;ItemType=260001
+260003,machinegun,17,2,ion,16.387,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=232;ItemType=260003
+260004,machinegun,2,2,energy,13.0677,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=233;ItemType=260004
+260006,machinegun,7,2,physical,9.43955,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=234;ItemType=260006
+260008,machinegun,19,4,ion,17.6627,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=235;ItemType=260008
+260009,machinegun,7,2,energy,14.0948,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=236;ItemType=260009
+260012,machinegun,18,3,ion,16.9798,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=237;ItemType=260012
+260013,machinegun,8,3,energy,14.6084,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=238;ItemType=260013
+260016,machinegun,23,3,ion,18.3455,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=239;ItemType=260016
+260017,machinegun,16,1,physical,10.5777,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=240;ItemType=260017
+260023,machinegun,22,2,ion,17.6627,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=241;ItemType=260023
+260026,machinegun,17,2,physical,10.9747,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=242;ItemType=260026
+260027,machinegun,21,1,physical,11.3717,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=243;ItemType=260027
+260028,machinegun,19,4,physical,11.829,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=244;ItemType=260028
+260034,machinegun,14,4,energy,16.387,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=245;ItemType=260034
+260036,machinegun,24,4,ion,19.0279,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=246;ItemType=260036
+260043,machinegun,20,5,demon,12.2863,0.1,3,100,500,100,4,100,MachineDemonicBullet,,Order=247;ItemType=260043
+260044,machinegun,25,5,angel,13.2003,0.1,3,100,500,100,4,100,MachineAngelicBullet,,Order=248;ItemType=260044
+260045,machinegun,2,2,physical,8.75166,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=249;ItemType=260045
+260046,machinegun,8,3,physical,9.7835,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=250;ItemType=260046
+260048,machinegun,11,1,physical,9.7835,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=251;ItemType=260048
+260049,machinegun,12,2,physical,10.1806,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=252;ItemType=260049
+260050,machinegun,13,3,physical,10.5777,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=253;ItemType=260050
+260051,machinegun,14,4,physical,10.9747,0.1,3,100,500,100,3,100,RifleMachinePhysBullet,,Order=254;ItemType=260051
+260052,machinegun,8,3,chemical,8.65463,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=255;ItemType=260052
+260053,machinegun,13,3,chemical,9.35722,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=256;ItemType=260053
+260054,machinegun,14,4,chemical,9.7084,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=257;ItemType=260054
+260055,machinegun,18,3,chemical,10.0596,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=258;ItemType=260055
+260056,machinegun,12,2,energy,15.2013,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=259;ItemType=260056
+260057,machinegun,13,3,energy,15.7943,0.144111,3,100,500,60,4,100,MachineEnerBullet,,Order=260;ItemType=260057
+260058,machinegun,18,3,physical,11.3717,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=261;ItemType=260058
+260059,machinegun,22,2,physical,11.829,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=262;ItemType=260059
+260060,machinegun,23,3,physical,12.2863,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=263;ItemType=260060
+260061,machinegun,24,4,physical,12.7433,0.1,3,100,500,100,4,100,RifleMachinePhysBullet,,Order=264;ItemType=260061
+260062,machinegun,19,4,chemical,10.4641,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=265;ItemType=260062
+260063,machinegun,23,3,chemical,10.8687,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=266;ItemType=260063
+260064,machinegun,24,4,chemical,11.273,0.1,3,100,500,200,4,100,RifleMachineChemBullet,,Order=267;ItemType=260064
+270000,launcher,1,1,physical,117.936,1.5,2.25,120,400,5,3,120,LauncherPhysBullet,,Order=268;ItemType=270000
+270001,launcher,7,2,physical,131.766,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=269;ItemType=270001
+270002,launcher,6,1,physical,126.964,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=270;ItemType=270002
+270007,launcher,2,2,energy,173.092,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=271;ItemType=270007
+270008,launcher,11,1,physical,136.567,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=272;ItemType=270008
+270013,launcher,12,2,energy,201.354,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=273;ItemType=270013
+270017,launcher,13,3,energy,209.209,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=274;ItemType=270017
+270021,launcher,8,3,physical,136.567,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=275;ItemType=270021
+270025,launcher,14,4,energy,217.06,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=276;ItemType=270025
+270029,launcher,24,4,ion,252.04,2.012939,2.25,120,400,3,4,120,BullLauncherEnerBullet,,Order=277;ItemType=270029
+270030,launcher,20,5,demon,171.503,1.5,2.25,120,400,5,4,120,LauncherDemonicBullet,,Order=278;ItemType=270030
+270032,launcher,17,2,energy,217.06,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=279;ItemType=270032
+270033,launcher,18,3,energy,224.912,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=280;ItemType=270033
+270035,launcher,12,2,physical,142.11,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=281;ItemType=270035
+270037,launcher,13,3,physical,147.653,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=282;ItemType=270037
+270039,launcher,14,4,physical,153.195,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=283;ItemType=270039
+270040,launcher,25,5,angel,184.262,1.5,2.25,120,400,5,4,120,LauncherAngelicBullet,,Order=284;ItemType=270040
+270041,launcher,2,2,physical,122.163,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=285;ItemType=270041
+270042,launcher,16,1,physical,147.653,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=286;ItemType=270042
+270043,launcher,17,2,physical,153.195,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=287;ItemType=270043
+270044,launcher,18,3,physical,158.736,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=288;ItemType=270044
+270045,launcher,19,4,physical,165.12,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=289;ItemType=270045
+270046,launcher,8,3,chemical,78.5939,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=290;ItemType=270046
+270047,launcher,13,3,chemical,84.9742,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=291;ItemType=270047
+270048,launcher,14,4,chemical,88.1632,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=292;ItemType=270048
+270049,launcher,18,3,chemical,91.3523,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=293;ItemType=270049
+270050,launcher,7,2,energy,186.698,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=294;ItemType=270050
+270051,launcher,8,3,energy,193.5,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=295;ItemType=270051
+270052,launcher,19,4,energy,233.957,2.012939,2.25,120,400,3,4,120,LowgrabLauncherEnerBullet,,Order=296;ItemType=270052
+270053,launcher,19,4,chemical,95.0262,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=297;ItemType=270053
+270054,launcher,21,1,physical,158.736,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=298;ItemType=270054
+270055,launcher,22,2,physical,165.12,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=299;ItemType=270055
+270056,launcher,23,3,physical,171.503,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=300;ItemType=270056
+270057,launcher,24,4,physical,177.883,1.5,2.25,120,400,5,4,120,LauncherPhysBullet,,Order=301;ItemType=270057
+270059,launcher,19,4,chemical,95.0262,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=302;ItemType=270059
+270060,launcher,23,3,chemical,98.7,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=303;ItemType=270060
+270061,launcher,24,4,chemical,102.371,0.9,2,120,400,9,4,120,LauncherChemBullet,,Order=304;ItemType=270061
+270067,launcher,19,4,energy,233.957,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=305;ItemType=270067
+270068,launcher,22,2,energy,233.957,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=306;ItemType=270068
+270069,launcher,23,3,energy,243.002,2.012939,2.25,120,400,3,4,120,LauncherEnerBullet,,Order=307;ItemType=270069
+280000,sprayer,2,2,fire,11.9233,0.1,3,50,300,100,-1,50,LightSprayerPhysBullet,,Order=308;ItemType=280000
+280001,sprayer,1,1,fire,11.5107,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=309;ItemType=280001
+280002,sprayer,8,3,fire,13.329,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=310;ItemType=280002
+280003,sprayer,2,2,plasma,22.6013,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=311;ItemType=280003
+280004,sprayer,16,1,fire,14.4111,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=312;ItemType=280004
+280005,sprayer,13,3,chemical,12.194,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=313;ItemType=280005
+280007,sprayer,8,3,plasma,25.266,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=314;ItemType=280007
+280011,sprayer,6,1,fire,12.3918,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=315;ItemType=280011
+280013,sprayer,22,2,plasma,30.5486,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=316;ItemType=280013
+280014,sprayer,18,3,plasma,29.3676,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=317;ItemType=280014
+280015,sprayer,8,3,chemical,11.2784,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=318;ItemType=280015
+280016,sprayer,13,3,plasma,27.3171,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=319;ItemType=280016
+280017,sprayer,14,4,chemical,12.6516,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=320;ItemType=280017
+280018,sprayer,17,2,fire,14.9519,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=321;ItemType=280018
+280019,sprayer,18,3,fire,15.4928,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=322;ItemType=280019
+280020,sprayer,7,2,plasma,24.3778,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=323;ItemType=280020
+280022,sprayer,12,2,fire,13.8701,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=324;ItemType=280022
+280024,sprayer,7,2,fire,12.8604,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=325;ItemType=280024
+280025,sprayer,17,2,plasma,28.3424,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=326;ItemType=280025
+280026,sprayer,12,2,plasma,26.2916,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=327;ItemType=280026
+280027,sprayer,18,3,chemical,13.1093,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=328;ItemType=280027
+280028,sprayer,19,4,chemical,13.6365,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=329;ItemType=280028
+280031,sprayer,19,4,plasma,30.5486,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=330;ItemType=280031
+280032,sprayer,14,4,plasma,28.3424,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=331;ItemType=280032
+280033,sprayer,23,3,plasma,31.7297,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=332;ItemType=280033
+280034,sprayer,24,4,plasma,32.9099,0.203566,3,50,270,70,0,50,LightSprayerEnerBullet,,Order=333;ItemType=280034
+280035,sprayer,20,5,demon,16.7389,0.1,3,50,300,100,0,50,LightSprayerDemonicBullet,,Order=334;ItemType=280035
+280036,sprayer,25,5,angel,17.9841,0.1,3,50,300,100,0,50,LightSprayerAngelicBullett,,Order=335;ItemType=280036
+280037,sprayer,11,1,fire,13.329,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=336;ItemType=280037
+280038,sprayer,13,3,fire,14.4111,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=337;ItemType=280038
+280039,sprayer,14,4,fire,14.9519,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=338;ItemType=280039
+280040,sprayer,19,4,fire,16.1158,0.1,3,50,300,100,0,50,SprayerPhysBullet,,Order=339;ItemType=280040
+280043,sprayer,23,3,chemical,14.1637,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=340;ItemType=280043
+280044,sprayer,24,4,chemical,14.6905,0.1,1.5,50,300,150,0,50,LightSprayerChemBullet,,Order=341;ItemType=280044
+280045,sprayer,21,1,fire,15.4928,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=342;ItemType=280045
+280046,sprayer,22,2,fire,16.1158,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=343;ItemType=280046
+280047,sprayer,23,3,fire,16.7389,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=344;ItemType=280047
+280048,sprayer,24,4,fire,17.3615,0.1,3,50,300,100,0,50,LightSprayerPhysBullet,,Order=345;ItemType=280048
+290000,support,1,1,physical,-14.7233,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=346;ItemType=290000
+290001,support,2,2,physical,-15.251,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=347;ItemType=290001
+290002,support,7,2,physical,-16.4498,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=348;ItemType=290002
+290003,support,6,1,physical,-15.8504,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=349;ItemType=290003
+290004,support,11,1,physical,-17.0492,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=350;ItemType=290004
+290005,support,16,1,physical,-18.4332,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=351;ItemType=290005
+290006,support,22,2,physical,-20.6138,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=352;ItemType=290006
+290007,support,13,3,physical,-18.4332,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=353;ItemType=290007
+290008,support,14,4,physical,-19.125,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=354;ItemType=290008
+290009,support,12,2,physical,-17.7412,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=355;ItemType=290009
+290011,support,23,3,physical,-21.4107,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=356;ItemType=290011
+290012,support,8,3,physical,-17.0492,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=357;ItemType=290012
+290014,support,19,4,physical,-20.6138,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=358;ItemType=290014
+290019,support,20,5,demon,-21.4107,0.1,2.1,80,150,70,0,80,ChargerDemonicBullet,ChargeFriend %damage%,Order=359;ItemType=290019
+290020,support,21,1,physical,-19.8168,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=360;ItemType=290020
+290021,support,17,2,physical,-19.125,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=361;ItemType=290021
+290022,support,18,3,physical,-19.8168,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=362;ItemType=290022
+290026,support,24,4,physical,-22.2071,0.1,2.1,80,150,70,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=363;ItemType=290026
+290035,support,25,5,angel,-23.0035,0.1,2.1,80,150,70,0,80,ChargerAngelicBullet,ChargeFriend %damage%,Order=364;ItemType=290035
+290036,support,2,2,ion,-18.7038,0.117432,2.1,80,150,50,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=365;ItemType=290036
+290037,support,12,2,ion,-21.7578,0.117432,2.1,80,150,50,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=366;ItemType=290037
+290038,support,14,4,ion,-23.4549,0.117432,2.1,80,150,50,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=367;ItemType=290038
+290039,support,13,3,ion,-22.6065,0.117432,2.1,80,150,50,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=368;ItemType=290039
+290040,support,7,2,ion,-20.174,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=369;ItemType=290040
+290041,support,8,3,ion,-20.9091,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=370;ItemType=290041
+290042,support,19,4,ion,-25.2807,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=371;ItemType=290042
+290043,support,17,2,ion,-23.4549,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=372;ItemType=290043
+290044,support,8,3,lightenergy,-17.0492,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=373;ItemType=290044
+290045,support,13,3,lightenergy,-18.4332,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=374;ItemType=290045
+290046,support,14,4,lightenergy,-19.125,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=375;ItemType=290046
+290047,support,18,3,lightenergy,-19.8168,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=376;ItemType=290047
+290048,support,7,2,ion,-20.174,0.117432,2.1,80,150,50,0,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=377;ItemType=290048
+290051,support,22,2,ion,-25.2807,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=378;ItemType=290051
+290052,support,24,4,ion,-27.2348,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=379;ItemType=290052
+290053,support,23,3,ion,-26.2581,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=380;ItemType=290053
+290055,support,19,4,lightenergy,-20.6138,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=381;ItemType=290055
+290056,support,24,4,lightenergy,-22.2071,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=382;ItemType=290056
+290057,support,23,3,lightenergy,-21.4107,0.1,2.1,80,150,70,-1,80,BullChargerPhysBullet,ChargeFriend %damage%,Order=383;ItemType=290057
+290059,support,18,3,ion,-24.3033,0.117432,2.1,80,150,50,0,80,ChargerPhysBullet,ChargeFriend %damage%,Order=384;ItemType=290059
+940045,assaultrifle,51,1,cleartech,0,0.171,1.7955,120,550,35,0,120,AssaultDemonicBullet,,Order=385;ItemType=940045
+999999,assaultrifle,1,3,lightenergy,14.1524,0.171,1.7955,120,550,35,-1,120,LauncherPhysBullet,,Order=386;ItemType=999999
