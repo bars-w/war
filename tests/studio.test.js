@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { Vector3 } from "three";
+import { Group, Vector3 } from "three";
+import { bladeTrail } from "../src/render/characters/sweep.js";
 import {
   weapons,
   weaponSlot,
@@ -17,7 +18,11 @@ import {
   response,
 } from "../src/render/characters/response.js";
 import { linkage, upper, lower } from "../src/render/characters/stride.js";
-import { motion, clipTime } from "../src/render/characters/animation.js";
+import {
+  actionTrack,
+  motion,
+  clipTime,
+} from "../src/render/characters/animation.js";
 import {
   fit,
   sampler,
@@ -212,4 +217,107 @@ test("machine soles stay on the deck when suspension compresses", () => {
       assert.ok(Math.abs(hip + knee + foot) < 1e-6);
     }
   }
+});
+
+test("ability starts and releases use the authored clips and stop at landing or a camera cut", async () => {
+  const airborne = { ground: false, face: 1, u: 0, v: 420, airTime: 0.45 };
+  const sequences = [
+    [
+      [{ jet: true }, null, "SELIN_WINGS_OPEN"],
+      [{}, 0.13, "SELIN_DESCENT_LOOP"],
+    ],
+    [
+      [{ wall: true }, null, "NOEL_CLING_ENTER"],
+      [{ wall: true }, 0.15, "NOEL_CLING_LOOP"],
+      [{ kickOff: 0.2 }, 0.01, "NOEL_WALL_KICK"],
+    ],
+    [
+      [{ dash: 0.148 }, null, "AIRA_DASH_START"],
+      [{ dash: 0.08 }, 0.06, "AIRA_DASH_TRAVEL"],
+      [{}, 0.09, "AIRA_DASH_EXIT"],
+      [{}, 0.1, "CH_AIR_FALL"],
+    ],
+    [
+      [{ jet: true }, null, "REN_ANTIGRAV_START"],
+      [{ jet: true, v: 0 }, 0.17, "REN_HOVER_LOOP"],
+      [{}, 0.05, "REN_HOVER_TO_FALL"],
+    ],
+  ];
+  for (const [h, actions] of sequences.entries()) {
+    for (const suffix of ["_Distance", "_Lite"]) {
+      const actor = actionTrack();
+      const animations = (await load(slots[h] + suffix)).animations;
+      for (const [state, dt, expected] of actions) {
+        assert.equal(
+          actor(Object.freeze({ ...airborne, h, ...state }), dt),
+          expected,
+        );
+        assert.ok(
+          animations.some((c) => c.name === expected),
+          slots[h] + suffix + " " + expected,
+        );
+      }
+      assert.equal(
+        actor({ ...airborne, h, ground: true, land: 0.21, impact: 1 }, 0.01),
+        h === 0 ? "SELIN_WINGS_FOLD" : "CH_LAND_HARD",
+      );
+      assert.equal(actor({ ...airborne, h }, null), "CH_AIR_FALL");
+    }
+  }
+});
+
+test("on pistol reload the support hand reaches the magazine and the firing hand stays on the grip", async () => {
+  const item = catalog[8];
+  for (const id of slots) {
+    const { nodes: n, sample } = sampler(await load(id + "_Distance"));
+    const { scene } = await load(item.id);
+    const mag = scene.getObjectByName("Magazine");
+    const location = (o) => o.getWorldPosition(new Vector3());
+    for (const progress of [0.24, 0.46, 0.64]) {
+      const pose = reloadPose(progress);
+      sample("CH_IDLE", 0.3);
+      mag.position.y = -0.05 - pose.pull * 0.16 - pose.belt * 0.06;
+      fit(n, scene, item, {
+        aim: 0,
+        pitch: 0.26,
+        yaw: 0.39,
+        roll: -0.29,
+        bore: 1.28,
+        recoil: 0,
+        load: pose,
+        slash: bladeMotion(0),
+      });
+      const target = mag.localToWorld(new Vector3(0, -0.035, 0));
+      const error = location(n.GripL).distanceTo(target);
+      assert.ok(error < 0.002, [id, progress, error].join(" "));
+      assert.ok(
+        location(n.GripR).distanceTo(location(scene.getObjectByName("GripR"))) <
+          0.001,
+      );
+    }
+  }
+});
+
+test("a blade trail follows the tip and never bridges a camera cut or weapon swap", () => {
+  const stage = new Group(),
+    tip = new Group(),
+    scene = new Group();
+  scene.add(tip);
+  const blade = { scene, tip, item: catalog[14] };
+  const paint = bladeTrail(stage),
+    mesh = stage.children[0];
+  tip.position.set(1, 0, 0);
+  paint(blade, 1, 0.28, true);
+  assert.equal(mesh.visible, false);
+  tip.position.set(0, 1, 0);
+  paint(blade, 1.05, 0.23, false);
+  assert.ok(mesh.visible);
+  assert.equal(mesh.geometry.drawRange.count, 6);
+  assert.equal(mesh.geometry.attributes.position.getY(1), 1);
+  paint(blade, 1.11, 0.17, true);
+  assert.equal(mesh.visible, false);
+  paint(blade, 1.14, 0.14, false);
+  assert.ok(mesh.visible);
+  paint(null, 1.16, 0, false);
+  assert.equal(mesh.visible, false);
 });

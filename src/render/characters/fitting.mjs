@@ -110,7 +110,9 @@ export function fit(n, gear, item, pose) {
             0,
           ),
         )
-    : q(0, yaw, 0).multiply(q(-pitch, 0, 0));
+    : q(0, yaw, 0)
+        .multiply(q(-pitch, 0, 0))
+        .multiply(q(0, 0, pose.roll ?? 0));
   const dir = swing.clone().multiply(q(0, -PI / 2, 0));
   gear.quaternion.copy(dir);
   const P = melee
@@ -135,28 +137,53 @@ export function fit(n, gear, item, pose) {
     P.z -= 0.006 * recoil + 0.064 * load.tuck;
     P.y += 0.043 * load.tuck;
   }
+  // Determine the support hand target before solving either arm. A pistol
+  // has no second grip, so only constrain it while the hand is on the magazine.
+  const mag =
+    load.tuck > 0 &&
+    (gear.getObjectByName("Magazine") ||
+      gear.getObjectByName("ZNT_Magazine") ||
+      gear.getObjectByName("Canister") ||
+      gear.getObjectByName("Drum"));
+  const contact = pistol && !left && mag ? Math.max(load.grasp, load.reach) : 0;
   const hands = [];
-  for (const side of left ? ["R", "L"] : ["R"]) {
+  for (const side of left || contact ? ["R", "L"] : ["R"]) {
     const s = side === "R" ? -1 : 1;
-    const palm = melee
-      ? swing.clone().multiply(q(0, 0, -s * 0.86))
-      : s > 0
-        ? dir
-            .clone()
-            .multiply(new T.Quaternion(-0.5, 0.5, -0.5, 0.5))
-            .multiply(q(0, 0, -0.074))
-        : swing.clone().multiply(q(-PI / 2 - 0.125, -0.057, -0.24));
-    const offset = gear
-      .getObjectByName("Grip" + side)
-      .position.clone()
-      .applyQuaternion(dir);
+    let palm, offset;
+    if (side === "L" && contact) {
+      palm = swing.clone().multiply(q(-PI / 2, 0.27, 1.08));
+      offset = mag.localToWorld(cm(0, -3.5, 0)).sub(pos(gear));
+      offset.lerp(cm(-3, 6, 2).applyQuaternion(dir), load.reach);
+    } else {
+      palm = melee
+        ? swing.clone().multiply(q(0, 0, -s * 0.86))
+        : s > 0
+          ? dir
+              .clone()
+              .multiply(new T.Quaternion(-0.5, 0.5, -0.5, 0.5))
+              .multiply(q(0, 0, -0.074))
+          : swing.clone().multiply(q(-PI / 2 - 0.125, -0.057, -0.24));
+      offset = gear
+        .getObjectByName("Grip" + side)
+        .position.clone()
+        .applyQuaternion(dir);
+      if (side === "L" && !melee) {
+        if (mag)
+          offset.lerp(
+            mag.localToWorld(cm(0, -5, 0)).sub(pos(gear)),
+            load.grasp,
+          );
+        offset.lerp(cm(6, 8, 2).applyQuaternion(dir), load.reach);
+      }
+    }
     const center = pos(n["UpperArm" + side])
       .sub(offset)
       .add(n["Grip" + side].position.clone().applyQuaternion(palm));
     const radius =
       n["Forearm" + side].position.length() +
       n["Hand" + side].position.length() -
-      0.002;
+      0.002 +
+      (side === "L" && contact ? (1 - contact) * 0.62 : 0);
     hands.push({ side, palm, center, radius, offset });
   }
   // Project the whole rigid prop into the intersection of both reach spheres.
@@ -168,14 +195,14 @@ export function fit(n, gear, item, pose) {
   gear.position.copy(P);
   for (const h of hands) {
     const target = P.clone().add(h.offset);
-    if (h.side === "L" && !melee) {
-      const mag =
-        gear.getObjectByName("Magazine") ||
-        gear.getObjectByName("ZNT_Magazine") ||
-        gear.getObjectByName("Canister");
-      if (mag) target.lerp(pos(mag).add(cm(0, -4, 0)), load.grasp);
-      target.lerp(gear.localToWorld(cm(6, 8, 2)), load.reach);
-    }
-    hold(h.side, target, h.palm);
+    if (h.side === "L" && contact && contact < 1) {
+      // Release a free hand back into its sampled pose, including the fingers.
+      const bones = [n.UpperArmL, n.ForearmL, n.HandL, n.ThumbL];
+      for (const f of ["IndexL", "MiddleL", "RingL", "LittleL"])
+        bones.push(n[f], n[f + "2"], n[f + "3"]);
+      const rest = bones.map((o) => o.quaternion.clone());
+      hold(h.side, target, h.palm);
+      bones.forEach((o, i) => o.quaternion.slerp(rest[i], 1 - contact));
+    } else hold(h.side, target, h.palm);
   }
 }

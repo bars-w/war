@@ -68,7 +68,7 @@ export function inspection() {
       if (w === 9 && action === 3) buttons[2].click();
     }
     const dt = time - last,
-      alpha = !last || dt > 0.2 ? 1 : 1 - Math.exp(-dt * 20);
+      alpha = !last || dt < 0 || dt > 0.2 ? 1 : 1 - Math.exp(-dt * 20);
     last = time;
     const elapsed = time - zero;
     const run = action === 1,
@@ -120,7 +120,9 @@ export function inspection() {
               : run
                 ? 174
                 : shoot
-                  ? 142
+                  ? w === 9
+                    ? 173
+                    : 142
                   : reload
                     ? 123
                     : w === 1
@@ -168,9 +170,17 @@ export function inspection() {
         cam.y) *
       alpha;
     cam.z += (depth - cam.z) * alpha;
-    smoothYaw +=
-      ((hang ? 1.83 : wings ? -0.45 : acrobat || dash ? 0.45 : 0) - smoothYaw) *
-      alpha;
+    // A three-quarter side view exposes the vectoring nozzles at lift-off.
+    const yaw = hang
+      ? 1.83
+      : wings
+        ? -0.45
+        : acrobat || dash
+          ? 0.45
+          : gliding
+            ? 0.86
+            : 0;
+    smoothYaw += (yaw - smoothYaw) * alpha;
     return {
       i: 0,
       h,
@@ -215,7 +225,7 @@ export function inspection() {
       switchTime: 0,
       wall: hang,
       crouch: 0,
-      dash: soar && h === 2 && age > 0.53 && age < 0.78 ? 0.12 : 0,
+      dash: dash && age > 0.53 && age < 0.78 ? 0.78 - age : 0,
       land: jump && age >= 1.38 ? Math.max(0, 1.62 - age) : 0,
       inv: 0,
       armor: 0,

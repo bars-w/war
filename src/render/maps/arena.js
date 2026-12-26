@@ -1,3 +1,6 @@
+import { instruments } from "./station.js";
+import { crane } from "./freight.js";
+import { garden } from "./garden.js";
 import { cladding } from "./cladding.js";
 import { rooftops } from "./rooftops.js";
 import { skyline, turbine } from "./observatory.js";
@@ -37,6 +40,9 @@ export function observatory(scene, level) {
   const lift = launchers(scene, p, level.pads);
   signals(scene, p);
   const wind = rooftops(scene, p);
+  const petals = garden(scene);
+  const hoist = crane(scene);
+  const operate = instruments(scene, p);
   function room(x, bottom, w, h, tile, z = -160, atlas = "station") {
     finish.wall(
       atlas,
@@ -224,6 +230,15 @@ export function observatory(scene, level) {
     car.box(i * 23, 73, 30, 19, 2, 2, ink);
   }
   car.glow(0, 98, 31, 116, 3, 2, gold);
+  for (const s of [-1, 1]) {
+    car.box(56 * s, 84, 29, 6, 79, 6, red);
+    car.pin(48 * s, 110, 30, 9, 6, ivory, true);
+    car.box(11 * s, 83, 32, 2, 75, 3, ink);
+    car.bar(16 * s, 0, 8 * s, 18, 18, 4, 4, steel);
+    car.box(40 * s, 35, 0, 29, 9, 43, ink);
+  }
+  car.box(0, 123, 0, 126, 5, 57, steel);
+  car.box(0, 127, 0, 101, 5, 42, ink);
   car.finish();
   // Uneven utility runs break up the repeating service galleries.
   for (const [x, u, h] of [
@@ -265,7 +280,11 @@ export function observatory(scene, level) {
     );
     const carX = 3810 + 730 * Math.sin(t * 0.115);
     cabin.position.set(carX, -cableHeight(carX), -310);
+    cabin.rotation.z = 0.023 * Math.sin(t * 1.4) + 0.04 * Math.sin(t * 0.115);
     wind(t);
+    petals(t);
+    hoist(t);
+    operate(t);
     track(t);
     spin(t);
     lift(t);

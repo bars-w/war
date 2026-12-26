@@ -108,7 +108,7 @@ function telescope(scene, p, x, y, z, size) {
 export function skyline(scene, p) {
   const dishes = [
     telescope(scene, p, 1870, 350, -565, 330),
-    telescope(scene, p, 590, 463, -730, 145),
+    telescope(scene, p, 1083, 433, -730, 145),
   ];
   // Relay towers are well behind the running surfaces, at different depths.
   for (const [x, y, z] of [

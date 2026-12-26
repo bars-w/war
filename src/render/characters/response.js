@@ -1,5 +1,5 @@
 import { Quaternion } from "three";
-import { landing } from "../../game/characters/motion.js";
+import { bladeMotion, landing } from "../../game/characters/motion.js";
 import { sat, pos, rot, setRot, vec, solve } from "./motion.mjs";
 
 const { sin, abs, exp, max, min } = Math;
@@ -70,6 +70,14 @@ export function response(n) {
     }
     if (special) return;
     // The spine absorbs the first impulse. Head tracking continues through a stride.
+    if (a.slash > 0) {
+      const { wind, cut, lunge } = bladeMotion(a.slash);
+      const turn = 0.32 * wind - 0.48 * cut;
+      n.Spine.rotateY(turn * 0.62);
+      n.Chest.rotateY(turn * 0.38);
+      n.Spine.rotateX(-0.11 * wind + 0.16 * lunge);
+      n.Head.rotateY(-0.74 * turn);
+    }
     const recoil = shot * 0.135 + impact * 0.12;
     n.Spine.rotateX(0.105 * drive - 0.44 * recoil + 0.012 * breath);
     n.Chest.rotateX(-0.56 * recoil - 0.115 * aim + 0.012 * sin(rhythm - 0.5));

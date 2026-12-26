@@ -1,3 +1,4 @@
+import { shockFronts } from "./impact.js";
 import { installations } from "./emplacements.js";
 import * as T from "three";
 import { spark } from "../engine/finish.js";
@@ -6,6 +7,7 @@ import { model } from "../../game/equipment/arsenal.js";
 // Recycle tracer and flare instances. Only the two strongest local flashes need point lights.
 export function effects(scene) {
   const devices = installations(scene);
+  const shock = shockFronts(scene);
   const pool = (geometry, material, size) => {
     const mesh = new T.InstancedMesh(geometry, material, size);
     mesh.frustumCulled = false;
@@ -72,6 +74,7 @@ export function effects(scene) {
   return function paint(state, menu) {
     const { B, F, P, events, X, Y, zoom } = state;
     devices(state.devices, menu);
+    shock(menu ? [] : events);
     const flashes = [];
     for (let pool of [shine, solids, mist, ring]) pool.reset();
     if (!menu) {
@@ -87,6 +90,18 @@ export function effects(scene) {
         }
         if (a.dash > 0) {
           const angle = Math.atan2(-a.dv, a.du);
+          // Parallel tapered cuts follow the dash vector, including diagonal dashes.
+          for (const s of [-1, 1]) {
+            for (let j = 0; j < 4; j++) {
+              const d = 9 + j * 14,
+                offset = s * (10 + 2 * j);
+              const px = a.x - d * Math.cos(angle) + offset * Math.sin(angle);
+              const py =
+                a.y - 30 + d * Math.sin(angle) + offset * Math.cos(angle);
+              shine.draw(px, py, 3, 44, 5 - j, angle, 0xff4273, 1 - j * 0.2);
+              solids.draw(px, py, 2, 14.4, 1.4 - j * 0.31, angle, 0xffb7bf);
+            }
+          }
           for (let i = 0; i < 6; i++)
             shine.draw(
               a.x - a.du * 0.017 * i,
@@ -275,6 +290,17 @@ export function effects(scene) {
           if (t < 0.27) {
             const f = 1 - t / 0.27;
             shine.draw(x, y, 20, 74 * f, 47 * f, 0, 0xff9f35, f);
+            // Fast ricochet sparks arc under gravity, with a bright leading edge.
+            for (let i = 0; i < 6; i++) {
+              const azimuth = i * 2.4 + x * 0.19 + y * 0.23;
+              const u = Math.cos(azimuth) * (110 + i * 23),
+                v = -75 - 122 * Math.abs(Math.sin(azimuth));
+              const px = x + u * t,
+                py = y + v * t + 590 * t * t;
+              const angle = Math.atan2(-v - 1180 * t, u);
+              solids.draw(px, py, 16, 12 * f, f * 1.35, angle, 0xffda8c);
+              shine.draw(px, py, 17, 28 * f, 6 * f, angle, 0xff7929, f);
+            }
             mist.draw(
               x,
               y - 65 * t,
@@ -332,8 +358,7 @@ export function effects(scene) {
         if (fade > 0) {
           flashes.push({ x, y, i: 15600 * fade });
           const r = 133 * (e.scale ?? 1) * (1 - Math.exp(-11 * t));
-          ring.draw(x, y, 27, r, r, 0, 0xffcd6e, fade);
-          ring.draw(x, y, 26, r * 1.1, r * 1.1, 0, 0xff9b58, fade * 0.56);
+          ring.draw(x, y, 12, r, r, 0, 0xffb66e, fade * 0.52);
           for (let i = 0; i < 12; i++) {
             const angle = i * 2.4;
             shine.draw(
@@ -347,8 +372,17 @@ export function effects(scene) {
               fade * 0.48,
             );
           }
-          shine.draw(x, y, 30, 430, 330, 0, 0xff6826, fade);
-          shine.draw(x, y, 32, 260 * fade, 220 * fade, 0, 0xffec96, fade * 2);
+          shine.draw(x, y, 30, 275, 189, 0, 0xff6826, fade * 0.54);
+          shine.draw(
+            x,
+            y,
+            32,
+            191 * fade,
+            145 * fade,
+            0,
+            0xffec96,
+            fade * 1.36,
+          );
           shine.draw(x, y, 33, 500 * fade, 23, 0, 0xffc777, fade);
         }
         for (let i = 0; i < 14; i++) {

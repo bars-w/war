@@ -1,3 +1,5 @@
+import { bladeTrail } from "./sweep.js";
+import { fittings } from "./gear.js";
 import * as T from "three";
 import { catalog as dyes, reloadScale } from "../../game/progression/career.js";
 import { model } from "../../game/equipment/arsenal.js";
@@ -11,7 +13,7 @@ import { rail } from "../engine/acrobatics.js";
 import { catalog } from "../../data/catalog.mjs";
 import { instance } from "../../resources/assets.js";
 import { sampler, fit } from "./fitting.mjs";
-import { motion, clipTime } from "./animation.js";
+import { actionTrack, clipTime } from "./animation.js";
 import { slots, weaponItem, weaponKey } from "../../data/cast.js";
 
 const { PI, sin, cos, abs } = Math;
@@ -69,10 +71,11 @@ function armament(item) {
     sample("", 0);
     flash?.(a);
     if (magazine) {
-      magazine.position.y -= load.pull * 0.16;
+      magazine.position.y -= load.pull * 0.16 + load.belt * 0.06;
       magazine.position.x -= load.belt * 0.06;
       magazine.rotation.z -= load.pull * 0.24;
-      magazine.visible = load.belt < 0.96;
+      magazine.position.z -= load.belt * 0.045;
+      magazine.rotation.x += load.belt * 0.45;
     }
     if (bolt) bolt.position.x -= 0.06 * load.bolt + 0.005 * a.recoil;
     if (trigger) trigger.rotation.z -= a.flash > 0 ? 0.25 : 0;
@@ -84,7 +87,12 @@ function armament(item) {
     }
     if (n.Drum) n.Drum.rotation.x = load.pull * PI * 2;
   }
-  return { scene: asset.scene, item, animate };
+  return {
+    scene: asset.scene,
+    item,
+    animate,
+    tip: item.type === 2 ? n.Tip : null,
+  };
 }
 
 function cuff(marker, id) {
@@ -112,6 +120,7 @@ export function studioFighter(scene, h, team, preview, options) {
   tint(asset.scene, team, options.bonus?.style);
   stage.add(asset.scene);
   const actuate = guards(body.nodes, h, team, preview);
+  const equipment = fittings(body.nodes, h, preview);
   const react = response(body.nodes);
   const defend = defenses(root, team);
   const wrist = cuff(body.nodes.WristModule, options.wristId ?? 0);
@@ -133,8 +142,9 @@ export function studioFighter(scene, h, team, preview, options) {
     }));
   const unit = h === 3 ? 34.8 : 37;
   stage.scale.setScalar(unit);
+  const action = actionTrack();
+  let sweep;
   let last = -1,
-    flight = 0,
     current = "",
     start = 0,
     active,
@@ -147,15 +157,12 @@ export function studioFighter(scene, h, team, preview, options) {
       reset = last < 0 || dt > 0.35 || dt < 0;
     last = time;
     root.position.set(a.x, -a.y, 0);
-    if (reset) flight = 0;
-    if (a.jet && !a.ground) flight += reset ? 0.001 : dt;
-    else if (a.ground && a.land <= 0) flight = 0;
-    const name = motion(a, flight);
+    const name = action(a, reset ? null : dt);
     if (reset || name !== current) {
       transition =
         reset || a.flip > 0
           ? 0
-          : a.dash > 0
+          : a.dash > 0 || name === "AIRA_DASH_EXIT"
             ? 0.035
             : name === "CH_JUMP_LAUNCH" || a.land > 0
               ? 0.045
@@ -177,7 +184,13 @@ export function studioFighter(scene, h, team, preview, options) {
     react(a, time, reset ? null : dt, preview && !a.aimDemo ? 0 : pitch);
     incline(body.nodes, slope);
     if (age < transition) {
-      const blend = 1 - T.MathUtils.smoothstep(age, 0, transition);
+      const blend =
+        1 -
+        T.MathUtils.smoothstep(
+          age + Math.min(dt, transition * 0.65),
+          0,
+          transition,
+        );
       for (const { o, p, q } of bones) {
         o.position.lerp(p, blend);
         o.quaternion.slerp(q, blend);
@@ -204,6 +217,8 @@ export function studioFighter(scene, h, team, preview, options) {
     active.scene.visible = !stowed;
     wrist(a, time);
     actuate(a, time);
+    equipment(a, time, reset ? null : dt);
+    if (stowed || !active.tip) sweep?.(null, time, 0, true);
     if (stowed) {
       stage.matrixWorldAutoUpdate = true;
       return;
@@ -221,6 +236,8 @@ export function studioFighter(scene, h, team, preview, options) {
         : 0;
     const load = reloadPose(reload);
     active.animate(a, load, reset ? 0 : dt);
+    body.nodes.Head.rotateX(load.tuck * 0.2);
+    body.nodes.Chest.rotateY(load.tuck * 0.13);
     const aim = (preview && !a.aimDemo ? 0 : 1) * (1 - load.tuck);
     const ready = a.relaxed ? -0.39 + 0.027 * sin(time * 1.6) : -0.26;
     fit(body.nodes, active.scene, active.item, {
@@ -234,8 +251,13 @@ export function studioFighter(scene, h, team, preview, options) {
         load.tuck * 0.52 -
         (a.switchTime || 0) * 1.32,
       yaw: (1 - aim) * (0.64 - load.tuck * 0.25),
+      roll: -0.29 * load.tuck + 0.12 * load.press,
       bore: lineOfFire(a) / unit,
     });
+    if (active.tip) {
+      sweep ??= bladeTrail(stage);
+      sweep(active, time, a.slash, reset);
+    }
     stage.matrixWorldAutoUpdate = true;
   }
   return { root, pose };

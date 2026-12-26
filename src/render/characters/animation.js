@@ -61,3 +61,45 @@ export function clipTime(clip, a, age) {
         : Math.min(d, age);
   }
 }
+
+// Keep short entry and release clips local to this rig. No timers are written
+// back to the match. A cut resets the previous action, including its exit.
+export function actionTrack() {
+  let last = "",
+    elapsed = 0,
+    exit = "",
+    remaining = 0,
+    flight = 0;
+  return (a, dt) => {
+    if (dt === null) {
+      elapsed = flight = remaining = 0;
+      last = exit = "";
+    }
+    const step = dt ?? 0;
+    if (a.jet && !a.ground) flight += step || 0.001;
+    else if (a.ground && a.land <= 0) flight = 0;
+    const base = motion(a, flight);
+    if (a.h === 0 && base === "SELIN_GLIDE_LOOP" && a.v > 300)
+      return "SELIN_DESCENT_LOOP";
+    const action = base.startsWith("AIRA_DASH_TRAVEL")
+      ? "dash"
+      : base === "NOEL_CLING_LOOP"
+        ? "cling"
+        : base === "REN_HOVER_LOOP" || base === "REN_ASCEND_LOOP"
+          ? "lift"
+          : "";
+    const free = base === "CH_AIR_RISE" || base === "CH_AIR_FALL";
+    if (!free) remaining = 0;
+    else if (last === "dash" || last === "lift") {
+      exit = last === "dash" ? "AIRA_DASH_EXIT" : "REN_HOVER_TO_FALL";
+      remaining = last === "dash" ? 0.09 : 0.2;
+    } else remaining -= step;
+    elapsed = action === last ? elapsed + step : 0;
+    last = action;
+    if (remaining > 0) return exit;
+    if (action === "dash" && elapsed < 0.05) return "AIRA_DASH_START";
+    if (action === "cling" && elapsed < 0.14) return "NOEL_CLING_ENTER";
+    if (action === "lift" && elapsed < 0.16) return "REN_ANTIGRAV_START";
+    return base;
+  };
+}
