@@ -7,9 +7,9 @@ function advance(m, n, cmd = {}) {
   for (let i = 0; i < n; i++) m.step(1 / 180, cmd);
 }
 test("slopes and cover", () => {
-  assert.equal(floorY(floors[2], 504), 786);
-  assert.ok(block(504, 760, 504, 790));
-  assert.ok(!block(504, 760, 504, 780));
+  assert.equal(floorY(floors[4], 1250), 718);
+  assert.ok(block(1250, 710, 1250, 720));
+  assert.ok(!block(1250, 710, 1250, 717));
 });
 test("classes", () => {
   for (let h = 0; h < 4; h++) {
@@ -83,13 +83,13 @@ test("Zoom respects both edges and keeps the player on screen", () => {
   const view = { X: 0, Y: 0, zoom: 1.57 };
   for (let [x, y] of [
     [22, 72],
-    [2578, 989],
+    [4658, 989],
     [1200, 600],
   ]) {
     for (let i = 0; i < 200; i++)
       follow(view, { x, y }, 1 / 180, 3000, -300, 4);
     assert.ok(view.zoom <= 2.65 && view.zoom > 2.64);
-    assert.ok(view.X >= 0 && view.X + 1280 / view.zoom <= 2600.01);
+    assert.ok(view.X >= 0 && view.X + 1280 / view.zoom <= 4680.01);
     assert.ok(view.Y >= 0 && view.Y + 720 / view.zoom <= 1080.01);
     assert.ok((x - view.X) * view.zoom < 1280 && x - view.X > 0);
   }

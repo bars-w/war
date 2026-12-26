@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { createMatch } from "../src/game/match/match.js";
 import { levels } from "../src/data/levels.js";
 import { rules } from "../src/game/modes/domination.js";
-import { freshProfile, spec, settle, restore } from "../src/game/progression/career.js";
+import {
+  freshProfile,
+  spec,
+  settle,
+  restore,
+} from "../src/game/progression/career.js";
 const runs = [];
 for (const [mode, rule] of Object.entries(rules))
   for (const { id } of levels) {
@@ -33,4 +38,4 @@ for (const [mode, rule] of Object.entries(rules))
     ]);
     console.log(runs.at(-1).join("\t"));
   }
-assert.equal(runs.length, 81);
+assert.equal(runs.length, levels.length * Object.keys(rules).length);

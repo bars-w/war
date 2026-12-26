@@ -118,7 +118,7 @@ export function reports({
         "　 /　 " +
         rules[r.gameType].name +
         "　 /　 " +
-        getLevel(r.levelId).name +
+        (r.levelId ? getLevel(r.levelId).name : "Архивная арена") +
         '</p><div class="details">' +
         details
           .map(

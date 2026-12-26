@@ -1,8 +1,8 @@
 import { resources } from "../src/resources/assets.js";
-// Render the whole pressure hull in one oblique view for the field guide.
+// Render the whole observatory in one oblique view for the field guide.
 import * as T from "three";
 import { getLevel } from "../src/data/levels.js";
-import { station } from "../src/render/maps/station.js";
+import { observatory } from "../src/render/maps/arena.js";
 import { light } from "../src/render/engine/view.js";
 import { createControl } from "../src/game/modes/domination.js";
 const canvas = document.querySelector("#world"),
@@ -15,18 +15,20 @@ camera.position.set(W / 2, -H / 2, 1400);
 camera.projectionMatrix.elements[9] = (-0.17 * 2) / H;
 camera.projectionMatrix.elements[13] = (-0.17 * 1400 * 2) / H;
 camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-const level = getLevel("tide");
+const level = getLevel("ridge");
 const scene = new T.Scene();
 scene.background = new T.Color(0x051523);
-scene.fog = new T.Fog(0x062434, 1400, 2470);
+scene.fog = new T.Fog(0xcb9392, 1400, 2470);
 light(scene)(W / 2, -H / 2);
-const update = station(scene, level);
+const update = observatory(scene, level);
 window.ready = resources.loadGroup("overview", [
-  "textures/thalassa",
+  "textures/rooms",
+  "textures/summit",
+  "textures/armor",
   "textures/trim",
 ]);
 window.atlas = () => {
-  update(4.35, false, {
+  update(4.35, {
     zoom: 1.75,
     X: 2340 - 640 / 1.75,
     Y: 540 - 360 / 1.75,
@@ -43,21 +45,15 @@ window.atlas = () => {
   g.fillRect(0, 138, W, 4);
   g.fillStyle = "#f1faf9";
   g.font = "italic 900 78px Arial";
-  g.fillText("ТАЛАССА", 64, 102);
+  g.fillText("НЕБЕСНЫЙ РУБЕЖ", 64, 102);
   g.fillStyle = "#83f4d7";
   g.font = "bold 44px Arial";
-  g.fillText("ПОДВОДНАЯ СТАНЦИЯ    /    640 М", 556, 94);
+  g.fillText("ГОРНАЯ ОБСЕРВАТОРИЯ", 1050, 94);
   g.textAlign = "right";
   g.fillStyle = "#ffffff";
-  g.fillText("СЕКТОР 07     •     ЗАХВАТ     /     13.0", W - 64, 94);
+  g.fillText("СЕКТОР 07     •     ЗАХВАТ     /     14", W - 64, 94);
   g.textAlign = "center";
-  const names = [
-    "Западный шлюз",
-    "Ремонтный док",
-    "Обсерватория",
-    "Насосная",
-    "Восточный шлюз",
-  ];
+  const names = ["Метеостанция", "Турбинный зал", "Терминал"];
   const control = createControl(level);
   control.points.forEach((point, i) => {
     const x = point.x,

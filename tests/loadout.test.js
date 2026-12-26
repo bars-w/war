@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createMatch } from "../src/game/match/match.js";
-import { loadout, guns, mainWeapons, wrists, stations } from "../src/data/data.js";
+import {
+  loadout,
+  guns,
+  mainWeapons,
+  wrists,
+  stations,
+} from "../src/data/data.js";
 const tick = (m, command = {}, n = 1) => {
   while (n--) m.step(1 / 180, command);
 };
@@ -116,7 +122,7 @@ test("devices trigger and respect placement conditions", () => {
       { P, p } = m.state;
     tick(m, { K: { KeyG: true }, jump: true });
     assert.equal(m.state.devices.length, 0);
-    Object.assign(p, { y: 747, v: 0, ground: true });
+    Object.assign(p, { y: 820, v: 0, ground: true });
     tick(m, { K: { KeyG: true } });
     const enemy = P[3];
     tick(m, {}, 45);

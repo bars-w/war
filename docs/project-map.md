@@ -11,7 +11,7 @@
 | [Режим](guides/add-game-mode.md) | `game/modes/`, `ui/hangar/modes.js` | domination, v9–v13 |
 | [Персонаж](guides/add-character.md) | `data/cast.js`, `render/characters/` | studio, classes |
 | [Оружие](guides/add-weapon.md) | `game/equipment/`, `data/tables/`, `ui/inventory/` | loadout, reference |
-| [Карта](guides/add-map.md) | `data/levels.js`, `render/maps/` | levels, resources |
+| [Карта](guides/add-map.md) | `data/levels.js`, `render/maps/` | levels, resources, v13 |
 | Профиль, экономика | `game/progression/career.js`, `ui/shop/`, `ui/settings/` | loadout, v4 |
 | Экраны ангара | `ui/hangar/menu.js`, `training.js`, `reports.js` | layout, smoke |
 | Индикация боя | `ui/hud/` | smoke |

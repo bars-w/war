@@ -1,7 +1,7 @@
 {
   "name": "dock3d",
   "version": "13.0.0",
-  "description": "Сектор 07 • Таласса",
+  "description": "Сектор 07 • Небесный рубеж",
   "scripts": {
     "prepare:assets": "node tools/prepare.js",
     "dev": "npm run prepare:assets && vite --mode web",

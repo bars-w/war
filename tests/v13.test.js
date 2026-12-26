@@ -9,7 +9,7 @@ import { navigate } from "../src/game/ai/routes.js";
 import { move } from "../src/game/physics/physics.js";
 import { block } from "../src/game/physics/solids.js";
 import { restore, freshProfile } from "../src/game/progression/career.js";
-const tide = getLevel("tide");
+const ridge = getLevel("ridge");
 const dt = 1 / 180;
 function course(h = 0) {
   return createMatch(
@@ -18,15 +18,15 @@ function course(h = 0) {
     undefined,
     undefined,
     "domination",
-    "tide",
+    "ridge",
     [],
     {},
   );
 }
-test("Both remote bays and the third squad use the hull dimensions", () => {
-  assert.equal(tide.width, 4680);
-  const m = createMatch(0, undefined, undefined, undefined, "team3", "tide");
-  assert.deepEqual(centerSpawn(tide), [2340, 989]);
+test("Both remote bays and the third squad use the station dimensions", () => {
+  assert.equal(ridge.width, 4680);
+  const m = createMatch(0, undefined, undefined, undefined, "team3", "ridge");
+  assert.deepEqual(centerSpawn(ridge), [2340, 989]);
   assert.ok(m.state.P.filter((a) => a.r === 1).every((a) => a.x > 4000));
   assert.ok(
     m.state.P.filter((a) => a.r === 2).every(
@@ -34,38 +34,37 @@ test("Both remote bays and the third squad use the hull dimensions", () => {
     ),
   );
   assert.deepEqual(
-    createObjective("crystal3", tide).bases.map((b) => b.x),
+    createObjective("crystal3", ridge).bases.map((b) => b.x),
     [250, 4430, 2340],
   );
-  for (const x of [7, tide.width - 7])
-    assert.ok(block(x - 8, 426, x + 8, 426, tide));
-  assert.equal(block(2570, 613, 2610, 613, tide), false);
+  for (const x of [7, ridge.width - 7])
+    assert.ok(block(x - 8, 426, x + 8, 426, ridge));
+  assert.equal(block(2570, 613, 2610, 613, ridge), false);
 });
 test("The far gate is visible at every zoom, including the end of the run", () => {
   const a = course().state.p;
   for (const zoom of [1, 1.83, 2.65]) {
-    a.x = tide.width - 22;
+    a.x = ridge.width - 22;
     const view = { X: 0, Y: 410, zoom };
     for (let i = 0; i < 1000; i++) follow(view, a, dt, 1190, 280, zoom);
-    assert.ok(Math.abs(view.X + 1280 / zoom - tide.width) < 0.001);
+    assert.ok(Math.abs(view.X + 1280 / zoom - ridge.width) < 0.001);
   }
 });
 test("Briefing and spawn selection stay inside the same map bounds", () => {
-  assert.equal(mapX(2340, tide), 640);
-  assert.equal(mapX(4680, tide), 1108);
-  assert.equal(mapX(2600, getLevel("orbit")), 1108);
-  for (const m of spawnMarkers(tide))
-    assert.equal(pickSpawn(tide, m.x, m.y), m.i);
+  assert.equal(mapX(2340, ridge), 640);
+  assert.equal(mapX(4680, ridge), 1108);
+  for (const m of spawnMarkers(ridge))
+    assert.equal(pickSpawn(ridge, m.x, m.y), m.i);
 });
 test("Save preserves both the new arena and old personal bests", () => {
   const p = freshProfile();
-  p.levelId = "tide";
+  p.levelId = "ridge";
   p.trials = {
     "garden-1": [111, 901, 1380],
-    "tide-3": [1355, 2743, 4356, 7101, 9121],
+    "ridge-3": [1355, 2743, 4356],
   };
   const copy = restore(JSON.parse(JSON.stringify(p)));
-  assert.equal(copy.levelId, "tide");
+  assert.equal(copy.levelId, "ridge");
   assert.deepEqual(copy.trials, p.trials);
 });
 for (let h = 0; h < 4; h++)
@@ -79,11 +78,11 @@ for (let h = 0; h < 4; h++)
       for (let i = 0; i < 1700; i++) {
         const jump =
           p.ground &&
-          ((p.x > 611 && p.x < 665 && p.y > 775) ||
-            (p.x > 1638 && p.x < 1696 && p.y === 493));
+          ((p.x > 610 && p.x < 637 && p.y > 775) ||
+            (p.x > 977 && p.x < 1040 && p.y === 466));
         game.step(dt, { K: { KeyD: true }, jump });
-        if (p.ground && p.y === 649) landing = true;
-        if (p.ground && p.y === 318 && p.x > 2300) {
+        if (p.ground && p.y === 466) landing = true;
+        if (p.ground && p.y === 328 && p.x > 1160) {
           gallery = true;
           break;
         }
@@ -98,7 +97,7 @@ for (const r of [0, 1])
     p.x = 2340;
     p.y = 989;
     p.cargo = { value: 10 };
-    const target = createObjective("crystal", tide).bases[r];
+    const target = createObjective("crystal", ridge).bases[r];
     for (let i = 0; i < 24 * 180; i++) {
       const cmd = navigate(p, target, {});
       move(p, dt, { ...cmd, pl: false, fx: () => {}, snd: () => {} });
@@ -107,3 +106,34 @@ for (const r of [0, 1])
     assert.equal(p.y, 820);
     assert.ok(Math.abs(p.x - target.x) < 40);
   });
+
+test("Every fighter can deliver a heavy crystal from every site to all three bases", () => {
+  for (let h = 0; h < 4; h++)
+    for (const target of createObjective("crystal3", ridge).bases) {
+      for (let i = 0; i < ridge.sites.length; i++) {
+        const { p, control } = course(h).state;
+        const { x, y } = control.points[i];
+        Object.assign(p, { x, y, cargo: { value: 10 }, ground: true });
+        const distance = () => Math.hypot(p.x - target.x, p.y - target.y);
+        for (let k = 0; k < 50 * 180 && distance() > 36; k++) {
+          move(p, dt, {
+            ...navigate(p, target, {}),
+            pl: false,
+            fx() {},
+            snd() {},
+          });
+        }
+        assert.ok(distance() <= 36, [h, i, target.r, p.x, p.y].join(" "));
+      }
+    }
+});
+
+test("Retired matches stay archived when the active map migrates", () => {
+  const saved = restore({
+    ...freshProfile(),
+    levelId: "tide",
+    history: [{ levelId: "tide", score: [3, 5] }],
+  });
+  assert.equal(saved.levelId, "ridge");
+  assert.equal(restore(saved).history[0].levelId, null);
+});

@@ -12,7 +12,7 @@ const demo = document.createElement("canvas");
 const out = demo.getContext("2d");
 const p = freshProfile();
 p.callsign = "Вега";
-const game = createMatch(0, undefined, p.kit, spec(p), "domination", "tide");
+const game = createMatch(0, undefined, p.kit, spec(p), "domination", "ridge");
 let tick = 0;
 window.record = (step, width = 960, show = false) => {
   const aim = { mx: 902, my: 324, zoom: 1.83 };

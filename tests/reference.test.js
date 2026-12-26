@@ -256,7 +256,7 @@ test("respawn selection and cooldown survive death, magazines refill", () => {
   p.ammo[0] = 0;
   step(m, 4, { swap: 3 });
   assert.equal(p.dead, 0);
-  assert.equal(p.x, 450);
+  assert.equal(p.x, 302);
   assert.ok(p.rocket > 9 && p.deploy > 19);
   assert.equal(p.ammo[0], 35);
 });
@@ -302,7 +302,7 @@ test("reuse protection with imported future IDs, and no duplicate rewards", () =
   let m;
   try {
     Date.now = () => 9999999999999;
-    m = createMatch(0, undefined, p.kit, spec(p), TEAM, "dock", [
+    m = createMatch(0, undefined, p.kit, spec(p), TEAM, "ridge", [
       { id: 9999999999999 },
     ]);
   } finally {
@@ -327,7 +327,7 @@ test("burn and bleeding each cap at 20 stacks and expire", () => {
   assert.equal(p.effects.burn.length, 0);
   assert.equal(p.effects.bleeding.length, 0);
 });
-for (const map of ["dock", "mill"])
+for (const map of ["ridge"])
   test(
     map + " crystal pickups, cooldown, stealing, dropping and artifact reset",
     () => {

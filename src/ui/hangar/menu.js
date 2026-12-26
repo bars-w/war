@@ -53,7 +53,7 @@ const controls = [
   ["ЛКМ", "Огонь или удар"],
   ["W / Пробел", "Прыжок и манёвр"],
   ["ПКМ / F", "Наручное устройство"],
-  ["S / C", "Присесть и пройти под шлюзом"],
+  ["S / C", "Присесть и пройти под вентиляцией"],
   ["G", "Установить устройство"],
   ["M", "Удерживать для карты"],
   ["R", "Перезарядить"],
@@ -131,11 +131,11 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     else {
       const legacy = platform.storage.getItem("dock3kit");
       if (legacy) p = initial(JSON.parse(legacy));
-      else p.levelId = "tide";
+      else p.levelId = "ridge";
     }
   } catch {
     p = freshProfile();
-    p.levelId = "tide";
+    p.levelId = "ridge";
     saved = false;
   }
   function persist() {

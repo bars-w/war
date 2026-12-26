@@ -21,22 +21,13 @@ export function hangarAssets(hero, options, rail = false) {
   ];
 }
 export function mapAssets(level) {
-  if (level.id === "tide")
-    return [
-      "textures/thalassa",
-      "textures/trim",
-      "textures/armor",
-      "textures/hangar",
-    ];
-  const ids = [
+  return [
+    "textures/summit",
+    "textures/rooms",
     "textures/trim",
-    "textures/hangar",
-    "textures/plates",
     "textures/armor",
+    "textures/hangar",
   ];
-  if (level.outdoor)
-    ids.push("textures/" + (level.frontier ? "frontiers" : level.id));
-  return ids;
 }
 export function matchAssets({ level, P }) {
   const ids = new Set(mapAssets(level));

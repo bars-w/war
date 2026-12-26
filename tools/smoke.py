@@ -54,7 +54,7 @@ try:
         draw()
         assert page.evaluate("document.querySelector('#go').disabled===false")
         shot("main")
-        assert "таласса" in page.inner_text("#rules").lower()
+        assert "небесный рубеж" in page.inner_text("#rules").lower()
         for h in [1,3]:
             click("#hero"+str(h))
             draw()
@@ -164,18 +164,19 @@ try:
         click("#mode-survival")
         click("#rules")
         page.mouse.move(10,10)
-        assert page.locator("#maps img").count()==9
+        assert page.locator("#maps img").count()==1
         page.wait_for_function("Array.from(document.querySelectorAll('#maps img')).every(img=>img.naturalWidth>=1000)",polling=100)
         shot("maps")
         modal()
-        click("#map-reactor")
+        click("#map-ridge")
         profile='JSON.parse(localStorage.getItem("sector07.career.v13"))'
         before=page.evaluate(profile)
         page.reload()
         page.wait_for_selector("#preparing",state="detached")
         after=page.evaluate(profile)
         assert before==after and after["training"][0][0]==1
-        for mode,level in [("survival","reactor"),("crystal3","span"),("team3","mill"),("annihilation","dock"),("duel","span"),("artifact","reactor"),("team","dock"),("crystal","mill"),("domination","reactor"),("domination","polar"),("domination","city"),("domination","garden"),("domination","orbit"),("domination","tide")]:
+        for mode in ["survival","crystal3","team3","annihilation","duel","artifact","team","crystal","domination"]:
+            level="ridge"
             click("#modePicker")
             click("#mode-"+mode)
             click("#rules")
@@ -203,7 +204,7 @@ try:
             print("Passed",mode,level,flush=True)
             page.keyboard.press("Escape")
             click("#leave")
-        assert page.evaluate("window.scenes===5")
+        assert page.evaluate("window.scenes===9")
         page.add_init_script('Object.defineProperty(window,"localStorage",{get(){throw new Error("storage disabled")}})')
         page.reload()
         page.wait_for_selector("#preparing",state="detached")

@@ -1735,14 +1735,14 @@ kbd {
 
 /* Each side view shares its row with the route, including the long station. */
 #maps {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 0.64cqw;
 }
 #box #maps button {
   display: grid;
   grid-template-columns: 54% 46%;
   grid-template-rows: minmax(0, 1fr);
-  height: 10.46cqw;
+  height: 19cqw;
   align-items: center;
   text-align: left;
   background: #0b1a28;
@@ -1751,17 +1751,17 @@ kbd {
   height: 100%;
 }
 #maps .location .tactics {
-  height: 7cqw;
+  height: 15cqw;
   top: 0.25cqw;
 }
 #maps strong {
-  font-size: 1.24cqw;
+  font-size: 1.75cqw;
   padding: 0.85cqw 0.48cqw 0.47cqw;
   display: block;
 }
 #maps small {
   position: absolute;
-  bottom: 8.32cqw;
+  top: 1cqw;
   left: 0.54cqw;
   font-size: 0.73cqw;
   background: #02101cc9;
@@ -1773,7 +1773,7 @@ kbd {
   display: none;
 }
 #maps span {
-  font-size: 0.95cqw;
+  font-size: 1.28cqw;
   padding: 0.4cqw 0.68cqw;
   min-height: 0;
   line-height: 1.3;

@@ -507,7 +507,7 @@ export function restore(raw) {
       const limit = rules[gameType].limit ?? 1e6;
       const obj = {
         gameType,
-        levelId: getLevel(entry.levelId).id,
+        levelId: getLevel(entry.levelId).id === entry.levelId ? entry.levelId : null,
         difficulty: [0, 1, 2].includes(entry.difficulty) ? entry.difficulty : 1,
         score: Array.from({ length: rules[gameType].teams ?? 2 }, (_, i) =>
           num(entry.score[i], limit),

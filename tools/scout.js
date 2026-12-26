@@ -13,17 +13,7 @@ render.prepare(combat);
 const ctx = document.querySelector("#hud").getContext("2d");
 const p = freshProfile();
 p.callsign = "Вега";
-const views = {
-  tide: [1900, 274, 1.45],
-  garden: [681, 259, 1.04],
-  orbit: [674, 182, 1.02],
-  polar: [629, 208, 1.03],
-  city: [744, 237, 1.13],
-  dock: [671, 275, 1.1],
-  mill: [610, 307, 1.11],
-  span: [668, 286, 1.17],
-  reactor: [626, 226, 1.05],
-};
+const views = { ridge: [1080, 25, 1.08] };
 window.levels = levels.map((l) => l.id);
 window.scout = (id, play = 0, framing) => {
   const game = createMatch(0, undefined, p.kit, spec(p), "domination", id);
@@ -31,14 +21,7 @@ window.scout = (id, play = 0, framing) => {
   if (play) {
     for (let i = 0; i < play; i++) {
       const a = game.state.p;
-      const jump =
-        id === "garden"
-          ? i === 165 || i === 432
-          : id === "orbit"
-            ? i === 193 || i === 572
-            : id === "city"
-              ? i === 166 || i === 448
-              : i === 185 || i === 453 || i === 662;
+      const jump = i === 185 || i === 453 || i === 662;
       game.step(1 / 180, {
         ...aim,
         K: { KeyD: a.x < 1196, KeyG: i > 380, KeyF: i === 724 },

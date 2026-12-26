@@ -2,7 +2,7 @@ import { names } from "./cast.js";
 import { normalizeGear } from "../game/equipment/equipment.js";
 import { baseGuns, models, rack } from "../game/equipment/arsenal.js";
 import { getLevel } from "./levels.js";
-export const W = 2600,
+export const W = getLevel().width,
   H = 1080,
   cl = (a, b, d) => Math.max(b, Math.min(a, d)),
   blue = "#56efff",

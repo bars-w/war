@@ -36,7 +36,7 @@ try:
         print("Cold hangar bytes",size,flush=True)
         assert size<=15_000_000
         assert sum(path.endswith(".glb.gz") for path in requests)==3
-        assert not any(key in path for key in ["_Distance", "/maps/", "combat-", "/textures/thalassa-"] for path in requests)
+        assert not any(key in path for key in ["_Distance", "/maps/", "combat-", "/textures/summit-"] for path in requests)
         if target=="web-test":
             assert page.evaluate("document.documentElement.dataset.ready==='true' && !localStorage.length")
         page.route("**/Noel_Lite-*.gz",lambda route: held.append(route))
@@ -50,14 +50,14 @@ try:
         assert page.text_content("#title") == "Айра"
         click("#hero0")
         ready()
-        page.route("**/thalassa-*.png",lambda route:route.abort(),times=1)
+        page.route("**/summit-*.jpg",lambda route:route.abort(),times=1)
         click("#go")
         page.wait_for_function("document.querySelector('#retry')?.hidden===false",polling=100)
         assert not page.evaluate("document.querySelector('#menu').hidden")
         click("#retry")
         ready()
         assert page.evaluate("document.querySelector('#menu').hidden")
-        assert sum("/textures/thalassa-" in path for path in requests)==2
+        assert sum("/textures/summit-" in path for path in requests)==2
         assert not any("/textures/city-" in path or "/textures/polar-" in path for path in requests)
         page.keyboard.press("Escape")
         click("#leave")

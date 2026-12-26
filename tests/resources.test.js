@@ -113,9 +113,7 @@ test("all maps and modes have complete asset groups, including reserve preset", 
       );
     }
   }
-  assert.ok(
-    !mapAssets(levels.find((l) => l.id === "polar")).includes("textures/city"),
-  );
+  assert.ok(mapAssets(levels[0]).includes("textures/rooms"));
 });
 test("test platform works without browser storage or a vendor SDK", () => {
   assert.equal(mock.storage.getItem("test"), null);

@@ -3,8 +3,17 @@ import assert from "node:assert/strict";
 import { createMatch } from "../src/game/match/match.js";
 import { levels, getLevel } from "../src/data/levels.js";
 import { navigate } from "../src/game/ai/routes.js";
-import { freshProfile, settle, restore } from "../src/game/progression/career.js";
-import { keyFor, saveTrial, readTrials, timeLabel } from "../src/game/modes/trial.js";
+import {
+  freshProfile,
+  settle,
+  restore,
+} from "../src/game/progression/career.js";
+import {
+  keyFor,
+  saveTrial,
+  readTrials,
+  timeLabel,
+} from "../src/game/modes/trial.js";
 import { waypoint } from "../src/game/ai/tactics.js";
 import { inside } from "../src/game/modes/domination.js";
 
@@ -73,7 +82,7 @@ for (const map of levels)
       },
     );
 test("Course order, passing the wrong beacon and quitting early", () => {
-  const m = run("garden");
+  const m = run("ridge");
   const { trial, control, p } = m.state;
   const spot = control.points.at(-1);
   Object.assign(p, { x: spot.x, y: spot.y });
@@ -85,17 +94,17 @@ test("Course order, passing the wrong beacon and quitting early", () => {
 });
 test("Best times are isolated per arena and fighter, with a split comparison", () => {
   const p = freshProfile();
-  const m = run("garden");
+  const m = run("ridge");
   complete(m);
   const time = m.state.trial.splits;
-  p.trials["garden-0"] = time.map((n) => n + 1536);
-  p.trials["garden-3"] = time.map((n) => n + 566);
-  const faster = run("garden", 0, p.trials["garden-0"]);
+  p.trials["ridge-0"] = time.map((n) => n + 1536);
+  p.trials["ridge-3"] = time.map((n) => n + 566);
+  const faster = run("ridge", 0, p.trials["ridge-0"]);
   complete(faster);
   assert.equal(faster.state.trial.delta, -1536);
   assert.equal(saveTrial(p, faster.state), true);
   assert.deepEqual(
-    p.trials["garden-3"],
+    p.trials["ridge-3"],
     time.map((n) => n + 566),
   );
   assert.equal(saveTrial(p, m.state), false);
@@ -104,48 +113,48 @@ test("Best times are isolated per arena and fighter, with a split comparison", (
 });
 test("Import rejects unrecognized, partial and corrupted route records", () => {
   const data = {
-    "garden-0": [2, 5, 8],
-    "garden-1": [8, 7, 9],
-    "garden-2": [-1, 5, 6],
-    "garden-3": [12, 50, Infinity],
-    "garden-4": [1, 2, 3],
+    "ridge-0": [2, 5, 8],
+    "ridge-1": [8, 7, 9],
+    "ridge-2": [-1, 5, 6],
+    "ridge-3": [12, 50, Infinity],
+    "ridge-4": [1, 2, 3],
     "orbit-1": [1, 2, 3],
     "dock-0": [1, 2, "3"],
     "xx-1": [12, 34, 56],
   };
-  assert.deepEqual(readTrials(data), { "garden-0": [2, 5, 8] });
+  assert.deepEqual(readTrials(data), { "ridge-0": [2, 5, 8] });
   assert.deepEqual(
     restore({ ...freshProfile(), trials: undefined }).trials,
     {},
   );
 });
-test("Ordinary jump on the lunar relay crosses the shaft in one arc without jet or dash", () => {
+test("Ordinary jump at the west gate crosses the shaft in one arc without jet or dash", () => {
   for (let h = 0; h < 4; h++) {
-    const m = run("orbit", h),
+    const m = run("ridge", h),
       a = m.state.p;
-    Object.assign(a, { x: 510, y: 815, ground: true, u: 330 });
+    Object.assign(a, { x: 804, y: 820, ground: true, u: 330 });
     let apex = a.y;
     for (let i = 0; i < 400; i++) {
       m.step(dt, { jump: !i, K: { KeyD: true } });
       apex = Math.min(apex, a.y);
       if (a.ground) break;
     }
-    assert.ok(apex < 548);
-    assert.ok(a.x > 813 && a.ground && a.y <= 812);
+    assert.ok(apex < 630);
+    assert.ok(a.x > 1010 && a.ground && a.y <= 820);
     assert.equal(a.e, 100);
   }
-  assert.equal(getLevel("polar").gravity, undefined);
+  assert.equal(getLevel("ridge").gravity, undefined);
 });
-test("Garden launchers reach both canopies with all four loadouts", () => {
+test("Ridge launchers reach both roofs with all four loadouts", () => {
   for (let h = 0; h < 4; h++)
-    for (const [x, y] of getLevel("garden").pads) {
-      const m = run("garden", h),
+    for (const [x, y] of getLevel("ridge").pads) {
+      const m = run("ridge", h),
         p = m.state.p;
       Object.assign(p, { x, y });
       for (let i = 0; i < 340; i++) {
         m.step(dt, { jump: !i, K: { KeyD: x < 1300, KeyA: x > 1300 } });
         if (p.ground) break;
       }
-      assert.ok(p.ground && p.y <= 505, [p.x, p.y, h].join(" "));
+      assert.ok(p.ground && p.y <= 538, [p.x, p.y, h].join(" "));
     }
 });

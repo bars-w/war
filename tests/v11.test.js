@@ -36,27 +36,26 @@ function jump(p, dir) {
   }
   assert.fail("No landing");
 }
-test("Nine persistent levels with distinct objective layouts", () => {
-  assert.equal(new Set(levels.map((l) => l.id)).size, 9);
-  const peak = state("polar").control.points,
-    port = state("city").control.points;
+test("Ridge replaces retired arenas and distributes objectives vertically", () => {
   assert.deepEqual(
-    peak.map((z) => z.id),
-    ["A", "B", "C", "D", "E"],
+    levels.map((l) => l.id),
+    ["ridge"],
   );
+  const points = state("ridge").control.points;
   assert.deepEqual(
-    port.map((z) => z.id),
+    points.map((p) => p.id),
     ["A", "B", "C"],
   );
-  assert.ok(peak[2].y < peak[0].y && peak[0].y < peak[1].y);
-  assert.ok(port[1].y < port[0].y && port[0].y === port[2].y);
-  for (const l of levels)
-    assert.equal(restore({ ...freshProfile(), levelId: l.id }).levelId, l.id);
+  assert.ok(points[0].y < points[1].y && points[1].y < points[2].y);
+  assert.equal(
+    restore({ ...freshProfile(), levelId: "polar" }).levelId,
+    "ridge",
+  );
 });
-for (const id of ["polar", "city"]) {
+for (const id of ["ridge"]) {
   const level = getLevel(id);
   test(id + " launch pad surfaces and ordinary takeoff", () => {
-    assert.equal(level.pads.length, 4);
+    assert.equal(level.pads.length, 2);
     for (const [x, y] of level.pads) {
       assert.ok(
         level.floors.some(
@@ -81,12 +80,8 @@ for (const id of ["polar", "city"]) {
               const p = { ...base, x: x + off, y, ground: true, u };
               const peak = jump(p, dir);
               assert.ok(peak < y - 350);
-              const local = Math.min(p.x, 2600 - p.x);
-              if (id === "city" && Math.min(x, 2600 - x) > 700)
-                assert.equal(p.y, 528);
-              else if (id === "city") assert.ok(p.y <= 500 && local >= 371);
-              else if (y === 812) assert.equal(p.y, 516);
-              else assert.ok(p.y <= 815 && local > 790);
+              const local = Math.min(p.x, level.width - p.x);
+              assert.ok(local > 700 && p.y <= 820, [local, p.y]);
               assert.equal(p.liftTime, 0);
             }
         }

@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as work:
             page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
             page.goto('http://127.0.0.1:%s/'%server.server_port,timeout=140000)
             page.evaluate("window.ready")
-            for name in sorted(page.evaluate("levels"),key=lambda k:k not in ['garden','orbit']):
+            for name in page.evaluate("levels"):
                 if os.environ.get("ONLY") and name not in os.environ["ONLY"].split(","):continue
                 encoded=page.evaluate('id=>scout(id)',name)
                 assert not errors,str(errors)[:1100]
@@ -31,12 +31,12 @@ with tempfile.TemporaryDirectory() as work:
                 import json
                 for view in json.loads(os.environ["FRAMES"]):
                     tag,*coords=view
-                    encoded=page.evaluate("params=>scout('tide',0,params)",coords)
+                    encoded=page.evaluate("params=>scout('ridge',0,params)",coords)
                     assert not errors,str(errors)[:1100]
                     (Path(os.environ["FRAMEDIR"])/(tag+".jpg")).write_bytes(base64.b64decode(encoded.split(',')[1]))
                     print(tag,flush=True)
             if os.environ.get('SCENES'):
-                for name,steps in [('garden',118),('orbit',172),('garden',589),('orbit',656),('garden',871),('orbit',931)]:
+                for name,steps in [('ridge',118),('ridge',590)]:
                     page.evaluate('([id,n])=>scout(id,n)',[name,steps])
                     assert not errors,str(errors)[:1100]
                     page.screenshot(path=str(Path(os.environ["SCENES"])/(name+str(steps)+".jpg")),quality=96)

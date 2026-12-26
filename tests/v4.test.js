@@ -30,6 +30,7 @@ function empty(m) {
 test("aerial impulse, one rotation around the hips and no third jump", () => {
   const m = createMatch(1),
     p = empty(m);
+  p.x = 540;
   tick(m, 1, { jump: true });
   tick(m, 83);
   const x = p.x,
@@ -218,7 +219,7 @@ test("real full-length simulation, rank progress, income and rematch", () => {
     for (let i = 0; i < 43210 && m.state.mode === 1; i++)
       tick(m, 1, {
         K: { KeyD: i % 1300 < 610, KeyA: i % 1300 >= 610, KeyG: true },
-        jump: i % 138 === 0,
+        jump: i > 0 && i % 138 === 0,
         shield: true,
         fire: true,
       });

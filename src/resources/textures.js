@@ -5,7 +5,7 @@ export function texture(name) {
   if (!textures.has(name)) {
     const map = new Texture();
     map.colorSpace = SRGBColorSpace;
-    map.anisotropy = name === "frontiers" ? 1 : 4;
+    map.anisotropy = 4;
     map.userData.shared = true;
     textures.set(name, map);
   }

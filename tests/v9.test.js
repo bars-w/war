@@ -1,10 +1,27 @@
 import test from "node:test";
 import { think } from "../src/game/ai/bots.js";
 import assert from "node:assert/strict";
-import { freshProfile, spec, restore, settle, saveKit } from "../src/game/progression/career.js";
+import {
+  freshProfile,
+  spec,
+  restore,
+  settle,
+  saveKit,
+} from "../src/game/progression/career.js";
 import { loadout } from "../src/data/data.js";
-import { hardware, equipGear, equipmentStats } from "../src/game/equipment/equipment.js";
-import { weapons, playable, arm, group, rack, model } from "../src/game/equipment/arsenal.js";
+import {
+  hardware,
+  equipGear,
+  equipmentStats,
+} from "../src/game/equipment/equipment.js";
+import {
+  weapons,
+  playable,
+  arm,
+  group,
+  rack,
+  model,
+} from "../src/game/equipment/arsenal.js";
 import { ballistics, scatter } from "../src/game/combat/ballistics.js";
 import {
   freshEffects,
@@ -14,7 +31,11 @@ import {
   onHit,
   element,
 } from "../src/game/combat/status.js";
-import { objectiveXP, tierOf, experience } from "../src/game/progression/experience.js";
+import {
+  objectiveXP,
+  tierOf,
+  experience,
+} from "../src/game/progression/experience.js";
 import { createMatch } from "../src/game/match/match.js";
 import {
   rules,
@@ -31,7 +52,7 @@ import {
   strikeCrate,
 } from "../src/game/modes/objectives.js";
 const dt = 1 / 180;
-function play(mode, level = "reactor", difficulty = 0) {
+function play(mode, level = "ridge", difficulty = 0) {
   const p = freshProfile();
   p.difficulty = difficulty;
   return createMatch(0, undefined, p.kit, spec(p), mode, level);
@@ -253,8 +274,8 @@ test("D-54 projectile profiles cover the 385 usable weapons", () => {
   const w = rows.find((w) => w.subclass === "rifle");
   assert.equal(scatter(w) / 2, scatter({ ...w, Density: 2 * w.Density }));
 });
-test("all 81 arena-mode combinations initialize and have valid spawns", () => {
-  assert.equal(levels.length, 9);
+test("all 9 arena-mode combinations initialize and have valid spawns", () => {
+  assert.equal(levels.length, 1);
   assert.equal(Object.keys(rules).length, 9);
   for (const { id, sites } of levels)
     for (const [mode, rule] of Object.entries(rules)) {
@@ -303,7 +324,7 @@ test("elimination uses one life, resets on the next round and ends at three wins
 });
 test("siege reserves depend on difficulty and eliminated players spectate", () => {
   for (const difficulty of [0, 1, 2]) {
-    const m = play(SIEGE, "mill", difficulty);
+    const m = play(SIEGE, "ridge", difficulty);
     const { round, p } = m.state;
     assert.equal(round.revives, [5, 3, 1][difficulty]);
     hit(m, p);
@@ -354,7 +375,7 @@ test("siege runs five waves with four droids, a boss telegraph and a victory", (
   assert.deepEqual(m.state.score, [5, 0]);
   assert.equal(m.state.p.waves, 5);
 });
-const level = getLevel("dock");
+const level = getLevel("ridge");
 const dummy = (pos, r = 0) => ({ x: pos.x, y: pos.y, r, level });
 test("D-49 large crystal replaces a small one, expires and credits nearby escorts", () => {
   const o = createObjective(CRYSTAL3, level),

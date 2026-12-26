@@ -16,13 +16,28 @@ export function timeLabel(milliseconds) {
 // Discard incomplete courses, unknown map keys, and non-monotone saves.
 export function readTrials(records) {
   const clean = {};
-  for (const level of levels)
+  // Keep archived personal bests in exports without registering retired maps.
+  const courses = new Map(
+    Object.entries({
+      dock: 3,
+      mill: 3,
+      reactor: 4,
+      span: 2,
+      polar: 5,
+      city: 3,
+      garden: 3,
+      orbit: 4,
+      tide: 5,
+    }),
+  );
+  for (const level of levels) courses.set(level.id, level.sites.length);
+  for (const [id, count] of courses)
     for (let h = 0; h < 4; h++) {
-      const k = keyFor(level, h),
+      const k = id + "-" + h,
         splits = records?.[k];
       if (
         Array.isArray(splits) &&
-        splits.length === level.sites.length &&
+        splits.length === count &&
         splits.every(
           (n, i) =>
             Number.isSafeInteger(n) && n > (splits[i - 1] ?? 0) && n < 86400000,

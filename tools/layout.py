@@ -43,7 +43,7 @@ with sync_playwright() as pw:
             click(s);check(s);
             if(s==='#rules'){
                const cards=document.querySelectorAll('#maps button');
-               if(cards.length!==9)errors.push('map count');
+               if(cards.length!==1)errors.push('map count');
                for(const c of cards){
                 const row=c.getBoundingClientRect(), image=c.querySelector('.location').getBoundingClientRect();
                 const tag=c.querySelector('small'), copy=c.querySelector('span');

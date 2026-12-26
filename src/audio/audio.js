@@ -146,76 +146,24 @@ let environment = null;
 const soundscapes = new Map();
 function ambience(id) {
   if (soundscapes.has(id)) return soundscapes.get(id);
-  const snowy = id === "polar",
-    secs = 12,
+  const secs = 12,
     rate = 24000;
   const buffer = ac.createBuffer(2, rate * secs, rate);
-  let seed = snowy ? 7567 : 15843;
+  let seed = 7567;
   const noise = () =>
     ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
   for (let ear = 0; ear < 2; ear++) {
     const data = buffer.getChannelData(ear);
     let low = 0,
       air = 0,
-      drops = 0,
-      phase = 0,
-      pitch = 0;
+      phase = 0;
     for (let i = 0; i < data.length; i++) {
       const t = i / rate,
         k = (t * Math.PI * 2) / secs,
         white = noise();
       low += 0.032 * (white - low);
       air += 0.39 * (white - air);
-      if (id === "tide") {
-        // Slow displacement pumps and a delayed return from the hydrophone.
-        const pulse = (x, f) =>
-          x < 0
-            ? 0
-            : Math.min(1, x * 25) *
-              Math.exp(-x * 3.1) *
-              Math.sin(2 * Math.PI * f * x);
-        const mark = (t % 6) - 1.8 - ear * 0.018;
-        data[i] =
-          0.085 * low +
-          0.02 * Math.sin(52 * 12 * k + 0.46 * Math.sin(k * 4)) +
-          0.009 * Math.sin(79 * 12 * k + ear * 0.46) +
-          0.026 * pulse(mark, 836) +
-          0.009 * pulse(mark - 0.42, 825) +
-          0.005 * pulse(mark - 0.72, 814);
-      } else if (id === "garden") {
-        // Broadband cascade, with two sets of distant calls on opposite banks.
-        const surge =
-          0.87 + 0.08 * Math.sin(2 * k + ear * 0.22) + 0.04 * Math.sin(7 * k);
-        const bank = t < 6 ? 0 : 1,
-          u = bank ? t - 8.6 : t - 2.1;
-        const part = (u * 3.4) % 1;
-        const chirp =
-          u > 0 && u < (bank ? 0.84 : 0.53) ? Math.sin(Math.PI * part) ** 3 : 0;
-        phase +=
-          (2 *
-            Math.PI *
-            (1660 + 630 * bank + 780 * part - 1030 * part * part)) /
-          rate;
-        data[i] =
-          surge * (0.167 * low + 0.024 * air + 0.004 * white) +
-          chirp * (ear === bank ? 0.021 : 0.008) * Math.sin(phase);
-      } else if (id === "orbit") {
-        // Hull vibration through the suit and a quiet, periodic telemetry pulse.
-        const wobble = Math.sin(2 * k + ear * 0.4);
-        const hum =
-          0.026 * Math.sin(2 * Math.PI * 62 * t + wobble) +
-          0.011 * Math.sin(2 * Math.PI * 93 * t + 2 * wobble);
-        const phaseTime = t % 6;
-        const signal =
-          phaseTime < 0.48
-            ? 0.012 *
-              Math.sin(
-                phaseTime * 2 * Math.PI * (phaseTime < 0.24 ? 740 : 988),
-              ) *
-              Math.sin((phaseTime * Math.PI) / 0.24) ** 2
-            : 0;
-        data[i] = hum * (0.7 + 0.2 * wobble) + low * 0.047 + signal;
-      } else if (snowy) {
+      {
         const breeze =
           0.56 +
           0.25 * Math.sin(k * 2 + ear * 0.47) +
@@ -224,19 +172,6 @@ function ambience(id) {
         data[i] =
           breeze *
           (0.39 * low + 0.013 * air + 0.005 * Math.sin(phase) * breeze);
-      } else {
-        const train = (0.5 + 0.5 * Math.cos(k - 2.8 - ear * 0.42)) ** 8;
-        if (white > 0.9987) {
-          pitch = 1500 + noise() * 890;
-          drops = 0.049;
-        }
-        drops *= 0.991;
-        phase += (Math.PI * 2 * pitch) / rate;
-        data[i] =
-          0.033 * (air - low) +
-          0.13 * low +
-          drops * Math.sin(phase) +
-          train * (0.17 * low + 0.011 * Math.sin(t * 2 * Math.PI * 68));
       }
       data[i] *= Math.min(1, i / 1024, (data.length - 1 - i) / 1024);
     }
@@ -246,9 +181,7 @@ function ambience(id) {
 }
 export function outdoors(id) {
   if (!ac || !bus) return;
-  const next = ["polar", "city", "orbit", "garden", "tide"].includes(id)
-    ? id
-    : null;
+  const next = id === "ridge" ? id : null;
   if (next === (environment?.id ?? null)) return;
   const t = ac.currentTime;
   if (environment) {

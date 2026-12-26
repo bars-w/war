@@ -336,7 +336,7 @@ export function drawHUD(g, state, { mx, my, scoreboard, map, hidden }, mute) {
         pad ? blue : white,
       );
       txt(
-        "M   карта        T   заново        Esc   пауза        S   под шлюзом",
+        "M   карта        T   заново        Esc   пауза        S   под вентиляцией",
         640,
         690,
         14,

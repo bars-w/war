@@ -1,8 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { texture } from "../../resources/textures.js";
-export const atlas = texture("plates"),
-  back = texture("hangar"),
+export const back = texture("hangar"),
   skinMap = texture("armor"),
   bridge = texture("trim");
 export function haze() {

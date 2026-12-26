@@ -171,7 +171,8 @@ test("the player can take A on foot and the match freezes at the control limit",
   const m = match(),
     { p, P, control, score } = m.state;
   for (const bot of P.slice(1)) bot.dead = 700;
-  for (let i = 0; i < 214; i++) m.step(dt, { K: { KeyD: true } });
+  for (let i = 0; i < 1300 && p.x < 1500; i++)
+    m.step(dt, { K: { KeyD: true }, jump: p.ground && p.x > 785 && p.x < 820 });
   for (let i = 0; i < 550; i++) m.step(dt);
   assert.ok(inside(p, control.points[0]));
   assert.equal(m.state.captures, 1);

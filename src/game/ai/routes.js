@@ -9,10 +9,6 @@ export function navigate(a, goal, cmd) {
   const [l, m] = left,
     [n, r] = right;
   const middle = (level.width ?? 2600) / 2;
-  const dock = level.id === "dock",
-    city = level.id === "city";
-  // A launch must finish before the path planner can ask for a different edge.
-  const roof = city && goal.y < 655 && goal.x >= 1080 && goal.x <= 1520;
   let aim = goal.x;
   cmd.press = cmd.j = cmd.down = false;
   const targetLow = goal.y > 900;
@@ -41,27 +37,29 @@ export function navigate(a, goal, cmd) {
       }
       const d = sign(aim - x);
       if (headroom(a, x + d * 42) < 66 || headroom(a) < 66) cmd.down = true;
-    } else if (level.id === "tide" && y < 600) {
-      // Drop through the nearest well between adjacent rooms.
-      const flip = x > middle,
-        local = flip ? level.width - x : x;
-      const exit =
-        y < 305 ? (local < 945 ? 923 : 2022) : local < 710 ? 632 : 1760;
-      aim = flip ? level.width - exit : exit;
-    } else if (city && y < 650 && x >= 1069 && x <= 1531) {
-      if (!roof) aim = goal.x < middle ? 1014 : 1586;
-    } else if (city && y > 710 && x >= m - 14 && x <= n + 14 && roof) {
-      const pad = x <= middle ? 985 : 1615;
-      aim = pad;
-      if (abs(x - pad) < 22) launch(1300);
-    } else if (level.outdoor && y < 600 && (x < m || x > n)) {
-      const flip = x > middle;
-      const local = flip ? 2600 - x : x;
-      const drop = city ? (local < 280 ? 302 : 910) : local < 354 ? 351 : 760;
-      aim = flip ? 2600 - drop : drop;
-    } else if (dock && y < 600) {
-      // Drop from the launch balcony on the inside, braking over the ramp.
-      aim = x < middle ? 537 : 2063;
+    } else if (
+      y < 560 ||
+      (x < 810 && y < 700) ||
+      (x > 3870 && y < 700) ||
+      (x > 2750 && y < 610)
+    ) {
+      // Nearest roof break. Avoid directing runners back across an open well.
+      aim =
+        x <= 1060
+          ? 1110
+          : x <= 1910
+            ? x < 1500
+              ? 1110
+              : 1960
+            : x <= 2680
+              ? x < middle
+                ? 1960
+                : 2735
+              : x <= 3410
+                ? x < 3050
+                  ? 2735
+                  : 3480
+                : 3480;
     } else {
       const onBridge = x >= m - 14 && x <= n + 14;
       const shaft = onBridge
@@ -86,7 +84,7 @@ export function navigate(a, goal, cmd) {
             ? start
             : end;
         const d = edge === start ? 1 : -1;
-        if (!targetLow && (dock || (level.id === "tide" && !a.cargo))) {
+        if (!targetLow && !a.cargo) {
           aim = edge + d * 250;
           if ((edge - x) * d < 24) launch(edge + d * 250);
         } else aim = (start + end) / 2;
@@ -100,8 +98,7 @@ export function navigate(a, goal, cmd) {
       }
     }
   } else if (a.route == null) {
-    if (dock && y < 748 && (x < l || x > r)) aim = x < l ? 537 : 2063;
-    else if (x > l && x < m) aim = (l + m) / 2;
+    if (x > l && x < m) aim = (l + m) / 2;
     else if (x > n && x < r) aim = (n + r) / 2;
   }
   cmd.dir = abs(aim - x) < 7 ? 0 : sign(aim - x);

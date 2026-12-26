@@ -15,13 +15,23 @@ import { freshProfile, spec, restore } from "../src/game/progression/career.js";
 import { learn } from "../src/game/characters/schools.js";
 import { chooseRole } from "../src/game/characters/classes.js";
 import { grenadeStun } from "../src/game/combat/status.js";
-import { hardware, equipGear, fitsCharge, fitsMod } from "../src/game/equipment/equipment.js";
-import { placeTag, waypoint, pickSpawn, spawnMarkers } from "../src/game/ai/tactics.js";
+import {
+  hardware,
+  equipGear,
+  fitsCharge,
+  fitsMod,
+} from "../src/game/equipment/equipment.js";
+import {
+  placeTag,
+  waypoint,
+  pickSpawn,
+  spawnMarkers,
+} from "../src/game/ai/tactics.js";
 import { levels } from "../src/data/levels.js";
 import { controls } from "../src/input/input.js";
 import { createMatch } from "../src/game/match/match.js";
 const dt = 1 / 180;
-function start(p = freshProfile(), id = "dock") {
+function start(p = freshProfile(), id = "ridge") {
   return createMatch(p.hero, undefined, p.kit, spec(p), p.gameType, id);
 }
 

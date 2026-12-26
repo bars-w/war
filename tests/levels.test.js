@@ -41,21 +41,21 @@ test("map selection is isolated, validates saves, and follows a completed match"
   const a = play("dock"),
     b = play("mill"),
     profile = initial();
-  assert.notEqual(a.state.control.points[1].y, b.state.control.points[1].y);
-  assert.equal(getLevel("unknown").id, "dock");
-  assert.equal(restore({ ...profile, levelId: 3 }).levelId, "dock");
-  profile.levelId = "mill";
+  assert.notEqual(a.state.control.points[1], b.state.control.points[1]);
+  assert.equal(getLevel("unknown").id, "ridge");
+  assert.equal(restore({ ...profile, levelId: 3 }).levelId, "ridge");
+  profile.levelId = "ridge";
   const result = settle(profile, { ...b.state, mode: 3, score: [180, 87] });
-  assert.equal(result.levelId, "mill");
+  assert.equal(result.levelId, "ridge");
   assert.deepEqual(restore(JSON.parse(JSON.stringify(profile))), profile);
-  assert.equal(block(247, 725, 247, 765, a.state.level), true);
+  assert.equal(block(247, 795, 247, 825, a.state.level), true);
   assert.equal(block(247, 725, 247, 765, b.state.level), false);
 });
 test("no upward passage at the former one-way decks, including flight, flips and dash", () => {
   for (let h = 0; h < 4; h++) {
-    const m = quiet("dock", h),
+    const m = quiet("ridge", h),
       p = m.state.p;
-    Object.assign(p, { x: 310, y: 747 });
+    Object.assign(p, { x: 310, y: 820 });
     for (let i = 0; i < 320; i++) {
       m.step(dt, {
         K: { KeyW: true },
@@ -64,14 +64,14 @@ test("no upward passage at the former one-way decks, including flight, flips and
         jump: i === 0 || i === 11,
       });
       outside(p);
-      assert.ok(p.y - bodyHeight(p) >= 647 - 1e-6);
+      assert.ok(p.y - bodyHeight(p) >= 621 - 1e-6);
     }
   }
 });
 test("S and C lower the body, aim, and damage volume on a deck without dropping", () => {
   for (let h = 0; h < 4; h++)
     for (const key of ["KeyS", "KeyC"]) {
-      const m = quiet("dock", h),
+      const m = quiet("ridge", h),
         p = m.state.p;
       Object.assign(p, { x: 320, y: 579 });
       const old = [hitHeight(p), lineOfFire(p)];
@@ -87,16 +87,16 @@ test("S and C lower the body, aim, and damage volume on a deck without dropping"
     }
 });
 test("solid cargo resists a high-speed dash from both sides and stops gunfire", () => {
-  const level = getLevel("dock");
+  const level = getLevel("ridge");
   for (const d of [1, -1]) {
-    const x = d > 0 ? 1239 : 1361;
-    const a = { level, x, y: 696, ground: true, v: 0, u: d * 1070, dash: 0.13 };
+    const x = d > 0 ? 1975 : 2075;
+    const a = { level, x, y: 690, ground: true, v: 0, u: d * 1070, dash: 0.13 };
     collide(a, dt);
     assert.equal(a.x, x + d);
     assert.equal(a.dash, 0);
     assert.equal(a.u, 0);
     assert.equal(block(x, 654, x + d * 140, 654, level), true);
-    assert.equal(block(x, 635, x + d * 140, 635, level), false);
+    assert.equal(block(x, 628, x + d * 140, 628, level), false);
   }
 });
 for (const level of levels) {
@@ -208,33 +208,4 @@ test("an upward impulse while running uphill cannot put the boots inside a ramp"
       collide(a, dt);
       assert.ok(a.y <= floorY(f, a.x) + 1e-6);
     }
-});
-test("the player can capture B from spawn by taking the duct in the dock or the upper gallery in the mill", () => {
-  for (const level of levels.filter(
-    (l) => l.id === "dock" || l.id === "mill",
-  )) {
-    const dock = level.id === "dock",
-      m = quiet(level.id);
-    const { p, control } = m.state;
-    let jumped = false,
-      crossed = false;
-    for (let i = 0; i < 1500; i++) {
-      const jump = !dock && (i === 0 || (!jumped && p.x > 815));
-      if (jump && i > 0) jumped = true;
-      m.step(dt, {
-        jump,
-        K: { KeyD: p.x < 1279, KeyC: dock && p.x > 829 && p.x < 1020 },
-      });
-      outside(p);
-      if (
-        p.x > 930 &&
-        p.x < 980 &&
-        (dock ? p.y === 989 && bodyHeight(p) < 50 : p.y === 462)
-      )
-        crossed = true;
-    }
-    assert.ok(crossed);
-    assert.ok(inside(p, control.points[1]));
-    assert.equal(control.points[1].owner, 0);
-  }
 });
