@@ -23,7 +23,14 @@ import {
   objectiveStep,
   guideRunner,
 } from "../modes/objectives.js";
-import { W as defaultWidth, blue, red, gold, white } from "../../data/data.js";
+import {
+  W as defaultWidth,
+  blue,
+  red,
+  gold,
+  white,
+  cl,
+} from "../../data/data.js";
 import { move, block, lineOfFire } from "../physics/physics.js";
 import { think } from "../ai/bots.js";
 import {
@@ -131,6 +138,7 @@ export function createMatch(
     level,
     objective,
     field,
+    snd,
     fx,
     damage,
     boom,
@@ -177,7 +185,7 @@ export function createMatch(
     if (!(n > 0)) return;
     if (b === p && !ally) {
       mark = 0.15;
-      snd(head ? 1900 : 960, 0.06, 0.04);
+      snd(head ? "head" : "hit");
     }
     if (a === p) {
       hurt = 0.28;
@@ -217,9 +225,11 @@ export function createMatch(
           18,
           185,
         );
-        if (a === p || b === p) snd(540, 0.16, 0.1, true);
+        if (a === p || b === p) snd("shatter", { gain: a === p ? 1 : 0.71 });
       }
     }
+    if (a === p && (loss === 0 || !a.shieldBroken))
+      snd(loss ? "guard" : "hurt", { pan: cl((b.x - a.x) / 325, -0.68, 0.68) });
     a.hp -= n - loss;
     a.delay = a.bonus?.recovery ?? 3.5;
     a.hit = 0.13;
@@ -254,9 +264,8 @@ export function createMatch(
         for (const [other, when] of a.attackers)
           if (other !== b && when - t <= 8) other.assists++;
       } else if (a !== b) b.betrayals++;
-      if (b === p) {
-        snd(1660, 0.32, 0.11);
-      }
+      if (a === p) snd("down");
+      else if (b === p && !ally) snd("kill");
       feed.unshift({
         txt: b.name + (head ? "   ◎   " : "   ›   ") + a.name,
         l: 4,
@@ -273,8 +282,11 @@ export function createMatch(
     fx(b.x, b.y, white, 16);
     if (abs(b.x - view.X - 640 / view.zoom) < 770) {
       shake = 6;
-      snd(420, 0.48, 0.42, true);
-      snd(99, 0.48, 0.25);
+      snd("boom", {
+        dx: b.x - p.x,
+        dy: b.y - p.y + 34,
+        gain: cl(scale, 0.66, 1.12),
+      });
     }
     strikeCrate(objective, b.x, b.y, b.n ?? 175, 138 * scale, fx, level);
     if (b.fragment)
@@ -334,7 +346,7 @@ export function createMatch(
       a.wait = wait;
       if (pl) {
         shots++;
-        snd(360, 0.12, 0.19, true);
+        snd("blade");
       }
       let victim = P.filter(
         (b) =>
@@ -394,20 +406,12 @@ export function createMatch(
     a.recoil = rocket ? 9 : [5.3, 9, 8.5, 4.45, 5.75, 3.8, 9, 1.5, 4.2, 0][w];
     if (pl) shake = rocket || w === 1 ? 4 : 1.7;
     if (abs(a.x - view.X - 640 / view.zoom) < 810) {
-      snd(
-        rocket ? 135 : 220,
-        0.14,
-        pl ? 0.12 : 0.032,
-        false,
-        (a.x - p.x) / 480,
-      );
-      snd(
-        rocket ? 650 : 2600,
-        rocket ? 0.38 : 0.13,
-        pl ? 0.23 : 0.07,
-        true,
-        (a.x - p.x) / 480,
-      );
+      snd(rocket ? "rocket" : gun.subclass, {
+        dx: a.x - p.x,
+        dy: a.y - p.y,
+        remote: !pl,
+        pitch: 1 + ((gun.TypeId % 7) - 3) * 0.013,
+      });
     }
     const physics = wrist ? {} : ballistics(gun);
     for (let i = 0; i < (!rocket && w === 2 ? 8 : 1); i++) {
@@ -451,7 +455,7 @@ export function createMatch(
       command.spawnChoice < level.spawns.length
     ) {
       p.spawnIndex = command.spawnChoice;
-      snd(840, 0.12, 0.045);
+      snd("route");
     }
     if (trial) {
       if (K.KeyA || K.KeyD || K.KeyW || K.Space || jump) trial.started = true;
@@ -471,7 +475,7 @@ export function createMatch(
     }
     if (control && !trial) {
       planObjectives(control, P, d, command.order);
-      if (command.order) snd(control.order ? 960 : 520, 0.12, 0.07);
+      if (command.order) snd(control.order ? "route" : "clear");
     }
     for (let i = events.length - 1; i >= 0; i--) {
       events[i].age += d;
@@ -555,7 +559,7 @@ export function createMatch(
           a.gun = w;
           a.reload = 0;
           a.wait = a.switchTime = a.bonus?.switchDuration ?? 0.25;
-          snd(800);
+          snd("draw");
         }
         swap = false;
       }
@@ -591,7 +595,7 @@ export function createMatch(
         a.stockTime = 3;
         if (pl) {
           announce("БОЕЗАПАС ПОПОЛНЕН", 0);
-          snd(1070);
+          snd("rearm");
         }
       }
       if (a.stun > 0) continue;
@@ -599,7 +603,7 @@ export function createMatch(
         for (const [i, key] of ["KeyZ", "KeyX"].entries())
           if (K[key] && activate(a, i)) {
             announce(i ? "ВОССТАНОВЛЕНИЕ" : "ФОРСАЖ ОРУЖИЯ", 0);
-            snd(710 + i * 240);
+            snd(i ? "recover" : "overdrive");
           }
         if (
           K.KeyB &&
@@ -631,20 +635,19 @@ export function createMatch(
         const duration = gun.ReloadTime * reloadScale(a);
         a.reload -= d;
         if (pl)
-          for (const [phase, hz] of [
-            [0.28, 420],
-            [0.67, 830],
-            [0.85, 1500],
+          for (const [phase, cue] of [
+            [0.28, "out"],
+            [0.67, "insert"],
+            [0.85, "rack"],
           ]) {
             const point = (1 - phase) * duration;
-            if (a.reload <= point && a.reload + d > point)
-              snd(hz, 0.065, 0.09, true);
+            if (a.reload <= point && a.reload + d > point) snd(cue);
           }
         if (a.reload <= 0) {
           const count = min(gun.ClipSize - a.ammo[a.gun], a.reserve[a.gun]);
           a.ammo[a.gun] += count;
           a.reserve[a.gun] -= count;
-          if (pl) snd(1200, 0.09, 0.19, true);
+          if (pl) snd("lock");
         }
       } else if (
         a.gun !== 9 &&
@@ -652,7 +655,7 @@ export function createMatch(
         (!a.ammo[a.gun] || (pl && K.KeyR && a.ammo[a.gun] < gun.ClipSize))
       ) {
         a.reload = gun.ReloadTime * reloadScale(a);
-        if (pl) snd(700, 0.2, 0.17, true);
+        if (pl) snd("release");
       } else if (a.jam <= 0 && a.wait <= 0 && s && a.ammo[a.gun] > 0)
         shoot(a, false);
       if (q || (pl && K.KeyF)) field.wrist(a, shoot);
@@ -670,11 +673,9 @@ export function createMatch(
     if (trial) {
       const z = checkpoint(trial, control, p, d);
       if (z) {
-        snd(
-          trial.finished ? 1568 : 880 + trial.splits.length * 105,
-          0.25,
-          0.12,
-        );
+        snd(trial.finished ? "victory" : "check", {
+          pitch: trial.finished ? 1 : 1 + trial.splits.length * 0.06,
+        });
         fx(z.x, z.y - 30, blue, 28, 139);
         events.push({
           type: "pulse",
@@ -708,7 +709,7 @@ export function createMatch(
           r: team,
         });
         feed.length = min(4, feed.length);
-        snd(team ? 320 : 1140, 0.25, 0.12);
+        snd(team ? "lost" : "capture");
         if (abs(z.x - p.x) < 680) {
           fx(z.x, z.y - 8, color, 16, 112);
           events.push({
@@ -729,7 +730,7 @@ export function createMatch(
         if (percent > control.milestones[r]) {
           control.milestones[r] = percent;
           announce((r ? "ВРАГ" : "СОЮЗНИКИ") + " • " + percent + "%", r);
-          snd(r ? 280 : 1300, 0.3);
+          snd(r ? "lost" : "capture");
         }
       }
     }

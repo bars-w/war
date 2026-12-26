@@ -14,7 +14,7 @@ const output = ".generated/public";
 rmSync(output, { recursive: true, force: true });
 cpSync("licenses", output + "/licenses", { recursive: true });
 const manifest = {};
-for (const dir of ["models", "icons", "textures", "maps", "fonts"]) {
+for (const dir of ["models", "icons", "textures", "maps", "fonts", "audio"]) {
   mkdirSync(output + "/assets/" + dir, { recursive: true });
   for (const name of readdirSync("assets/" + dir).sort()) {
     const data = readFileSync("assets/" + dir + "/" + name);

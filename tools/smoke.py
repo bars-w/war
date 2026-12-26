@@ -29,9 +29,14 @@ try:
          window.requestAnimationFrame=f=>{next=f};
          window.draw=()=>new Promise(resolve=>real(t=>{next(t);real(()=>resolve(true))}));
          const NativeAudio=window.AudioContext;
+         window.songs=[];
+         window.audible=key=>songs.some(el=>!el.paused && el.currentTime>0 && el.src.includes("/"+key+"-"));
          window.AudioContext=class extends NativeAudio {constructor(...a){super(...a);window.audioTest=this;}
+           createMediaElementSource(el){songs.push(el);return super.createMediaElementSource(el)}
            createBufferSource(){const node=super.createBufferSource();const start=node.start.bind(node);
-             node.start=(...args)=>{if(node.loop && node.buffer?.numberOfChannels===2) window.scenes=(window.scenes||0)+1;return start(...args)};return node}
+             node.start=(...args)=>{
+               if(node.buffer?.duration>65&&node.buffer.numberOfChannels===1)window.spritePlayed=true;
+               if(node.loop && node.buffer?.numberOfChannels===2) window.scenes=(window.scenes||0)+1;return start(...args)};return node}
          };
         }""")
         page.goto("http://127.0.0.1:%s/index.html" % server.server_port,timeout=140000)
@@ -53,6 +58,7 @@ try:
             assert page.evaluate("()=>{const box=document.querySelector('#box');return box.scrollHeight<=box.clientHeight+1}")
         draw()
         assert page.evaluate("document.querySelector('#go').disabled===false")
+        assert not page.evaluate("performance.getEntriesByType('resource').some(e=>e.name.endsWith('.mp3'))")
         shot("main")
         assert "небесный рубеж" in page.inner_text("#rules").lower()
         for h in [1,3]:
@@ -157,6 +163,14 @@ try:
         click("#brand")
         click("#settings")
         modal()
+        assert page.locator("#track option").count()==6
+        page.wait_for_function("window.spritePlayed && audible('aurora')",polling=100,timeout=14000)
+        page.select_option("#track","parallax")
+        page.wait_for_function("audible('parallax')",polling=100,timeout=9000)
+        click("#sound")
+        page.wait_for_function("songs.every(el=>el.paused)",polling=100,timeout=9000)
+        click("#sound")
+        page.wait_for_function("audible('parallax')",polling=100,timeout=9000)
         shot("sound")
         click("#showHelp")
         modal()
@@ -198,6 +212,7 @@ try:
             page.keyboard.up("z")
             assert page.evaluate("document.querySelector('#menu').hidden")
             if mode=="survival":
+                page.wait_for_function("audible('slipstream')",polling=100,timeout=9000)
                 shot("survival")
                 page.keyboard.down("Tab")
                 draw()

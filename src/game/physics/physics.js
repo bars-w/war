@@ -47,7 +47,7 @@ export function move(a, d, { pl, dir, j, press, down, K, fx, snd }) {
     a.wall = false;
     a.flip = 0;
     fx(a.x + (a.x < 100 ? -12 : 12), a.y - 19, blue, 16);
-    if (pl) snd(615, 0.15);
+    if (pl) snd("wall");
     a.second = true;
   } else if (press && a.ground) {
     const booster = a.level?.pads?.find(
@@ -61,11 +61,11 @@ export function move(a, d, { pl, dir, j, press, down, K, fx, snd }) {
       a.guidedLift = !!booster[2];
       if (a.guidedLift) a.u = 0;
       fx(a.x, a.y - 4, "#83efff", 28, 216);
-      if (pl) snd(784, 0.28, 0.18);
+      if (pl) snd("boost");
     }
     a.ground = false;
     a.hold = 0.28;
-    if (pl) snd(310, 0.15);
+    if (pl && !booster) snd("jump");
   } else if (press && h === 1 && a.second) {
     a.second = false;
     a.v = -790 * (a.bonus?.jumpFactor ?? 1);
@@ -74,7 +74,7 @@ export function move(a, d, { pl, dir, j, press, down, K, fx, snd }) {
     a.launchX = a.x;
     a.launchY = a.y;
     fx(a.x, a.y, blue, 14);
-    if (pl) snd(580, 0.17);
+    if (pl) snd("flip");
   } else if (press && h === 2 && a.e >= (a.bonus?.dashCost ?? 42)) {
     a.dash = 0.148;
     a.e -= a.bonus?.dashCost ?? 42;
@@ -82,7 +82,7 @@ export function move(a, d, { pl, dir, j, press, down, K, fx, snd }) {
     a.du = cos(ang) * 1070;
     a.dv = sin(ang) * 1070;
     fx(a.x, a.y - 30, gold, 20);
-    if (pl) snd(1180, 0.23, 0.22, true);
+    if (pl) snd("dash", { pan: cos(ang) * 0.54 });
   }
   if (a.guidedLift && a.liftTime > 0.36) a.u = 0;
   a.wall =
@@ -134,7 +134,7 @@ export function move(a, d, { pl, dir, j, press, down, K, fx, snd }) {
     a.land = 0.24;
     a.impact = cl(impact / 755, 0.42, 1);
     fx(a.x, a.y, "#93b7c9", 9, 110);
-    if (pl) snd(210, 0.12, 0.17, true);
+    if (pl) snd("land", { gain: a.impact });
   }
   if (a.ground) a.phase += abs(a.x - old) * strideRate * (1 + 1.85 * a.crouch);
   a.run +=

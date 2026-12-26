@@ -210,6 +210,7 @@ export function createView(canvas) {
     }
     evict(pool, 12, actors);
 
+    let stride;
     actors.forEach((rig, i) => {
       const a = P[i];
       if (
@@ -221,7 +222,8 @@ export function createView(canvas) {
       )
         rig.root.visible = false;
       else {
-        rig.pose(a, time);
+        const phase = rig.pose(a, time);
+        if (a === state.p) stride = phase;
       }
     });
     if (!menu) {
@@ -251,6 +253,7 @@ export function createView(canvas) {
       renderer.clearDepth();
       renderer.render(preview, portrait);
     }
+    return stride;
   }
 
   draw.prepare = prepare;

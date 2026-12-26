@@ -19,6 +19,7 @@ export function advanceProjectiles(
     events,
     running,
     hit,
+    snd = () => {},
   },
 ) {
   for (let b of B) {
@@ -42,6 +43,11 @@ export function advanceProjectiles(
       b.l = 0;
       if (!b.rocket) {
         fx(b.x, b.y, gold, 5, 120);
+        snd("ricochet", {
+          dx: b.x - p.x,
+          dy: b.y - p.y + 34,
+          remote: b.a !== p,
+        });
         events.push({ type: "metal", x: b.x, y: b.y, age: 0 });
       }
     } else if (

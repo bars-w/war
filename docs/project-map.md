@@ -23,6 +23,7 @@
 | Индикация боя | `ui/hud/` | smoke |
 | Модели и текстуры | `resources/groups.js`, `resources/assets.js` | resources, loading |
 | [Платформа](guides/add-sdk.md) | `platforms/contract.d.ts`, `app/main.js` | check, web-test |
-| Управление и звук | `input/input.js`, `input/commands.js`, `audio/audio.js` | domination, smoke |
+| Управление | `input/input.js`, `input/commands.js` | input, domination, smoke |
+| Музыка и звуки | `audio/audio.js`, `audio/score.js`, `audio/effects.js`, `audio/cues.json`, `audio/ambience.js` | audio, smoke |
 
 Тесты с номерами версий содержат регрессионные сценарии. Перед удалением старого кода проверь их и ссылки в инструментах.

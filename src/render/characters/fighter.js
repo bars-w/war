@@ -278,6 +278,7 @@ export function studioFighter(scene, h, team, preview, options) {
       sweep(active, time, a.slash, reset);
     }
     stage.matrixWorldAutoUpdate = true;
+    return step?.fraction;
   }
   const lampPosition = new T.Vector3();
   function muzzlePosition() {

@@ -1106,7 +1106,8 @@ kbd {
   width: 6.5cqw;
   text-align: center;
 }
-#quality {
+#quality,
+#track {
   height: 3.35cqw;
   font: 1.1cqw Arial;
   width: 9.5cqw;
@@ -1770,4 +1771,10 @@ kbd {
 }
 #box #maps button[aria-pressed="true"] {
   background: #12333d;
+}
+#options #track {
+  flex: 1;
+  min-width: 0;
+  color: var(--ice);
+  font-size: 1cqw;
 }

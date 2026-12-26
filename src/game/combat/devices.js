@@ -45,7 +45,7 @@ export function systems({
     });
     a.deploy = (role === 2 ? 15 : 30) * (a.bonus?.stationFactor ?? 1);
     a.builds++;
-    if (!a.i) snd(510, 0.19, 0.16);
+    if (!a.i) snd("deploy");
     fx(x, y - 7, a.r ? red : blue, 8);
   }
   function wrist(a, shoot) {
@@ -54,7 +54,7 @@ export function systems({
       y = a.y - lineOfFire(a);
     a.rocket = 15 * (a.bonus?.wristFactor ?? 1);
     if (a.wristId === 0) return shoot(a, true);
-    if (!a.i) snd(690, 0.21, 0.17);
+    if (!a.i) snd("wrist");
     if (a.wristId === 4) {
       B.push({
         a,
@@ -175,6 +175,7 @@ export function systems({
       }
       if (!victim) continue;
       if (role === 0) {
+        snd("turret", { dx: x - P[0].x, dy: y - P[0].y, remote: true });
         d.angle = Math.atan2(victim.y - y - 7, victim.x - x);
         B.push({
           a,

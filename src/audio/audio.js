@@ -1,77 +1,164 @@
-const rand = Math.random;
-let bus,
-  ac,
-  mute = false;
+import { url } from "../resources/images.js";
+import { mixer, effects } from "./effects.js";
+import { ambience } from "./ambience.js";
+import { music, soundtrack } from "./score.js";
+
+const levels = { music: 29, sfx: 78, clicks: 45 };
+let ac, mix, score, foley, wind, air, track, loading;
+let mute = false,
+  scene = "lobby",
+  foot;
+const silent = () => mute || document.hidden;
+
+function apply() {
+  if (!mix) return;
+  for (const [k, v] of Object.entries(levels)) {
+    const pause = scene === "pause" && k === "music" ? 0.32 : 1;
+    mix.bus[k].gain.setTargetAtTime(
+      silent() ? 0 : (pause * v) / 100,
+      ac.currentTime,
+      0.018,
+    );
+  }
+  score?.sync(
+    scene === "lobby" ? "lobby" : "match",
+    !silent() && levels.music > 0,
+  );
+}
+function loadEffects() {
+  if (!ac || loading || foley || silent() || (!levels.clicks && !levels.sfx))
+    return;
+  loading = fetch(url("audio/foley"))
+    .then((r) => {
+      if (!r.ok) throw Error(r.statusText);
+      return r.arrayBuffer();
+    })
+    .then((data) => ac.decodeAudioData(data))
+    .then((buffer) => {
+      foley = effects(ac, buffer, mix);
+    })
+    .catch(() => {
+      /* Optional audio. Retry on the next interaction. */
+    })
+    .finally(() => {
+      loading = null;
+    });
+}
 export function enable() {
   if (!globalThis.AudioContext) return;
-  try {
-    ac ??= new AudioContext();
-    if (!bus) {
-      bus = {};
-      for (const [k, v] of Object.entries(levels)) {
-        const channel = ac.createGain();
-        channel.gain.value = mute ? 0 : v / 100;
-        channel.connect(ac.destination);
-        bus[k] = channel;
-      }
-      score();
+  if (!ac) {
+    try {
+      ac = new AudioContext({ latencyHint: "interactive" });
+      mix = mixer(ac, levels);
+    } catch {
+      ac = null;
+      return;
     }
-    ac.resume().catch(() => {});
-  } catch {
-    ac = null;
+    if (ac.createMediaElementSource)
+      score = soundtrack(ac, mix.score, url, (key) => {
+        track.value = key;
+      });
   }
+  if (!document.hidden && ac.state !== "running") ac.resume().catch(() => {});
+  apply();
+  loadEffects();
 }
+
 export function toggleMute() {
   mute = !mute;
-  apply();
+  if (mute) apply();
+  else enable();
   return mute;
 }
-export function snd(
-  hz,
-  len = 0.08,
-  v = 0.06,
-  noisy = false,
-  pan = 0,
-  channel = "sfx",
-) {
-  if (!ac || mute) return;
-  let a = ac.createGain(),
-    o;
-  if (noisy) {
-    let b = ac.createBuffer(1, Math.ceil(ac.sampleRate * len), ac.sampleRate),
-      l = b.getChannelData(0);
-    for (let i = 0; i < l.length; i++) l[i] = rand() * 2 - 1;
-    o = ac.createBufferSource();
-    o.buffer = b;
-    let z = ac.createBiquadFilter();
-    z.frequency.value = hz;
-    o.connect(z);
-    z.connect(a);
-  } else {
-    o = ac.createOscillator();
-    o.type = "triangle";
-    o.frequency.value = hz;
-    o.frequency.exponentialRampToValueAtTime(hz * 0.2, ac.currentTime + len);
-    o.connect(a);
+
+export function snd(name, options) {
+  if (silent() || !ac || !levels[options?.menu ? "clicks" : "sfx"]) return;
+  if (foley) {
+    foley.play(name, options);
+    return;
   }
-  if (pan && ac.createStereoPanner) {
-    const stereo = ac.createStereoPanner();
-    stereo.pan.value = Math.max(-1, Math.min(1, pan));
-    a.connect(stereo);
-    stereo.connect(bus[channel]);
-  } else a.connect(bus[channel]);
-  a.gain.value = v;
-  a.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + len);
-  o.start();
-  o.stop(ac.currentTime + len);
+  // Immediate feedback for the first interaction, before the sprite is decoded.
+  if (options?.menu) {
+    const tone = ac.createOscillator(),
+      level = ac.createGain(),
+      t = ac.currentTime;
+    tone.frequency.value = 690;
+    tone.connect(level);
+    level.connect(mix.bus.clicks);
+    level.gain.setValueAtTime(0.121, t);
+    level.gain.exponentialRampToValueAtTime(0.0001, t + 0.059);
+    tone.start(t);
+    tone.stop(t + 0.06);
+  }
 }
-const levels = { music: 22, sfx: 78, clicks: 45 };
-const apply = () => {
-  if (bus)
-    for (const [k, v] of Object.entries(levels))
-      bus[k].gain.setTargetAtTime(mute ? 0 : v / 100, ac.currentTime, 0.018);
-};
+
+export function audioScene(next) {
+  if (scene === next) return;
+  scene = next;
+  foot = undefined;
+  apply();
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (scene !== "match") {
+    foley?.thrust(false);
+    if (air) {
+      air.gain.gain.setTargetAtTime(0, t, 0.051);
+      air.src.stop(t + 0.36);
+      air = null;
+    }
+    return;
+  }
+  wind ??= ambience(ac);
+  const src = ac.createBufferSource(),
+    gain = ac.createGain();
+  src.buffer = wind;
+  src.loop = true;
+  gain.gain.value = 0;
+  gain.gain.setTargetAtTime(0.64, t, 0.31);
+  src.connect(gain);
+  gain.connect(mix.bus.sfx);
+  src.start();
+  air = { src, gain };
+}
+
+// Use the displayed rig's actual planted foot. No second animation clock.
+export function movement(p, phase) {
+  if (!foley) return;
+  foley.thrust(
+    !!(p.jet && !p.dead && !p.ground && !silent() && levels.sfx),
+    p.h === 3,
+  );
+  const side = phase == null ? undefined : phase >= 0.5;
+  if (
+    side !== undefined &&
+    side !== foot &&
+    !p.dead &&
+    p.ground &&
+    p.land <= 0
+  ) {
+    snd(p.y > 925 ? "step" : "deck", {
+      pan: side ? -0.12 : 0.12,
+      gain: 1 - 0.63 * p.crouch,
+      pitch: p.h === 3 ? 0.87 : 1,
+    });
+  }
+  foot = side;
+}
+
 export function bindAudio(storage) {
+  track = document.getElementById("track");
+  for (const [group, tracks] of Object.entries(music)) {
+    const section = document.createElement("optgroup");
+    section.label = group === "match" ? "Бой" : "Ангар";
+    for (const [key, name] of Object.entries(tracks))
+      section.append(new Option(name, key));
+    track.append(section);
+  }
+  track.onchange = () => {
+    const key = track.value;
+    enable();
+    score?.select(key);
+  };
   for (const k of Object.keys(levels)) {
     const input = document.getElementById(k);
     try {
@@ -83,121 +170,37 @@ export function bindAudio(storage) {
     input.oninput = () => {
       levels[k] = +input.value;
       enable();
-      apply();
       try {
         storage.setItem("sector09." + k, levels[k]);
       } catch {}
     };
+    if (k !== "music")
+      input.onchange = () =>
+        snd(k === "sfx" ? "rack" : "click", { menu: k === "clicks" });
   }
+  document.addEventListener("visibilitychange", () => {
+    if (!ac) return;
+    if (document.hidden) {
+      apply();
+      ac.suspend().catch(() => {});
+    } else enable();
+  });
   document.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest("button")) {
-        enable();
-        snd(780, 0.067, 0.09, false, 0, "clicks");
-      }
+      const button = e.target.closest("button");
+      if (!button || button.disabled) return;
+      enable();
+      const id = button.id;
+      snd(
+        ["close", "backDialog", "leave"].includes(id)
+          ? "back"
+          : ["go", "startRun", "resume"].includes(id)
+            ? "begin"
+            : "click",
+        { menu: true },
+      );
     },
     true,
   );
-}
-// An original 16-bar loop, scheduled on the audio clock independently of the renderer.
-function score() {
-  const bass = [38, 38, 34, 36, 38, 41, 33, 36, 38, 38, 34, 36, 31, 34, 36, 33];
-  let step = 0,
-    next = ac.currentTime + 0.1;
-  const note = (midi, start, len, volume, shape) => {
-    const o = ac.createOscillator(),
-      g = ac.createGain();
-    o.type = shape;
-    o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(volume, start + 0.026);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + len);
-    o.connect(g);
-    g.connect(bus.music);
-    o.start(start);
-    o.stop(start + len + 0.01);
-  };
-  setInterval(() => {
-    if (!ac || ac.state !== "running" || document.hidden) return;
-    if (next < ac.currentTime) next = ac.currentTime + 0.035;
-    while (next < ac.currentTime + 0.5) {
-      const n = bass[(step >> 3) % 16],
-        i = step % 8;
-      if (!mute && levels.music) {
-        if (!i) {
-          note(n, next, 2.4, 0.24, "sine");
-          note(n + 7, next, 2.2, 0.085, "triangle");
-        }
-        if (i === 0 || i === 3 || i === 6)
-          note(n + 12, next, 0.35, 0.095, "triangle");
-        if (i % 2)
-          note(n + [0, 24, 0, 31, 0, 26, 0, 19][i], next, 0.52, 0.06, "sine");
-      }
-      next += 0.305;
-      step++;
-    }
-  }, 140);
-}
-
-// Render each environment once to stereo PCM. Loop lengths are integral
-// multiples of the gust and rail cycles, so the join is quiet.
-let environment = null;
-const soundscapes = new Map();
-function ambience(id) {
-  if (soundscapes.has(id)) return soundscapes.get(id);
-  const secs = 12,
-    rate = 24000;
-  const buffer = ac.createBuffer(2, rate * secs, rate);
-  let seed = 7567;
-  const noise = () =>
-    ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
-  for (let ear = 0; ear < 2; ear++) {
-    const data = buffer.getChannelData(ear);
-    let low = 0,
-      air = 0,
-      phase = 0;
-    for (let i = 0; i < data.length; i++) {
-      const t = i / rate,
-        k = (t * Math.PI * 2) / secs,
-        white = noise();
-      low += 0.032 * (white - low);
-      air += 0.39 * (white - air);
-      {
-        const breeze =
-          0.56 +
-          0.25 * Math.sin(k * 2 + ear * 0.47) +
-          0.15 * Math.sin(k * 5 + 0.68);
-        phase += (Math.PI * 2 * (345 + 42 * breeze + ear * 1.35)) / rate;
-        data[i] =
-          breeze *
-          (0.39 * low + 0.013 * air + 0.005 * Math.sin(phase) * breeze);
-      }
-      data[i] *= Math.min(1, i / 1024, (data.length - 1 - i) / 1024);
-    }
-  }
-  soundscapes.set(id, buffer);
-  return buffer;
-}
-export function outdoors(id) {
-  if (!ac || !bus) return;
-  const next = id === "ridge" ? id : null;
-  if (next === (environment?.id ?? null)) return;
-  const t = ac.currentTime;
-  if (environment) {
-    environment.gain.gain.setTargetAtTime(0, t, 0.045);
-    environment.src.stop(t + 0.32);
-    environment = null;
-  }
-  if (!next) return;
-  const src = ac.createBufferSource(),
-    gain = ac.createGain();
-  src.buffer = ambience(next);
-  src.loop = true;
-  gain.gain.value = 0;
-  gain.gain.setTargetAtTime(0.68, ac.currentTime, 0.25);
-  src.connect(gain);
-  gain.connect(bus.sfx);
-  src.start();
-  environment = { id: next, gain, src };
 }

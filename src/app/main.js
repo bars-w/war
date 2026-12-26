@@ -6,7 +6,13 @@ import * as loading from "./loading.js";
 import { controls } from "../input/input.js";
 
 import { createView } from "../render/engine/view.js";
-import { enable, snd, toggleMute, outdoors } from "../audio/audio.js";
+import {
+  enable,
+  snd,
+  toggleMute,
+  audioScene,
+  movement,
+} from "../audio/audio.js";
 import { hangar } from "../ui/hangar/menu.js";
 const hud = document.getElementById("hud"),
   g = hud.getContext("2d");
@@ -37,7 +43,7 @@ function audio() {
 function resume() {
   mode = "match";
   enable();
-  outdoors(match.state.level.id);
+  audioScene("match");
   input.clear();
   ui.hide();
 }
@@ -92,7 +98,7 @@ function leave() {
   ++request;
   loading.hide();
   go.disabled = lost;
-  outdoors(null);
+  audioScene("lobby");
   mode = "menu";
   input.clear();
   ui.lobby();
@@ -106,7 +112,7 @@ function toggle(key) {
     ui.key(key);
   } else if (mode === "match" && ["Escape", "blur"].includes(key)) {
     mode = "pause";
-    outdoors(null);
+    audioScene("pause");
     input.clear();
     ui.pause(match.state.trial);
   } else if (mode === "pause" && ["Enter", "Escape"].includes(key)) resume();
@@ -217,14 +223,26 @@ function frame(now) {
       }
       if (match.state.mode === 3) {
         mode = "menu";
-        outdoors(null);
+        audioScene("lobby");
         input.clear();
+        const { score, trial } = match.state;
+        if (!trial) {
+          const rival = Math.max(...score.slice(1));
+          snd(
+            score[0] > rival
+              ? "victory"
+              : score[0] < rival
+                ? "defeat"
+                : "check",
+          );
+        }
         ui.finish(match.state);
       }
     }
     const state = match?.state ?? {};
     if (mode === "match") {
-      render(state, time, null);
+      const stride = render(state, time, null);
+      movement(state.p, stride);
       drawHUD(g, state, input.aim, mute);
     } else {
       render(state, time, ui.hero, ui.options);
