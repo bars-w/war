@@ -1,0 +1,378 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  weapons,
+  items,
+  weaponSlot,
+  arm,
+  playable,
+  model,
+  baseIds,
+  unit,
+  group,
+} from "../src/game/equipment/arsenal.js";
+import {
+  DOMINATION,
+  TEAM,
+  DUEL,
+  CRYSTAL,
+  ARTIFACT,
+} from "../src/game/modes/domination.js";
+import { getLevel } from "../src/data/levels.js";
+import {
+  initial,
+  freshProfile,
+  saveKit,
+  restore,
+  spec,
+  settle,
+  buy,
+} from "../src/game/progression/career.js";
+import {
+  createObjective,
+  objectiveStep,
+  strikeCrate,
+} from "../src/game/modes/objectives.js";
+import { classLevel, learn, points } from "../src/game/characters/schools.js";
+import { afflict } from "../src/game/combat/status.js";
+import { experience } from "../src/game/progression/experience.js";
+import { createMatch } from "../src/game/match/match.js";
+import { ASSAULT, MEDIC, chooseRole } from "../src/game/characters/classes.js";
+const dt = 1 / 180;
+const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + " vs " + y);
+function drill(main = 0, mode = TEAM) {
+  const m = createMatch(0, undefined, { main }, undefined, mode);
+  for (const a of m.state.P.slice(1)) a.dead = 200;
+  m.state.p.inv = 0;
+  return m;
+}
+function step(m, n, cmd) {
+  for (let i = 0; i < n; i++) m.step(dt, cmd);
+}
+test("source tables and shipped data agree at every field, including service rows", () => {
+  for (const [name, sep, rows, count] of [
+    ["original_items.tsv", "\t", items, 1984],
+    ["original_weapon_stats.csv", ",", weapons, 387],
+  ]) {
+    const [header, ...lines] = readFileSync("src/data/tables/" + name, "utf8")
+      .replace(/\r?\n$/, "")
+      .split(/\r?\n/);
+    const fields = header.split(sep);
+    assert.equal(rows.length, count);
+    assert.equal(lines.length, count);
+    for (const [i, row] of rows.entries()) {
+      assert.deepEqual(
+        fields.map((k) => String(row[k])),
+        lines[i].split(sep),
+      );
+    }
+  }
+  assert.equal(weapons.filter((w) => playable(w.TypeId)).length, 385);
+  assert.deepEqual(
+    weapons.filter((w) => !playable(w.TypeId)).map((w) => w.TypeId),
+    [940045, 999999],
+  );
+  assert.equal(items.filter((i) => group(i.ID) === "Боеприпасы").length, 545);
+  assert.deepEqual(
+    baseIds,
+    [
+      240000, 250000, 220001, 260000, 210048, 290000, 270000, 280001, 230064,
+      200000,
+    ],
+  );
+});
+test("all 385 weapons equip, persist and fire in the real simulation", () => {
+  for (const w of weapons) {
+    const p = freshProfile();
+    if (!playable(w.TypeId)) {
+      assert.equal(arm(p.kit, w.TypeId), false);
+      continue;
+    }
+    const slot = weaponSlot(w);
+    assert.ok(arm(p.kit, w.TypeId));
+    saveKit(p, 0);
+    const saved = restore(JSON.parse(JSON.stringify(p)));
+    for (const kit of [saved.kit, saved.presets[0].kit])
+      assert.equal(model(kit, slot).TypeId, w.TypeId);
+    const m = createMatch(0, undefined, saved.kit, spec(saved));
+    const { p: a, P, B } = m.state;
+    P.slice(1).forEach((b) => (b.dead = 9));
+    if (slot === 4 || slot === 9) {
+      m.step(dt, { swap: slot === 4 ? 2 : 3 });
+      step(m, 46);
+    }
+    assert.equal(a.gun, slot);
+    assert.equal(a.ammo[slot], w.ClipSize);
+    if (slot === 9)
+      Object.assign(P[3], {
+        x: a.x + 42,
+        y: a.y,
+        dead: 0,
+        inv: 0,
+        ai: 90,
+        snare: 10,
+      });
+    m.step(dt, { fire: true, mx: 1100, my: 392 });
+    near(a.wait, w.FireRate);
+    if (slot === 9) {
+      near(a.damage, w.Damage);
+      continue;
+    }
+    near(
+      B.reduce((total, b) => total + b.n, 0),
+      w.Damage,
+    );
+    near(Math.hypot(B[0].u, B[0].v), w.BulletSpeed * unit);
+    near(B[0].l + dt, w.Range / w.BulletSpeed);
+    m.step(dt, { K: { KeyR: true } });
+    near(a.reload, w.ReloadTime);
+  }
+});
+test("old and malformed weapon IDs cannot change weapon slot or select service entries", () => {
+  const p = initial();
+  delete p.kit.models;
+  assert.deepEqual(restore(p).kit.models, baseIds);
+  p.kit.models = [
+    999999,
+    200000,
+    240000,
+    4,
+    0,
+    290000,
+    "hello",
+    null,
+    {},
+    940045,
+  ];
+  assert.deepEqual(restore(p).kit.models, baseIds);
+});
+test("charger passes through opponents and gives only missing shield to an ally", () => {
+  const m = drill(5),
+    { P, p } = m.state;
+  for (const [i, x] of [
+    [3, 184],
+    [1, 225],
+  ])
+    Object.assign(P[i], {
+      x,
+      y: p.y,
+      dead: 0,
+      inv: 0,
+      snare: 1,
+      delay: 1,
+      ai: 99,
+      hp: 105,
+      armor: 10,
+    });
+  m.step(dt, { fire: true, mx: 1100, my: 392 });
+  step(m, 33);
+  near(P[3].hp, 105);
+  near(P[3].armor, 10);
+  near(P[1].hp, 105);
+  near(P[1].armor, 24.7233);
+  near(p.support, 14.7233);
+  near(p.damage, 0);
+});
+test("reload transfers only remaining rounds, E resupplies at spawn and not mid-map", () => {
+  const m = drill(),
+    p = m.state.p;
+  p.ammo[0] = 1;
+  p.reserve[0] = 3;
+  step(m, 1, { K: { KeyR: true } });
+  step(m, 325);
+  assert.equal(p.ammo[0], 4);
+  assert.equal(p.reserve[0], 0);
+  p.x = 537;
+  p.y = 797;
+  p.ammo[0] = 0;
+  step(m, 1, { fire: true, K: { KeyE: true } });
+  assert.equal(p.ammo[0], 0);
+  assert.equal(m.state.shots, 0);
+  p.x = 146;
+  p.y = 747;
+  step(m, 1, { K: { KeyE: true } });
+  assert.equal(p.ammo[0], 35);
+  assert.equal(p.reserve[0], 140);
+});
+test("no unlimited melee charges and no firing after depletion", () => {
+  const m = drill(),
+    p = m.state.p;
+  step(m, 1, { swap: 3 });
+  step(m, 50);
+  p.reserve[9] = 0;
+  step(m, 100, { fire: true });
+  assert.equal(m.state.shots, 1);
+  assert.equal(p.ammo[9], 0);
+});
+test("rocket blast reaches allies and self, betrayal gives neither kills nor enemy damage", () => {
+  const m = drill(),
+    { p, P, B, score } = m.state;
+  Object.assign(P[1], {
+    x: p.x + 22,
+    y: p.y,
+    dead: 0,
+    inv: 0,
+    armor: 0,
+    delay: 1,
+    hp: 5,
+    ai: 999,
+  });
+  B.push({
+    a: p,
+    x: p.x,
+    y: p.y - 35,
+    weapon: 6,
+    u: 0,
+    v: 0,
+    age: 0,
+    l: 0,
+    n: 100,
+    rocket: true,
+  });
+  step(m, 1);
+  assert.ok(p.armor < p.cap);
+  assert.equal(p.betrayals, 1);
+  near(p.friendly, 5);
+  assert.equal(p.damage, 0);
+  assert.equal(p.kills, 0);
+  assert.deepEqual(score, [0, 0]);
+});
+test("capture alerts fire once per side at 50 and 90 percent", () => {
+  const m = drill(0, DOMINATION);
+  const { score, control } = m.state;
+  score[0] = 500;
+  score[1] = 900;
+  step(m, 2);
+  assert.deepEqual(control.milestones, [50, 90]);
+  assert.equal(m.state.feed.length, 2);
+});
+test("respawn selection and cooldown survive death, magazines refill", () => {
+  const m = drill(),
+    p = m.state.p;
+  p.dead = 0.02;
+  p.rocket = 10;
+  p.deploy = 20;
+  p.ammo[0] = 0;
+  step(m, 4, { swap: 3 });
+  assert.equal(p.dead, 0);
+  assert.equal(p.x, 450);
+  assert.ok(p.rocket > 9 && p.deploy > 19);
+  assert.equal(p.ammo[0], 35);
+});
+test("class progression respects budget, school, weapon choice and migration", () => {
+  const p = freshProfile();
+  assert.equal(p.gameType, DOMINATION);
+  assert.equal(p.role, ASSAULT);
+  assert.equal(points(p, 0), 1);
+  assert.ok(learn(p, 0, 0));
+  assert.equal(learn(p, 0, 1), false);
+  near(spec(p).weaponFactor, 1.024113854);
+  p.hero = 1;
+  chooseRole(p, MEDIC);
+  assert.equal(p.kit.main, 0);
+  assert.equal(spec(p).weaponFactor, 1);
+  buy(p, 3);
+  assert.equal(spec(p).regen, 32);
+  near(spec(p).jumpFactor, 1.05);
+  assert.equal(classLevel(1e6).level, 26);
+  p.training[4].fill(3);
+  assert.equal(points(restore(p), 4), 0);
+});
+test("deathmatch, capture, duel, support and penalties use the audit weights", () => {
+  const r = {
+    kills: 1,
+    headKills: 1,
+    assists: 1,
+    damage: 1000,
+    support: 1000,
+    friendly: 0,
+    betrayals: 0,
+    captures: 2,
+    guards: 1,
+  };
+  assert.equal(experience(TEAM, r), 199);
+  assert.equal(experience(DOMINATION, r), 173);
+  assert.equal(experience(DUEL, r), 0);
+  assert.equal(experience(TEAM, { ...r, friendly: 1000, betrayals: 1 }), 18);
+});
+test("reuse protection with imported future IDs, and no duplicate rewards", () => {
+  const p = freshProfile(),
+    real = Date.now;
+  let m;
+  try {
+    Date.now = () => 9999999999999;
+    m = createMatch(0, undefined, p.kit, spec(p), TEAM, "dock", [
+      { id: 9999999999999 },
+    ]);
+  } finally {
+    Date.now = real;
+  }
+  assert.ok(m.state.id > 9999999999999);
+  const result = { ...m.state, kills: 2, mode: 3 };
+  assert.equal(settle(p, result).xp, 140);
+  assert.equal(p.classXP[0], 140);
+  assert.equal(settle(p, result), null);
+});
+test("burn and bleeding each cap at 20 stacks and expire", () => {
+  const m = drill(),
+    { p, P } = m.state;
+  for (let i = 0; i < 30; i++) {
+    afflict(p, P[3], "physical");
+    afflict(p, P[3], "chemical");
+  }
+  assert.equal(p.effects.burn.length, 20);
+  assert.equal(p.effects.bleeding.length, 20);
+  step(m, 910);
+  assert.equal(p.effects.burn.length, 0);
+  assert.equal(p.effects.bleeding.length, 0);
+});
+for (const map of ["dock", "mill"])
+  test(
+    map + " crystal pickups, cooldown, stealing, dropping and artifact reset",
+    () => {
+      const lvl = getLevel(map),
+        obj = createObjective(CRYSTAL, lvl),
+        a = { name: "A", r: 0, level: lvl },
+        score = [0, 10];
+      const visit = (o, spot, t = 0.01) => {
+        a.x = spot.x;
+        a.y = spot.y;
+        return objectiveStep(o, [a], score, t, () => {});
+      };
+      assert.equal(obj.loot.length, 0);
+      function open(i) {
+        const c = obj.crates[i];
+        assert.equal(
+          strikeCrate(obj, c.x, c.y - 24, 150, 0, () => {}, lvl),
+          true,
+        );
+        return obj.loot.at(-1);
+      }
+      visit(obj, open(0));
+      assert.equal(a.cargo.value, 3);
+      visit(obj, obj.bases[0]);
+      assert.equal(score[0], 3);
+      near(obj.crates[0].ready, 9.98);
+      visit(obj, open(1));
+      visit(obj, obj.bases[0]);
+      near(obj.crates[1].ready, 79.98);
+      assert.equal(score[0], 13);
+      visit(obj, obj.bases[1]);
+      assert.equal(score[1], 0);
+      a.dead = 1;
+      visit(obj, obj.bases[1]);
+      assert.equal(score[1], 0);
+      assert.equal(obj.loot[0].remaining, 10);
+      visit(obj, obj.bases[1], 10);
+      assert.equal(score[1], 10);
+      a.dead = 0;
+      score.fill(0);
+      const relic = createObjective(ARTIFACT, lvl);
+      visit(relic, relic.loot[0], 6);
+      assert.equal(score[0], 1);
+      a.dead = 1;
+      visit(relic, relic.loot[0]);
+      assert.equal(relic.loot[0].carrier, null);
+    },
+  );

@@ -5,8 +5,10 @@ from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as work:
+    subprocess.run(["node","tools/prepare.js"],cwd=root,check=True)
+    shutil.copytree(root/".generated/public/assets",Path(work)/"assets")
     job=Path(work)/'preview.js'
-    subprocess.run([str(root/"node_modules/.bin/esbuild"), "tools/overview.js", "--bundle","--loader:.png=dataurl","--minify","--outfile="+str(job)],cwd=root,check=True)
+    subprocess.run([str(root/"node_modules/.bin/esbuild"), "tools/overview.js", "--bundle","--minify","--outfile="+str(job)],cwd=root,check=True)
     (Path(work)/"index.html").write_text('<link rel="icon" href="data:,"><style>body{margin:0}canvas{position:absolute;width:100vw;height:100vh;top:0;left:0}</style><body><canvas id="world"></canvas><canvas id="hud" width="1280" height="720"></canvas><select id="quality" hidden><option value="high" selected>Max</option></select><div id="turntable"></div><div id="poses"></div><div id="framing"></div><script src="preview.js"></script></body>')
     server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(SimpleHTTPRequestHandler,directory=work))
     threading.Thread(target=server.serve_forever,daemon=True).start()

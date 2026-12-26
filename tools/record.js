@@ -1,10 +1,10 @@
 // Drive one player through a live match with ordinary input commands.
 // The WebGL canvas and the matching HUD are sampled at a fixed simulation step.
 import "./scout.js";
-import { navigate } from "../src/routes.js";
-import { createMatch } from "../src/match.js";
-import { freshProfile, spec } from "../src/career.js";
-import { drawHUD } from "../src/hud.js";
+import { navigate } from "../src/game/ai/routes.js";
+import { createMatch } from "../src/game/match/match.js";
+import { freshProfile, spec } from "../src/game/progression/career.js";
+import { drawHUD } from "../src/ui/hud/hud.js";
 import { render } from "./scout.js";
 const canvas = document.getElementById("world");
 const ctx = document.querySelector("#hud").getContext("2d");

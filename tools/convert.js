@@ -1,7 +1,9 @@
+import { mkdirSync } from "node:fs";
+mkdirSync(".generated", { recursive: true });
 import { readFileSync, writeFileSync } from "node:fs";
 // Both supplied tables contain one record per line and no escaped separators.
 function table(file, sep, numeric, count) {
-  const [header, ...lines] = readFileSync("reference/" + file, "utf8")
+  const [header, ...lines] = readFileSync("src/data/tables/" + file, "utf8")
     .replace(/^\uFEFF/, "")
     .trimEnd()
     .split(/\r?\n/);
@@ -41,6 +43,6 @@ if (
 )
   throw Error("Invalid weapon");
 writeFileSync(
-  "reference/catalog.json",
+  ".generated/catalog.json",
   JSON.stringify({ items, weapons }) + "\n",
 );

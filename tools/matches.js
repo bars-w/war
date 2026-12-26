@@ -1,9 +1,9 @@
-// End-to-end headless simulations at the same time step as src/main.js.
+// End-to-end headless simulations at the same time step as src/app/main.js.
 import assert from "node:assert/strict";
-import { createMatch } from "../src/match.js";
-import { levels } from "../src/levels.js";
-import { rules } from "../src/domination.js";
-import { freshProfile, spec, settle, restore } from "../src/career.js";
+import { createMatch } from "../src/game/match/match.js";
+import { levels } from "../src/data/levels.js";
+import { rules } from "../src/game/modes/domination.js";
+import { freshProfile, spec, settle, restore } from "../src/game/progression/career.js";
 const runs = [];
 for (const [mode, rule] of Object.entries(rules))
   for (const { id } of levels) {

@@ -1,4 +1,4 @@
-"""Optional browser check. Run after building the HTML, using Playwright and Chromium."""
+"""Check the production web build over local HTTP."""
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import functools
@@ -8,13 +8,13 @@ import os
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
-handler = functools.partial(SimpleHTTPRequestHandler, directory=root / "dist")
+handler = functools.partial(SimpleHTTPRequestHandler, directory=root / "dist/web")
 server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"), args=[
-            "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage"])
+            "--disable-gpu-rasterization","--disable-accelerated-2d-canvas","--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage"])
         page = browser.new_page(viewport={"width":1366,"height":768})
         page.set_default_timeout(120000)
         errors = []
@@ -34,14 +34,16 @@ try:
              node.start=(...args)=>{if(node.loop && node.buffer?.numberOfChannels===2) window.scenes=(window.scenes||0)+1;return start(...args)};return node}
          };
         }""")
-        page.goto("http://127.0.0.1:%s/sector3d.html" % server.server_port,timeout=140000)
+        page.goto("http://127.0.0.1:%s/index.html" % server.server_port,timeout=140000)
         page.wait_for_selector("#preparing",state="detached")
         assert [page.text_content("#hero"+str(h)+" b") for h in range(4)]==["Селин","Ноэль","Айра","Рен"]
         def draw():
+            page.wait_for_function("!document.querySelector('#go').disabled",polling=100)
             page.evaluate("draw()")
             assert not errors, errors
         def click(css):
             page.locator(css).click(timeout=60000)
+            page.wait_for_function("!document.querySelector('#go').disabled",polling=100)
         def shot(name):
             if os.environ.get("SECTOR_SHOTS"):
                 page.wait_for_timeout(500)

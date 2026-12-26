@@ -3,11 +3,20 @@
   "version": "13.0.0",
   "description": "Сектор 07 • Таласса",
   "scripts": {
-    "test": "node tools/convert.js && node --test",
-    "format": "prettier --write src/*.js src/*.css test/*.js tools/*.js build.js",
-    "build": "node build.js",
-    "portraits": "python3 tools/studio-icons.py",
-    "smoke": "python3 tools/smoke.py"
+    "prepare:assets": "node tools/prepare.js",
+    "dev": "npm run prepare:assets && vite --mode web",
+    "build": "npm run build:web",
+    "build:web": "npm run prepare:assets && vite build --mode web",
+    "build:android": "npm run prepare:assets && vite build --mode android",
+    "build:web-test": "npm run prepare:assets && vite build --mode web-test",
+    "test": "npm run prepare:assets && node --test tests/*.test.js",
+    "check": "npm run prepare:assets && tsc -p jsconfig.json && node tools/check.js",
+    "smoke": "python3 tools/smoke.py && python3 tools/studio-smoke.py && python3 tools/layout.py && python3 tools/loading.py",
+    "matches": "node tools/convert.js && node tools/matches.js",
+    "portraits": "npm run prepare:assets && python3 tools/studio-icons.py",
+    "analyze": "npm run build && node tools/analyze.js",
+    "format": "prettier --write \"src/**/*.{js,mjs,css}\" \"tests/**/*.js\" \"tools/*.js\" \"config/**/*.js\" vite.config.js",
+    "clean": "node -e \"for(const dir of ['.generated','dist'])require('node:fs').rmSync(dir,{recursive:true,force:true})\""
   },
   "keywords": [],
   "author": "",
@@ -21,7 +30,9 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "prettier": "^3.10.3",
-    "esbuild": "^0.28.2"
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
   }
 }

@@ -2,11 +2,11 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, basename } from "node:path";
 import { gzipSync } from "node:zlib";
-import { catalog, file, heroes } from "../src/studio/catalog.mjs";
+import { catalog, file, heroes } from "../src/data/catalog.mjs";
 
 const root = process.argv[2];
 if (!root) throw new Error("Specify the built Studio_02 directory");
-mkdirSync("art/studio", { recursive: true });
+mkdirSync("assets/models", { recursive: true });
 function pack(path) {
   const bytes = readFileSync(join(root, path));
   if (
@@ -15,7 +15,7 @@ function pack(path) {
   )
     throw Error(path);
   writeFileSync(
-    "art/studio/" + basename(path) + ".gz",
+    "assets/models/" + basename(path) + ".gz",
     gzipSync(bytes, { level: 7 }),
   );
 }

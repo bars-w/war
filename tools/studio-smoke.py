@@ -1,16 +1,16 @@
-"""Exercise the embedded Studio assets from the distributable page without any network resources."""
+"""Check the production web build over local HTTP."""
 import os, threading, functools, shutil
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 output=os.environ.get("SECTOR_SHOTS")
-server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(SimpleHTTPRequestHandler,directory=root/'dist'))
+server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(SimpleHTTPRequestHandler,directory=root/'dist/web'))
 threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=shutil.which("chromium"),args=[
-            "--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"])
+            "--disable-gpu-rasterization","--disable-accelerated-2d-canvas","--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"])
         page=browser.new_page(viewport={"width":1366,"height":768})
         page.set_default_timeout(120000)
         errors=[]
@@ -26,13 +26,14 @@ try:
             await new Promise(resolve=>frame(()=>frame(()=>resolve(true))));
           }
         }""")
-        page.goto(f"http://127.0.0.1:{server.server_port}/sector3d.html")
+        page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
         page.wait_for_selector("#preparing",state="detached")
-        server.shutdown()
-        page.context.set_offline(True)
+
         def click(s):
             page.evaluate("s=>document.querySelector(s).click()",s)
+            page.wait_for_function("!document.querySelector('#go').disabled",polling=100)
         def draw(name,count=1):
+            page.wait_for_function("!document.querySelector('#go').disabled",polling=100)
             page.evaluate("stepGame("+str(count)+")")
             assert not errors,errors
             assert not page.locator('#go').is_disabled()

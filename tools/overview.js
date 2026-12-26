@@ -1,9 +1,10 @@
+import { resources } from "../src/resources/assets.js";
 // Render the whole pressure hull in one oblique view for the field guide.
 import * as T from "three";
-import { getLevel } from "../src/levels.js";
-import { station } from "../src/station.js";
-import { light } from "../src/view.js";
-import { createControl } from "../src/domination.js";
+import { getLevel } from "../src/data/levels.js";
+import { station } from "../src/render/maps/station.js";
+import { light } from "../src/render/engine/view.js";
+import { createControl } from "../src/game/modes/domination.js";
 const canvas = document.querySelector("#world"),
   W = 4680,
   H = 1080;
@@ -20,9 +21,10 @@ scene.background = new T.Color(0x051523);
 scene.fog = new T.Fog(0x062434, 1400, 2470);
 light(scene)(W / 2, -H / 2);
 const update = station(scene, level);
-window.ready = new Promise((done) => {
-  T.DefaultLoadingManager.onLoad = () => done(true);
-});
+window.ready = resources.loadGroup("overview", [
+  "textures/thalassa",
+  "textures/trim",
+]);
 window.atlas = () => {
   update(4.35, false, {
     zoom: 1.75,

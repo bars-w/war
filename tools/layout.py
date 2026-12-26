@@ -1,19 +1,23 @@
-"""Check the self-contained HTML and the in-game menus at different display sizes."""
+"""Check the production web build over local HTTP."""
 from pathlib import Path
 import shutil
 from playwright.sync_api import sync_playwright
 
-html = Path(__file__).resolve().parents[1] / 'dist' / 'sector3d.html'
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+import functools,threading
+root=Path(__file__).resolve().parents[1]
+server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(SimpleHTTPRequestHandler,directory=root/"dist/web"))
+threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which("chromium"),
-        args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
+        args=['--disable-gpu-rasterization','--disable-accelerated-2d-canvas','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
     page = browser.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("request", lambda r: errors.append(r.url) if r.url.startswith(('http:', 'https:')) else None)
+    page.on("response", lambda r: errors.append(r.url) if not r.ok else None)
     page.add_init_script('window.requestAnimationFrame = () => 1')
     page.evaluate("() => {window.requestAnimationFrame = () => 1}")
-    page.set_content(html.read_text(encoding="utf-8"),timeout=130000)
+    page.goto(f"http://127.0.0.1:{server.server_port}/",timeout=130000)
     page.wait_for_function("!document.getElementById('preparing')",polling=100,timeout=120000)
     page.evaluate("document.fonts.ready")
     for w,h in [(1280,720),(1366,768),(1440,900),(1920,1080),(1024,768)]:
@@ -62,3 +66,6 @@ with sync_playwright() as pw:
             errors.append((w,h,found))
     browser.close()
     assert not errors,errors
+
+server.shutdown()
+server.server_close()

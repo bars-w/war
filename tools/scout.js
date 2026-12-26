@@ -1,19 +1,15 @@
-import { loadStudio } from "../src/studio/assets.js";
+import { loadStudio } from "../src/resources/assets.js";
 // Map cards come from the same world pass used for gameplay.
-import { DefaultLoadingManager } from "three";
-window.ready = Promise.all([
-  loadStudio(),
-  new Promise((done) => {
-    DefaultLoadingManager.onLoad = () => done(true);
-  }),
-]);
-import { createMatch } from "../src/match.js";
-import { createView } from "../src/view.js";
-import { freshProfile, spec } from "../src/career.js";
-import { levels } from "../src/levels.js";
-import { drawHUD } from "../src/hud.js";
+import * as combat from "../src/app/combat.js";
+window.ready = loadStudio();
+import { createMatch } from "../src/game/match/match.js";
+import { createView } from "../src/render/engine/view.js";
+import { freshProfile, spec } from "../src/game/progression/career.js";
+import { levels } from "../src/data/levels.js";
+import { drawHUD } from "../src/ui/hud/hud.js";
 const canvas = document.getElementById("world");
 export const render = createView(canvas);
+render.prepare(combat);
 const ctx = document.querySelector("#hud").getContext("2d");
 const p = freshProfile();
 p.callsign = "Вега";

@@ -1,8 +1,8 @@
 import * as T from "three";
-import { loadStudio, instance } from "../src/studio/assets.js";
-import { sampler } from "../src/studio/fitting.mjs";
-import { catalog } from "../src/studio/catalog.mjs";
-import { slots } from "../src/studio/cast.js";
+import { loadStudio, instance } from "../src/resources/assets.js";
+import { sampler } from "../src/render/characters/fitting.mjs";
+import { catalog } from "../src/data/catalog.mjs";
+import { slots } from "../src/data/cast.js";
 
 const render = new T.WebGLRenderer({
   alpha: true,
