@@ -141,9 +141,10 @@ export function createBattleSystem(setup: BattleSetup, services: BattleServices)
   let disposed = false;
   return {
     // Match keeps its mutable runtime behind a getter; expose a fresh view on
-    // every read or camera/timer/HUD consumers freeze on the initial frame.
+    // every read or camera/timer/HUD consumers freeze on the initial frame. The
+    // top-level record is frozen; nested collections are live simulation data.
     get snapshot(): Readonly<MatchState> {
-      return match.state;
+      return Object.freeze(match.state);
     },
     get finished(): boolean {
       return match.state.mode === 3;

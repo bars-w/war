@@ -1,7 +1,7 @@
 import { familyNames } from '../../features/arsenal/arsenal';
 import { bindModes, formatMode } from './modes';
 import { bindInventory } from '../inventory/dialogs';
-import { bindTransfer } from '../settings/transfer';
+import { bindTransfer, downloadCorruptSave, downloadProfile } from '../settings/transfer';
 import { metaViews } from './meta-ui';
 import { accountRank, heroRank, crateCount, daily, weekly } from '../../features/career/meta';
 import { training } from './training';
@@ -71,6 +71,9 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   let slot = 1;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let dialog = '';
+  let disposed = false;
+  let storageNoticeDismissed = false;
+  let unbindCareer: (() => void) | undefined;
   const panel = $('body');
   const shopState: ShopState = { category: 0, tryDye: null };
   const actions: HangarActions = {
@@ -109,9 +112,27 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   $('inspect').onclick = inspect;
   $('inspect').innerHTML = icon('aim') + 'Осмотр';
   function syncStorage(): void {
-    $('storage').textContent = career.saved
-      ? 'Прогресс сохраняется в этом браузере. Для переноса скачайте профиль.'
-      : 'Хранилище браузера недоступно. Скачайте профиль перед выходом.';
+    const status = career.status;
+    let text: string;
+    if (status === 'saved') {
+      text =
+        career.lastError?.code === 'backup-failed'
+          ? 'Прогресс сохранён, но резервную копию обновить не удалось. Скачайте профиль для переноса.'
+          : 'Прогресс сохраняется в этом браузере. Для переноса скачайте профиль.';
+    } else if (status === 'conflict') {
+      text =
+        'Профиль изменён в другой вкладке. Изменения не записаны — загрузите новую версию или скачайте свой профиль.';
+    } else if (status === 'recovery-required') {
+      text =
+        'Сохранение повреждено. Текущий прогресс не записывается до восстановления. Скачайте повреждённые данные.';
+    } else if (status === 'storage-unavailable') {
+      text =
+        'Хранилище браузера недоступно. Игра идёт без сохранения. Скачайте профиль в настройках перед выходом.';
+    } else {
+      text =
+        'Не удалось сохранить прогресс: хранилище переполнено или недоступно. Скачайте профиль в настройках.';
+    }
+    $('storage').textContent = text;
   }
   function toast(msg: string): void {
     $('toast').textContent = msg;
@@ -122,14 +143,27 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   function blurActive(): void {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
-  function close(): void {
+  function closeNow(): void {
     $('base').hidden = false;
     $('base').inert = false;
     $('overlay').hidden = true;
     $('options').hidden = true;
+    $('close').hidden = false;
     dialog = '';
     panel.replaceChildren();
     blurActive();
+  }
+  function requiresResolution(): boolean {
+    const status = career.status;
+    if (status === 'recovery-required' || status === 'conflict') return true;
+    return status === 'storage-unavailable' && !storageNoticeDismissed;
+  }
+  function close(): void {
+    if (requiresResolution()) {
+      syncPersistenceDialog(true);
+      return;
+    }
+    closeNow();
   }
   function pop(type: string, title: string, html = ''): void {
     dialog = type;
@@ -140,14 +174,15 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     $('toast').hidden = true;
     $('overlay').hidden = false;
     $('options').hidden = type !== 'settings';
+    $('close').hidden = type === 'recovery' || type === 'conflict' || type === 'storageUnavailable';
     $('modalTitle').textContent = title;
     panel.innerHTML = html;
     $('box').scrollTop = 0;
-    $('close').onclick = type === 'pause' ? resume : close;
+    $('close').onclick = type === 'pause' ? resume : () => close();
     blurActive();
   }
   function hide(): void {
-    close();
+    closeNow();
     $('menu').hidden = true;
     $('toast').hidden = true;
   }
@@ -212,6 +247,198 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   $('settings').onclick = settings;
   $('help').innerHTML = icon('key') + 'Как играть';
   $('help').onclick = () => guide();
+  function describeStoreError(): string | null {
+    const error = career.lastError;
+    if (!error) return null;
+    switch (error.code) {
+      case 'archive-failed':
+        return 'Не удалось сохранить повреждённые данные в карантин. Основной профиль не перезаписан: освободите место в хранилище и повторите действие или скачайте повреждённые данные.';
+      case 'write-failed':
+        return 'Не удалось записать профиль: хранилище переполнено или недоступно. Повторите действие или скачайте профиль из настроек.';
+      case 'invalid-backup':
+        return 'Резервная копия отсутствует или повреждена. Повреждённые данные не изменены — скачайте их, импортируйте другой профиль или начните заново.';
+      case 'read-failed':
+        return 'Не удалось прочитать хранилище браузера. Проверьте доступ к хранилищу и повторите попытку.';
+      case 'conflict':
+        return 'Основной профиль уже изменён в другой вкладке. Его данные не перезаписаны.';
+      case 'backup-failed':
+        return 'Прогресс сохранён, но резервную копию обновить не удалось. Скачайте профиль в настройках.';
+      case 'not-in-recovery':
+        return null;
+    }
+  }
+  function setDialogError(id: string, message: string | null): void {
+    const node = document.getElementById(id);
+    if (!node) return;
+    node.textContent = message ?? '';
+    node.hidden = message === null;
+  }
+  function showRecoveryDialog(): void {
+    const info = career.recovery;
+    if (!info) return;
+    const missing = info.reason === 'missing-primary';
+    const corrupt = info.corruptRaw;
+    const title = missing ? 'Найдена резервная копия профиля' : 'Сохранение профиля повреждено';
+    const intro = missing
+      ? 'Основной профиль не найден, но в хранилище есть проверенная резервная копия. Автоматически она не применяется.'
+      : 'Запись «' +
+        info.sourceKey +
+        '» повреждена или имеет несовместимый формат. Игра запущена во временном профиле, повреждённые данные не изменены.';
+    const backupNote = info.backupAvailable
+      ? 'Доступна проверенная резервная копия. Её можно восстановить: повреждённые данные будут сначала сохранены в карантине.'
+      : 'Действительной резервной копии нет. Можно скачать повреждённые данные, импортировать другой профиль или явно начать новую карьеру.';
+    pop(
+      'recovery',
+      title,
+      '<div id="recoveryDialog" data-reason="' +
+        info.reason +
+        '">' +
+        '<p>' +
+        intro +
+        '</p>' +
+        '<p>' +
+        backupNote +
+        '</p>' +
+        '<p class="guide">Пока восстановление не завершено, автоматическое сохранение отключено. Повреждённые данные остаются в хранилище без изменений.</p>' +
+        '<p id="recoveryError" role="alert" hidden style="color:#ffc27a;margin-bottom:1.2cqw"></p>' +
+        '</div>',
+    );
+    if (corrupt !== null) {
+      panel.append(
+        button('recoveryDownload', 'Скачать повреждённые данные', () => {
+          downloadCorruptSave(info.sourceKey, corrupt);
+        }),
+      );
+    }
+    if (info.backupAvailable) {
+      panel.append(
+        button(
+          'recoveryRestore',
+          'Восстановить из резервной копии',
+          () => {
+            if (career.restoreBackup()) {
+              toast('Резервная копия восстановлена');
+              return;
+            }
+            syncPersistenceDialog(true);
+          },
+          'primary',
+        ),
+      );
+    }
+    panel.append(
+      button('recoveryImport', 'Импортировать другой профиль', () => {
+        transfer.chooseProfile();
+      }),
+      button('recoveryReset', 'Начать новую карьеру', () => {
+        career.resetProfile();
+        if (career.status === 'saved') toast('Создана новая карьера');
+        else syncPersistenceDialog(true);
+      }),
+    );
+    setDialogError('recoveryError', describeStoreError());
+  }
+  function showConflictDialog(): void {
+    pop(
+      'conflict',
+      'Профиль изменён в другой вкладке',
+      '<div id="conflictDialog">' +
+        '<p>Сохранение в этом браузере уже обновлено другим окном или вкладкой. Чтобы не потерять чужой прогресс, действие не записано в основной профиль.</p>' +
+        '<p>Ваши последние изменения остались в памяти этой вкладки. Скачайте свою версию, если хотите их сохранить, или загрузите более новую версию из хранилища.</p>' +
+        '<p class="guide">Загрузка новой версии заменит несохранённые изменения этой вкладки.</p>' +
+        '<p id="conflictError" role="alert" hidden style="color:#ffc27a;margin-bottom:1.2cqw"></p>' +
+        '</div>',
+    );
+    panel.append(
+      button('conflictDownload', 'Скачать мою версию', () => {
+        downloadProfile(career.view);
+      }),
+      button(
+        'conflictReload',
+        'Загрузить новую версию',
+        () => {
+          if (career.reloadFromStorage()) {
+            toast('Загружена версия из хранилища');
+            return;
+          }
+          syncPersistenceDialog(true);
+        },
+        'primary',
+      ),
+    );
+    const error = career.lastError;
+    setDialogError('conflictError', error && error.code !== 'conflict' ? describeStoreError() : null);
+  }
+  function showStorageUnavailableDialog(): void {
+    pop(
+      'storageUnavailable',
+      'Хранилище браузера недоступно',
+      '<div id="storageDialog">' +
+        '<p>Не удалось прочитать сохранение из хранилища браузера. Игра запущена во временном профиле; данные в хранилище не изменяются.</p>' +
+        '<p>Проверьте настройки приватности браузера или освободите место и повторите попытку. Пока хранилище недоступно, прогресс не сохраняется.</p>' +
+        '<p id="storageError" role="alert" hidden style="color:#ffc27a;margin-bottom:1.2cqw"></p>' +
+        '</div>',
+    );
+    panel.append(
+      button(
+        'storageRetry',
+        'Повторить',
+        () => {
+          if (career.reloadFromStorage()) {
+            toast('Хранилище доступно. Профиль загружен.');
+            return;
+          }
+          syncPersistenceDialog(true);
+        },
+        'primary',
+      ),
+      button('storageDownload', 'Скачать профиль из памяти', () => {
+        downloadProfile(career.view);
+      }),
+      button('storageContinue', 'Играть без сохранения', () => {
+        storageNoticeDismissed = true;
+        close();
+      }),
+    );
+    setDialogError('storageError', describeStoreError() ?? 'Хранилище браузера недоступно.');
+  }
+  function syncPersistenceDialog(force = false): void {
+    if (disposed) return;
+    syncStorage();
+    const status = career.status;
+    if (status === 'recovery-required') {
+      storageNoticeDismissed = false;
+      if (force || dialog !== 'recovery') showRecoveryDialog();
+      else setDialogError('recoveryError', describeStoreError());
+      return;
+    }
+    if (status === 'conflict') {
+      storageNoticeDismissed = false;
+      if (force || dialog !== 'conflict') showConflictDialog();
+      else
+        setDialogError('conflictError', career.lastError?.code === 'conflict' ? null : describeStoreError());
+      return;
+    }
+    if (status === 'storage-unavailable') {
+      if (!storageNoticeDismissed && (force || dialog !== 'storageUnavailable')) {
+        showStorageUnavailableDialog();
+      } else if (dialog === 'storageUnavailable') {
+        setDialogError('storageError', describeStoreError() ?? 'Хранилище браузера недоступно.');
+      }
+      return;
+    }
+    storageNoticeDismissed = false;
+    if (dialog === 'recovery' || dialog === 'conflict' || dialog === 'storageUnavailable') {
+      closeNow();
+      slot = 1;
+      switchTab(0);
+    }
+    if (status === 'write-failed') {
+      toast('Не удалось сохранить прогресс. Скачайте профиль в настройках.');
+    } else if (career.lastError?.code === 'backup-failed') {
+      toast('Прогресс сохранён, но резервную копию обновить не удалось.');
+    }
+  }
   const unbindAudio = bindAudio(platform.storage);
   const selected = (): number => required(rack(career.view.kit)[slot - 1], 'selected weapon family');
   function backTo(fn: () => void): void {
@@ -265,7 +492,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   };
   $('go').onclick = () => play();
   $('sound').onclick = audio;
-  bindTransfer({
+  const transfer = bindTransfer({
     platform,
     toast,
     panel,
@@ -280,6 +507,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       switchTab(0);
       return true;
     },
+    persisted: () => career.saved,
   });
   function iconNode(id: string): HTMLSpanElement {
     const el = document.createElement('span');
@@ -604,9 +832,15 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     if (focusable instanceof HTMLElement) focusable.blur();
   };
   document.addEventListener('click', blurClickedControl);
+  unbindCareer = career.subscribe(() => {
+    if (disposed) return;
+    queueMicrotask(() => {
+      if (!disposed) syncPersistenceDialog();
+    });
+  });
   syncStorage();
   switchTab(0);
-  if (!career.saved) toast('Хранилище недоступно. Сохраните профиль через настройки.');
+  syncPersistenceDialog(true);
   return {
     hide,
     pause,
@@ -672,7 +906,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     },
     key(code: string): void {
       if (dialog) {
-        if (code === 'Escape') {
+        const locked = dialog === 'recovery' || dialog === 'conflict' || dialog === 'storageUnavailable';
+        if (code === 'Escape' && !locked) {
           if ($('backDialog').hidden) close();
           else $('backDialog').click();
         }
@@ -683,6 +918,9 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       if (/^Digit[12345]$/.test(code) && tab === 0) setSlot(Number(code.at(-1)));
     },
     dispose(): void {
+      disposed = true;
+      unbindCareer?.();
+      unbindCareer = undefined;
       clearTimeout(timeout);
       document.removeEventListener('click', blurClickedControl);
       unbindAudio();

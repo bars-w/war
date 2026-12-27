@@ -1,16 +1,18 @@
-# Карта кода (текущий срез)
+# Карта кода
 
-| Задача | Где начинать | Статус |
+| Задача | Где начинать | Примечание |
 |---|---|---|
-| Вход, цикл, пауза | `src/app/main.ts`, `WarApp.ts`, `GameView.ts`, `src/core/{GameLoop,PauseState,Rng}.ts` | тонкий boot + WarApp-композиция; CareerStore/BattleSystem/loop/pause/RNG подключены, lifecycle GPU/UI не завершён |
-| Каталог и таблицы | `data/source/`, `scripts/build-catalog.mjs`, `src/features/catalog/` | типизировано, генерируется детерминированно |
-| Ресурсы | `public/assets/manifest.json`, `src/assets/`, `src/resources/` | весь слой типизирован, генерируемый манифест |
-| Платформа | `src/platform/contracts/`, `src/platform/web/index.ts`, `tests/platforms/` | типизировано; legacy-экспорт ещё используется main.js |
-| Бой, режимы, ИИ | `src/features/battle/{match,modes,combat,ai,physics}/`, `battle.system.ts` | строго типизирован; BattleSystem/MatchSummary подключены к main |
-| Экипировка, герои, карьера | `src/features/{arsenal,roster,career}/`, `src/features/arena/config.ts`, `src/data/data.ts` | строго типизировано; CareerStore с инъецируемыми часами/ГСЧ владеет профилем, UI отправляет команды |
-| Рендер и качество | `src/render/{engine,quality}`, `src/app/GameView.ts`, `src/features/{roster,arena,battle,hangar}/view` | ядро отделено от представлений; AdaptiveQuality ещё не подключён |
-| Ангар, магазин, отчёты | `src/ui/`, `index.html` | все 15 модулей UI и HUD типизированы; сохраняют прямые мутации профиля |
-| Звук и ввод | `src/audio/`, `src/input/` | строго типизированы, экспорт API сохранён |
-| Проверки | `tests/*.test.js`, `tests/e2e/smoke.spec.ts`, `tests/platforms/`, `scripts/assets-*.mjs` | 208 unit/contract + 2 production smoke |
+| Вход и цикл | `src/app/main.ts`, `WarApp.ts`, `WarApp.state.ts`, `GameView.ts` | тонкий boot; композиция, lifecycle, fixed 1/180, `GameLoop`/`PauseState` |
+| Каталог и таблицы | `data/source/`, `scripts/build-catalog.mjs`, `src/features/catalog/` | генерируемый типизированный каталог |
+| Бой | `src/features/battle/{match,combat,ai,physics,modes}/`, `battle.system.ts`, `battle.system.test.ts` | RNG/часы обязательны, живой getter snapshot, summary для карьеры |
+| Карьера и сохранение | `src/features/career/career.store.ts`, `career.ts`, `meta.ts`, `career.store.test.ts` | `CareerStore`: команды, backup/quarantine, recovery, конфликт вкладок |
+| Ресурсы | `public/assets/manifest.json`, `src/assets/`, `src/resources/` | SHA-256 манифест, gzip/GLB, `ResourceManager.disposeAll` |
+| Рендер | `src/render/{engine,quality}` | доменно-нейтральное ядро; представления в `features/*/view` |
+| UI | `src/ui/{components,hangar,hud,inventory,settings,shop}/` | DOM/HUD-контроллеры, `CareerView`, recovery/conflict/storage модалки |
+| Платформа | `src/platform/contracts/web-platform.ts`, `src/platform/web/index.ts` | desktop web: sync storage, visibility pause, fullscreen |
+| Unit/contract | `tests/*.test.ts` (19), `src/**/*.test.ts` | strict TS, 247 тестов, coverage thresholds |
+| Browser QA | `tests/e2e/*.spec.ts` (11), `tests/e2e/helpers.ts` | Chromium/Firefox/WebKit; тяжёлые сценарии Chromium-only |
+| Visual/perf | `scripts/visual.mjs`, `scripts/perf.mjs`, `tests/visual/baselines/` | pixel-diff UI, review-кадры, performance report |
+| CI | `.github/workflows/verification.yml` | `npm run verify:full` + artifacts |
 
-Состояние и долг — только в `.ai/AUTOPILOT.md`; исходные карты upstream сохранены в `docs/upstream/`.
+Состояние, ограничения и обоснования — `.ai/AUTOPILOT.md` и `docs/hardening.md`. Исторические карты upstream — `docs/upstream/`.

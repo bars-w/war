@@ -1,7 +1,7 @@
 # Платформы
 
-Поддерживается production-сборка для standalone web: `npm run build` → `dist/web`, относительные URL. Vite-алиас `@platform` указывает на `src/platform/web/index.ts`; типизированные контракты, `initializePlatform`, `SaveService`, `MemoryStorage` и тестовый адаптер взяты из GameKit-шаблона.
+Поддерживается standalone desktop web: `npm run build` → `dist/web`, относительные URL, Chromium/Firefox/WebKit.
 
-Старый рантайм пока использует совместимый экспорт `platform` из того же файла (localStorage, lifecycle, fullscreen). Он будет удалён после перехода `src/app/main.js` на `WarApp.ts`. Сборки android, отдельный web-test и фиктивные SDK не поддерживаются. Реклама, платежи и авторизация выключены.
+`@platform` указывает на `src/platform/web/index.ts`; минимальный контракт — `src/platform/contracts/web-platform.ts`: синхронный localStorage, visibility/pagehide pause и fullscreen. `main.ts` передаёт адаптер в `WarApp` и UI.
 
-Физические мобильные устройства и сенсорное управление не проверялись и не добавлялись.
+Mobile/touch, нативные оболочки, реклама, платежи, авторизация и внешние SDK не входят в продукт. Неиспользуемые шаблонные сервисы удалены, чтобы не создавать ложного впечатления поддержки.

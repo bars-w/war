@@ -2,7 +2,7 @@
 
 Одиночная браузерная боевая игра с ботами: одна арена «Небесный рубеж», четыре бойца, девять боевых режимов, забег на время, ангар с арсеналом, навыками, магазином и карьерой. Исходная игра импортирована из ветки `visuals/skyline` репозитория `bars-w/war`; подробности — в [docs/upstream.md](docs/upstream.md).
 
-> **Статус.** Основная адаптация завершена. Игра собирается под Vite 8 + Three 0.188, весь исходный код в `src` — TypeScript strict (146 `.ts`, без legacy JS), 262 unit/contract-теста и 7 production-сценариев Playwright проходят в Chromium, Firefox и WebKit. `CareerStore`, `BattleSystem`, `WarApp`, `GameLoop`/`PauseState`, представления в `features/*/view` и lifecycle teardown подключены; UI не мутирует профиль напрямую. Исходная quality-модель `auto/eco/high` и sync-порт web-адаптера сохранены как итоговое решение; шаблонные `AdaptiveQuality`, device capabilities и async platform-сервисы остаются опциональными библиотеками. 19 старых поведенческих тестов пока остаются JS. Права на исходный код и материалы подтверждены владельцем проекта; лицензии Three.js и Open Sans сохранены. Подробности — в [.ai/AUTOPILOT.md](.ai/AUTOPILOT.md).
+> **Статус.** Адаптация и доработки по аудиту завершены. Игра собирается под Vite 8 + Three 0.188; `src` — 131 TypeScript-файл strict без legacy JS, 247 Vitest-тестов проходят, production-набор Playwright охватывает 11 спецификаций (smoke, loading, layout, career, recovery, modes, trial, career-advanced, transfer, errors, a11y) в Chromium/Firefox/WebKit. Добавлены защита и восстановление профиля, CI, performance/визуальный контроль и coverage-пороги. Поддерживаемая платформа — desktop web (клавиатура/мышь); мобильные touch-контролы не входят в продукт.
 
 ## Запуск
 
@@ -20,16 +20,18 @@ npm run preview   # статический сервер собранной иг�
 ## Проверки
 
 ```powershell
-npm run check          # strict TS для мигрированных модулей, ESLint, Prettier, Vitest, depcruise, данные и ассеты
+npm run check          # strict TS всего src/tests, ESLint, Prettier, Vitest, depcruise, данные и ассеты
 npm run verify         # check + production build + Playwright smoke
-npm run verify:full    # verify + платформенные контрактные тесты
+npm run verify:full    # check + coverage + build + Playwright во всех 3 движках + visual pixel diff + perf budgets
 npm run test:e2e:all   # production Playwright в Chromium, Firefox и WebKit
-npm run test:visual    # production build + 6 кадров для визуального ревью
+npm run test:visual    # production build + 6 кадров и pixel-diff UI-базлайнов
+npm run test:perf      # production build + бюджеты размера и frame/draw diagnostics
+npm run test:coverage  # Vitest + V8 coverage thresholds
 npm run data:build     # пересобрать каталог из data/source
 npm run assets:sync    # пересобрать public/assets/manifest.json и typed manifest
 ```
 
-`npm run check` покрывает strict TypeScript, ESLint и Prettier во всём `src`. Исключением пока являются только 19 перенесённых поведенческих тестов в `tests/*.test.js` и сгенерированные данные/CSS.
+`npm run check` покрывает strict TypeScript, ESLint и Prettier во всём `src` и всех тестах. Исключены только сгенерированные данные, upstream CSS и public assets.
 
 ## Что уже изменено
 
@@ -37,7 +39,7 @@ npm run assets:sync    # пересобрать public/assets/manifest.json и t
 - Подключён каркас GameKit V2: TypeScript strict, Vite 8, Vitest, Playwright, ESLint, Prettier, dependency-cruiser, управляемые `AGENTS.md`/`.dsh`/`.ai`.
 - Runtime-ассеты перенесены в `public/assets`; стабильные имена и SHA-256 в манифесте заменили генерируемые копии `.generated`. Исходники Studio и исторические инструменты лежат только в `art/`.
 - Исходные таблицы перенесены в `data/source`; сборщик каталога детерминирован и проверяется `data:check`.
-- Полностью типизирована чистая доменная модель: `features/{arsenal,roster,career,battle,arena,catalog}` и `data/data.ts`. Типизированы ресурсы, аудио, ввод, весь рендер (риги, ангар, карты, эффекты, engine base и композиция `view.ts`), все DOM-экраны/HUD в `ui/*` и композиция `app/*`. `index.html` загружает `src/app/main.ts`. Также типизированы `ResourceManager`, платформенные контракты, `GameLoop`, `PauseState`, `Rng`, device capabilities и quality-профили; последние ещё не подключены к рабочему циклу.
+- Полностью типизированы чистая доменная модель (`features/{arsenal,roster,career,battle,arena,catalog}`, `data/data.ts`), ресурсы, аудио, ввод, рендер, представления `features/*/view`, DOM-экраны/HUD, `app/*`, `GameView`, `WarApp`, `CareerStore`, `BattleSystem`, `GameLoop`, `PauseState`, `Rng` и минимальный web-платформенный контракт. Неиспользуемые шаблонные AdaptiveQuality/ad/auth/purchase/SaveService удалены как desktop-only решение.
 - Бой принимает инъецируемые `random` и `now`; `main.ts` передаёт `Rng` и часы, детерминизм подтверждён отдельным тестом. `GameLoop` владеет RAF и clamp 120 мс, `PauseState` — причинами `user`/`focus`. `CareerStore` владеет профилем, сохранением и командами; UI получает замороженный `CareerView` и больше не мутирует поля профиля. Main передаёт store инъецируемые часы и отдельный `Rng`; все карьерные доменные функции требуют явные `now`/`random` и больше не читают системные часы скрыто.
 - `BattleSystem` и копируемый `MatchSummary` подключены в `main`: бой создаётся через `createBattleSystem`, получает звук, RNG и часы, завершается через `finished`, освобождается через `dispose`.
 - Представления вынесены в `features/{roster,arena,battle,hangar}/view`, композиция сцены — `app/GameView.ts`; `src/render` содержит только доменно-нейтральное ядро. Depcruise не имеет исключений.
@@ -70,3 +72,7 @@ npm run assets:sync    # пересобрать public/assets/manifest.json и t
 ## Материалы и права
 
 Three.js распространяется по MIT; шрифт Open Sans — по приложенной лицензии. Права на исходный код игры, таблицы, модели, текстуры, музыку и иконки upstream подтверждены владельцем проекта `bars-w` в переписке 2026-12-27. Сторонние лицензии Three.js и Open Sans сохранены в `public/licenses`. Подробности, происхождение и контрольные суммы — в [docs/upstream.md](docs/upstream.md) и [art/README.md](art/README.md).
+
+## Надёжность и аудит
+
+Полный список закрытых пунктов аудита, принятые ограничения и команды проверки — в [docs/hardening.md](docs/hardening.md). Кратко: повреждённый профиль не перезаписывается, хранится backup, предусмотрены явные UI-действия восстановления/импорта/сброса и защита от перезаписи изменений из другой вкладки. `verify:full` включает check, production build, Playwright во всех трёх движках, visual pixel-diff и performance-бюджеты; GitHub Actions workflow находится в `.github/workflows/verification.yml`.

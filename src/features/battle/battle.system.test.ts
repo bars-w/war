@@ -20,6 +20,7 @@ describe('BattleSystem boundary', () => {
     expect(settlementView.id).toBeGreaterThanOrEqual(NOW);
     expect(system.snapshot.gameType).toBe('artifact');
     expect(system.finished).toBe(false);
+    expect(Object.isFrozen(system.snapshot)).toBe(true);
     const started = system.snapshot.t;
     for (let tick = 0; tick < 240; tick++) {
       system.step(1 / 180, { K: { KeyD: tick % 20 < 10 }, fire: tick % 17 === 0, jump: tick === 45 });

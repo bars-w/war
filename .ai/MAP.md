@@ -43,12 +43,6 @@
 
 ## Системы и слои
 
-### Качество графики и адаптация
-
-- `src/render/quality/AdaptiveQuality.test.ts`
-- `src/render/quality/AdaptiveQuality.ts`
-- `src/render/quality/qualityProfiles.ts`
-
 ### Управление и ввод
 
 - `src/input/commands.ts`
@@ -67,14 +61,8 @@
 
 ### Платформы, сохранения и SDK-контракты
 
-- `src/platform/contracts/advertisement.ts`
-- `src/platform/contracts/commerce.ts`
-- `src/platform/contracts/index.ts`
-- `src/platform/contracts/platform.ts`
-- `src/platform/contracts/player.ts`
-- `src/platform/contracts/services.ts`
-- `src/platform/initialize.ts`
-- `… +6`
+- `src/platform/contracts/web-platform.ts`
+- `src/platform/web/index.ts`
 
 ### Ассеты и Blender-пайплайн
 
@@ -90,7 +78,6 @@
 ## Конфигурации
 
 - `config/platforms/web.json`
-- `config/quality/profiles.json`
 - `eslint.config.js`
 - `playwright.config.ts`
 - `vite.config.ts`
@@ -112,26 +99,26 @@
 - `src/features/battle/battle.determinism.test.ts`
 - `src/features/battle/battle.system.test.ts`
 - `src/features/career/career.store.test.ts`
-- `src/render/quality/AdaptiveQuality.test.ts`
-- `tests/audio.test.js`
-- `tests/classes.test.js`
-- `tests/disposal.test.js`
-- `tests/domination.test.js`
+- `tests/audio.test.ts`
+- `tests/classes.test.ts`
+- `tests/disposal.test.ts`
+- `tests/domination.test.ts`
+- `tests/e2e/a11y.spec.ts`
+- `tests/e2e/career-advanced.spec.ts`
 - `tests/e2e/career.spec.ts`
+- `tests/e2e/errors.spec.ts`
+- `tests/e2e/helpers.ts`
 - `tests/e2e/layout.spec.ts`
 - `tests/e2e/loading.spec.ts`
+- `tests/e2e/modes.spec.ts`
+- `tests/e2e/recovery.spec.ts`
 - `tests/e2e/smoke.spec.ts`
-- `tests/game.test.js`
-- `tests/input.test.js`
-- `tests/levels.test.js`
-- `tests/loadout.test.js`
-- `tests/meta.test.js`
-- `tests/motion.test.js`
-- `tests/platforms/contracts.test.ts`
-- `tests/platforms/purchase-service.test.ts`
-- `tests/platforms/save-service.test.ts`
-- `tests/reference.test.js`
-- `tests/resources.test.js`
+- `tests/e2e/transfer.spec.ts`
+- `tests/e2e/trial.spec.ts`
+- `tests/game.test.ts`
+- `tests/helpers/runtime.ts`
+- `tests/input.test.ts`
+- `tests/levels.test.ts`
 
 ## Типовой маршрут изменения
 

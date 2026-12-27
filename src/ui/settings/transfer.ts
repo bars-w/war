@@ -12,6 +12,33 @@ export interface TransferDeps {
   readonly profile: () => CareerView;
   readonly preview: (raw: unknown) => CareerImportSummary | null;
   readonly replace: (raw: unknown) => boolean;
+  /** Lets the import dialog stay honest when storage refused the accepted profile. */
+  readonly persisted?: () => boolean;
+}
+
+export interface TransferController {
+  /** Open the profile file picker; the chosen file is previewed before replacement. */
+  chooseProfile(): void;
+}
+
+function saveAs(filename: string, content: string, type: string): void {
+  const file = new Blob([content], { type });
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = URL.createObjectURL(file);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+}
+
+/** Download the current in-memory profile as a pretty-printed JSON backup. */
+export function downloadProfile(profile: CareerView): void {
+  saveAs('Sector-07-profile.json', JSON.stringify(profile, null, 2), 'application/json');
+}
+
+/** Download the exact unreadable bytes retained in storage, without modifying them. */
+export function downloadCorruptSave(sourceKey: string, raw: string): void {
+  const safeKey = sourceKey.replace(/[^a-z0-9.-]/gi, '_');
+  saveAs('Sector-07-damaged-' + safeKey + '.txt', raw, 'text/plain;charset=utf-8');
 }
 
 export function bindTransfer({
@@ -23,7 +50,8 @@ export function bindTransfer({
   profile,
   preview,
   replace,
-}: TransferDeps): void {
+  persisted,
+}: TransferDeps): TransferController {
   const full = must('full');
   const fileInput = input('file');
 
@@ -41,16 +69,12 @@ export function bindTransfer({
     full.textContent = active ? 'В окно' : 'На весь экран';
   });
   must('save').onclick = () => {
-    const file = new Blob([JSON.stringify(profile(), null, 2)], {
-      type: 'application/json',
-    });
-    const link = document.createElement('a');
-    link.download = 'Sector-07-profile.json';
-    link.href = URL.createObjectURL(file);
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+    downloadProfile(profile());
   };
-  must('load').onclick = () => fileInput.click();
+  const chooseProfile = (): void => {
+    fileInput.click();
+  };
+  must('load').onclick = chooseProfile;
   async function importProfile(f: File): Promise<void> {
     try {
       if (f.size > 100000) throw new Error('Profile is too large');
@@ -77,6 +101,7 @@ export function bindTransfer({
               toast('Нужен JSON профиля «Сектора» в формате v4');
               return;
             }
+            if (persisted && !persisted()) return;
             toast('Профиль загружен');
           },
           'primary',
@@ -93,4 +118,5 @@ export function bindTransfer({
     if (!f) return;
     void importProfile(f);
   };
+  return { chooseProfile };
 }

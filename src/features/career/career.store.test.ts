@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CAREER_PROFILE_KEY, CareerStore, LEGACY_KIT_KEY, type CareerStorage } from './career.store';
+import {
+  CAREER_BACKUP_KEY,
+  CAREER_PROFILE_KEY,
+  CAREER_QUARANTINE_KEY,
+  CareerStore,
+  LEGACY_KIT_KEY,
+  type CareerStorage,
+  type CareerStoreStatus,
+} from './career.store';
 import { initial, rank } from './career';
 import { craftCost, gearPrice, pools, starters } from './meta';
 import { rack } from '../arsenal/arsenal';
@@ -14,29 +22,53 @@ const clock = { now: () => NOW };
 interface Memory {
   readonly storage: CareerStorage;
   readonly data: Map<string, string>;
+  readonly ops: string[];
+  /** Successful writes to the primary key (backup/archive writes are counted separately). */
   writes(): number;
+  backupWrites(): number;
+  totalWrites(): number;
   failWrites(value: boolean): void;
+  failKey(key: string, value: boolean): void;
+  failRead(key: string, value: boolean): void;
 }
 
 function memory(initialData: Record<string, string> = {}): Memory {
   const data = new Map(Object.entries(initialData));
-  let writes = 0;
+  const counts = new Map<string, number>();
+  const failedKeys = new Set<string>();
+  const failedReads = new Set<string>();
+  const ops: string[] = [];
   let fail = false;
   return {
     storage: {
       getItem(key) {
+        if (failedReads.has(key)) throw new Error('storage read failed: ' + key);
         return data.get(key) ?? null;
       },
       setItem(key, value) {
-        if (fail) throw new Error('storage unavailable');
+        if (fail || failedKeys.has(key)) {
+          throw new Error(key === CAREER_PROFILE_KEY ? 'QuotaExceededError' : 'storage write failed: ' + key);
+        }
         data.set(key, value);
-        writes++;
+        ops.push('set:' + key);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
       },
     },
     data,
-    writes: () => writes,
+    ops,
+    writes: () => counts.get(CAREER_PROFILE_KEY) ?? 0,
+    backupWrites: () => counts.get(CAREER_BACKUP_KEY) ?? 0,
+    totalWrites: () => [...counts.values()].reduce((sum, n) => sum + n, 0),
     failWrites: (value) => {
       fail = value;
+    },
+    failKey: (key, value) => {
+      if (value) failedKeys.add(key);
+      else failedKeys.delete(key);
+    },
+    failRead: (key, value) => {
+      if (value) failedReads.add(key);
+      else failedReads.delete(key);
     },
   };
 }
@@ -146,15 +178,28 @@ describe('CareerStore loading', () => {
     expect(m.data.has(LEGACY_KIT_KEY)).toBe(true);
   });
 
-  it('falls back safely on invalid stored JSON and on invalid stored shapes', () => {
-    for (const broken of ['{broken', JSON.stringify({ version: 3 })]) {
+  it('never auto-overwrites invalid stored JSON, invalid shapes or future versions', () => {
+    for (const broken of [
+      '{broken',
+      'null',
+      '[]',
+      JSON.stringify({ version: 3 }),
+      JSON.stringify({ version: 4 }),
+      JSON.stringify({ version: 99, callsign: 'Будущее' }),
+    ]) {
       const m = memory({ [CAREER_PROFILE_KEY]: broken });
       const store = new CareerStore(m.storage, clock);
-      expect(store.saved).toBe(true);
+      expect(store.loadStatus).toBe('recovery-required');
+      expect(store.status).toBe('recovery-required');
+      expect(store.saved).toBe(false);
+      expect(store.recovery?.sourceKey).toBe(CAREER_PROFILE_KEY);
+      expect(store.recovery?.corruptRaw).toBe(broken);
+      expect(store.recovery?.backupAvailable).toBe(false);
+      expect(m.totalWrites()).toBe(0);
+      expect(m.data.get(CAREER_PROFILE_KEY)).toBe(broken);
       expect(store.view.version).toBe(4);
       expect(store.view.levelId).toBe('ridge');
       expect(store.view.meta.version).toBe(1);
-      expect(saved(m).callsign).toBe('');
     }
   });
 
@@ -614,5 +659,595 @@ describe('CareerStore profile replacement', () => {
     expect(store.view.callsign).toBe('');
     expect(store.view.credits).toBe(600);
     expect(saved(m).credits).toBe(600);
+  });
+});
+
+describe('CareerStore save protection and recovery', () => {
+  it('boots corrupt primary into a safe in-memory state and blocks every automatic write', () => {
+    const corrupt = '{"version":4,"callsign":"broken"';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.status).toBe('recovery-required');
+    expect(store.saved).toBe(false);
+    expect(store.recovery).toEqual({
+      reason: 'corrupt',
+      sourceKey: CAREER_PROFILE_KEY,
+      corruptRaw: corrupt,
+      backupAvailable: false,
+    });
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(store.view.version).toBe(4);
+    expect(store.view.meta.version).toBe(1);
+    expect(store.view.callsign).toBe('');
+
+    expect(store.setCallsign('Пилот')).toBe('Пилот');
+    expect(store.setDifficulty(1)).toBe(true);
+    expect(store.view.callsign).toBe('Пилот');
+    expect(store.view.difficulty).toBe(1);
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('recovery-required');
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.data.has(CAREER_BACKUP_KEY)).toBe(false);
+    expect(m.data.has(CAREER_QUARANTINE_KEY)).toBe(false);
+  });
+
+  it('does not touch a corrupt legacy profile or overwrite it with a migrated primary', () => {
+    const corrupt = '{"version":13,"credits":';
+    const m = memory({ 'sector07.career.v13': corrupt });
+    const store = new CareerStore(m.storage, clock);
+
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.recovery).toEqual({
+      reason: 'corrupt',
+      sourceKey: 'sector07.career.v13',
+      corruptRaw: corrupt,
+      backupAvailable: false,
+    });
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get('sector07.career.v13')).toBe(corrupt);
+    expect(m.data.has(CAREER_PROFILE_KEY)).toBe(false);
+
+    store.setCallsign('Пилот');
+    expect(m.data.has(CAREER_PROFILE_KEY)).toBe(false);
+    expect(m.data.get('sector07.career.v13')).toBe(corrupt);
+
+    store.resetProfile();
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.data.get('sector07.career.v13')).toBe(corrupt);
+    expect(saved(m).version).toBe(4);
+    expect(saved(m).callsign).toBe('');
+  });
+
+  it('treats an unreadable legacy dock3kit value as recovery instead of silently replacing it', () => {
+    const corrupt = '{not-a-kit';
+    const m = memory({ [LEGACY_KIT_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.recovery).toEqual({
+      reason: 'corrupt',
+      sourceKey: LEGACY_KIT_KEY,
+      corruptRaw: corrupt,
+      backupAvailable: false,
+    });
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get(LEGACY_KIT_KEY)).toBe(corrupt);
+    expect(m.data.has(CAREER_PROFILE_KEY)).toBe(false);
+  });
+
+  it('archives corrupt raw before an explicit new profile and picks up quarantined bytes on retry', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+
+    store.resetProfile();
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.loadStatus).toBe('ready');
+    expect(store.recovery).toBeNull();
+    expect(store.lastError).toBeNull();
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(saved(m).version).toBe(4);
+    expect(saved(m).callsign).toBe('');
+    expect(saved(m).credits).toBe(600);
+    expect(m.ops).toEqual(['set:' + CAREER_QUARANTINE_KEY, 'set:' + CAREER_PROFILE_KEY]);
+
+    // Normal saving resumes after resolution and rotates the new primary into the backup.
+    store.setCallsign('Новый');
+    expect(saved(m).callsign).toBe('Новый');
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('');
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+  });
+
+  it('refuses to overwrite corrupt primary when the quarantine write fails, then retries safely', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+    m.failKey(CAREER_QUARANTINE_KEY, true);
+
+    store.resetProfile();
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('recovery-required');
+    expect(store.lastError?.code).toBe('archive-failed');
+    expect(store.lastError?.key).toBe(CAREER_QUARANTINE_KEY);
+    expect(store.recovery?.corruptRaw).toBe(corrupt);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.data.has(CAREER_QUARANTINE_KEY)).toBe(false);
+    expect(m.totalWrites()).toBe(0);
+
+    m.failKey(CAREER_QUARANTINE_KEY, false);
+    store.resetProfile();
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError).toBeNull();
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.ops).toEqual(['set:' + CAREER_QUARANTINE_KEY, 'set:' + CAREER_PROFILE_KEY]);
+    expect(saved(m).version).toBe(4);
+    expect(saved(m).credits).toBe(600);
+  });
+
+  it('keeps corrupt primary intact when the archive succeeds but writing the new primary fails', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+    m.failKey(CAREER_PROFILE_KEY, true);
+
+    store.resetProfile();
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('recovery-required');
+    expect(store.lastError?.code).toBe('write-failed');
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.writes()).toBe(0);
+
+    m.failKey(CAREER_PROFILE_KEY, false);
+    store.resetProfile();
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError).toBeNull();
+    expect(saved(m).version).toBe(4);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+  });
+
+  it('rotates the previous valid primary into the backup before overwriting it', () => {
+    const m = memory();
+    const store = new CareerStore(m.storage, clock);
+    const raw0 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw0 === undefined) throw new Error('primary key not written');
+    expect(m.data.has(CAREER_BACKUP_KEY)).toBe(false);
+    expect(m.backupWrites()).toBe(0);
+    expect(raw0).not.toContain('\n');
+
+    store.setCallsign('Пилот');
+    const raw1 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw1 === undefined) throw new Error('primary key missing after save');
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw0);
+    expect(m.ops.slice(-2)).toEqual(['set:' + CAREER_BACKUP_KEY, 'set:' + CAREER_PROFILE_KEY]);
+    expect(raw1).toBe(JSON.stringify(saved(m)));
+    expect(raw1).not.toContain('\n');
+    expect(JSON.parse(m.data.get(CAREER_BACKUP_KEY) ?? 'null')).toEqual(saved(m, CAREER_BACKUP_KEY));
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('');
+    expect(saved(m).callsign).toBe('Пилот');
+    expect(m.backupWrites()).toBe(1);
+    expect(m.writes()).toBe(2);
+
+    store.setDifficulty(2);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw1);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Пилот');
+    expect(saved(m, CAREER_BACKUP_KEY).difficulty).toBe(0);
+    expect(saved(m).difficulty).toBe(2);
+    expect(saved(m).callsign).toBe('Пилот');
+  });
+
+  it('loads a canonical primary without rewriting it or rotating the backup', () => {
+    const m = memory();
+    const seed = new CareerStore(m.storage, clock);
+    seed.setCallsign('Пилот');
+    seed.setDifficulty(2);
+    const raw = m.data.get(CAREER_PROFILE_KEY);
+    if (raw === undefined) throw new Error('primary key missing');
+    const backup = m.data.get(CAREER_BACKUP_KEY);
+
+    const m2 = memory({ [CAREER_PROFILE_KEY]: raw, [CAREER_BACKUP_KEY]: backup ?? '' });
+    const store = new CareerStore(m2.storage, clock);
+    expect(store.loadStatus).toBe('ready');
+    expect(store.status).toBe('saved');
+    expect(store.saved).toBe(true);
+    expect(store.view.callsign).toBe('Пилот');
+    expect(store.view.difficulty).toBe(2);
+    expect(m2.totalWrites()).toBe(0);
+    expect(m2.data.get(CAREER_PROFILE_KEY)).toBe(raw);
+  });
+
+  it('offers a validated backup for explicit recovery without auto-restoring or auto-writing it', () => {
+    const m = memory();
+    const first = new CareerStore(m.storage, clock);
+    first.setCallsign('Пилот');
+    const raw1 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw1 === undefined) throw new Error('primary missing after first save');
+    first.setDifficulty(2);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw1);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Пилот');
+    expect(saved(m, CAREER_BACKUP_KEY).difficulty).toBe(0);
+
+    const corrupt = '{"version":4,"broken":';
+    m.data.set(CAREER_PROFILE_KEY, corrupt);
+    const writesBefore = m.totalWrites();
+    const store = new CareerStore(m.storage, clock);
+
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.status).toBe('recovery-required');
+    expect(store.saved).toBe(false);
+    expect(store.recovery).toEqual({
+      reason: 'corrupt',
+      sourceKey: CAREER_PROFILE_KEY,
+      corruptRaw: corrupt,
+      backupAvailable: true,
+    });
+    expect(store.view.callsign).toBe('');
+    expect(m.totalWrites()).toBe(writesBefore);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+
+    expect(store.restoreBackup()).toBe(true);
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.loadStatus).toBe('ready');
+    expect(store.recovery).toBeNull();
+    expect(store.lastError).toBeNull();
+    expect(store.view.callsign).toBe('Пилот');
+    expect(store.view.difficulty).toBe(0);
+    expect(saved(m).callsign).toBe('Пилот');
+    expect(saved(m).difficulty).toBe(0);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw1);
+    expect(m.ops.slice(-2)).toEqual(['set:' + CAREER_QUARANTINE_KEY, 'set:' + CAREER_PROFILE_KEY]);
+
+    store.setCallsign('Ветеран');
+    expect(saved(m).callsign).toBe('Ветеран');
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Пилот');
+  });
+
+  it('offers a valid backup when the primary disappeared, without writing until restored', () => {
+    const m = memory();
+    const seed = new CareerStore(m.storage, clock);
+    seed.setCallsign('Пилот');
+    seed.setDifficulty(1);
+    expect(m.data.has(CAREER_BACKUP_KEY)).toBe(true);
+    m.data.delete(CAREER_PROFILE_KEY);
+    const writesBefore = m.totalWrites();
+
+    const store = new CareerStore(m.storage, clock);
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.status).toBe('recovery-required');
+    expect(store.saved).toBe(false);
+    expect(store.recovery).toEqual({
+      reason: 'missing-primary',
+      sourceKey: CAREER_PROFILE_KEY,
+      corruptRaw: null,
+      backupAvailable: true,
+    });
+    expect(m.totalWrites()).toBe(writesBefore);
+    expect(m.data.has(CAREER_PROFILE_KEY)).toBe(false);
+
+    expect(store.restoreBackup()).toBe(true);
+    expect(store.saved).toBe(true);
+    expect(saved(m).callsign).toBe('Пилот');
+    expect(saved(m).difficulty).toBe(0);
+    expect(m.data.has(CAREER_QUARANTINE_KEY)).toBe(false);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Пилот');
+  });
+
+  it('rejects an invalid backup without touching primary or backup, and still boots fresh when only a backup is invalid', () => {
+    for (const badBackup of ['{oops', JSON.stringify({ version: 3 }), JSON.stringify({ version: 4 })]) {
+      const corrupt = '{primary';
+      const m = memory({ [CAREER_PROFILE_KEY]: corrupt, [CAREER_BACKUP_KEY]: badBackup });
+      const store = new CareerStore(m.storage, clock);
+
+      expect(store.loadStatus).toBe('recovery-required');
+      expect(store.recovery?.backupAvailable).toBe(false);
+      expect(store.restoreBackup()).toBe(false);
+      expect(store.saved).toBe(false);
+      expect(store.status).toBe('recovery-required');
+      expect(store.lastError?.code).toBe('invalid-backup');
+      expect(store.lastError?.key).toBe(CAREER_BACKUP_KEY);
+      expect(m.totalWrites()).toBe(0);
+      expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+      expect(m.data.get(CAREER_BACKUP_KEY)).toBe(badBackup);
+      expect(store.view.callsign).toBe('');
+    }
+
+    const m = memory({ [CAREER_BACKUP_KEY]: '{oops' });
+    const store = new CareerStore(m.storage, clock);
+    expect(store.loadStatus).toBe('ready');
+    expect(store.status).toBe('saved');
+    expect(store.saved).toBe(true);
+    expect(saved(m).version).toBe(4);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe('{oops');
+  });
+
+  it('archives corrupt primary before an explicit import and rotates backups on ordinary imports', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+
+    expect(store.replaceProfile({ version: 3 })).toBe(false);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.totalWrites()).toBe(0);
+    expect(store.status).toBe('recovery-required');
+
+    const imported = initial();
+    imported.callsign = 'Импорт';
+    imported.credits = 4321;
+    const importedRaw: unknown = JSON.parse(JSON.stringify(imported));
+    expect(store.replaceProfile(importedRaw)).toBe(true);
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.loadStatus).toBe('ready');
+    expect(store.recovery).toBeNull();
+    expect(saved(m).callsign).toBe('Импорт');
+    expect(saved(m).credits).toBe(4321);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.ops).toEqual(['set:' + CAREER_QUARANTINE_KEY, 'set:' + CAREER_PROFILE_KEY]);
+
+    store.setCallsign('Второй');
+    const previousPrimary = m.data.get(CAREER_PROFILE_KEY);
+    if (previousPrimary === undefined) throw new Error('primary missing before normal import');
+    const another = initial();
+    another.callsign = 'Третий';
+    another.credits = 777;
+    expect(store.replaceProfile(JSON.parse(JSON.stringify(another)))).toBe(true);
+    expect(saved(m).callsign).toBe('Третий');
+    expect(saved(m).credits).toBe(777);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(previousPrimary);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Второй');
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+  });
+
+  it('keeps recovery unresolved when an import cannot be archived and then cannot be written', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+    const imported = initial();
+    imported.callsign = 'Импорт';
+    imported.credits = 1234;
+    const importedRaw: unknown = JSON.parse(JSON.stringify(imported));
+
+    m.failKey(CAREER_QUARANTINE_KEY, true);
+    expect(store.replaceProfile(importedRaw)).toBe(true);
+    expect(store.view.callsign).toBe('Импорт');
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('recovery-required');
+    expect(store.lastError?.code).toBe('archive-failed');
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.totalWrites()).toBe(0);
+
+    m.failKey(CAREER_QUARANTINE_KEY, false);
+    m.failKey(CAREER_PROFILE_KEY, true);
+    expect(store.replaceProfile(importedRaw)).toBe(true);
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('recovery-required');
+    expect(store.lastError?.code).toBe('write-failed');
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(corrupt);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+    expect(m.writes()).toBe(0);
+
+    m.failKey(CAREER_PROFILE_KEY, false);
+    expect(store.replaceProfile(importedRaw)).toBe(true);
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError).toBeNull();
+    expect(saved(m).callsign).toBe('Импорт');
+    expect(saved(m).credits).toBe(1234);
+    expect(m.data.get(CAREER_QUARANTINE_KEY)).toBe(corrupt);
+  });
+
+  it('boots in memory without writing when storage reads throw, then adopts the stored profile on explicit reload', () => {
+    const validRaw = seedRaw((p) => {
+      p.callsign = 'Ветеран';
+    });
+    const m = memory({ [CAREER_PROFILE_KEY]: validRaw });
+    m.failRead(CAREER_PROFILE_KEY, true);
+
+    const store = new CareerStore(m.storage, clock);
+    expect(store.loadStatus).toBe('storage-unavailable');
+    expect(store.status).toBe('storage-unavailable');
+    expect(store.saved).toBe(false);
+    expect(store.recovery).toBeNull();
+    expect(store.lastError?.code).toBe('read-failed');
+    expect(store.lastError?.key).toBe(CAREER_PROFILE_KEY);
+    expect(store.view.version).toBe(4);
+    expect(store.view.callsign).toBe('');
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(validRaw);
+
+    expect(store.setCallsign('Локальный')).toBe('Локальный');
+    expect(store.view.callsign).toBe('Локальный');
+    expect(store.saved).toBe(false);
+    expect(m.totalWrites()).toBe(0);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(validRaw);
+
+    m.failRead(CAREER_PROFILE_KEY, false);
+    expect(store.reloadFromStorage()).toBe(true);
+    expect(store.loadStatus).toBe('ready');
+    expect(store.status).toBe('saved');
+    expect(store.saved).toBe(true);
+    expect(store.view.callsign).toBe('Ветеран');
+    expect(store.lastError).toBeNull();
+    expect(m.totalWrites()).toBe(0);
+
+    store.setCallsign('После');
+    expect(saved(m).callsign).toBe('После');
+    expect(m.totalWrites()).toBe(2);
+  });
+
+  it('reports quota/write failures honestly without corrupting primary and retries on the next save', () => {
+    const m = memory();
+    const store = new CareerStore(m.storage, clock);
+    const raw0 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw0 === undefined) throw new Error('primary key not written');
+    m.failKey(CAREER_PROFILE_KEY, true);
+
+    expect(store.setCallsign('Пилот')).toBe('Пилот');
+    expect(store.view.callsign).toBe('Пилот');
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('write-failed');
+    expect(store.lastError?.code).toBe('write-failed');
+    expect(store.lastError?.key).toBe(CAREER_PROFILE_KEY);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(raw0);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw0);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('');
+    expect(m.writes()).toBe(1);
+
+    expect(store.setDifficulty(1)).toBe(true);
+    expect(store.status).toBe('write-failed');
+    expect(store.saved).toBe(false);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(raw0);
+    expect(m.writes()).toBe(1);
+
+    m.failKey(CAREER_PROFILE_KEY, false);
+    expect(store.setGameType('survival')).toBe(true);
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError).toBeNull();
+    expect(saved(m).callsign).toBe('Пилот');
+    expect(saved(m).difficulty).toBe(1);
+    expect(saved(m).gameType).toBe('survival');
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw0);
+    expect(m.writes()).toBe(2);
+  });
+
+  it('treats backup rotation as best-effort: primary still saves and the warning clears on the next rotation', () => {
+    const m = memory();
+    const store = new CareerStore(m.storage, clock);
+    const raw0 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw0 === undefined) throw new Error('primary key not written');
+    m.failKey(CAREER_BACKUP_KEY, true);
+
+    store.setCallsign('Пилот');
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError?.code).toBe('backup-failed');
+    expect(store.lastError?.key).toBe(CAREER_BACKUP_KEY);
+    expect(saved(m).callsign).toBe('Пилот');
+    const raw1 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw1 === undefined) throw new Error('primary key missing after save');
+    expect(raw1).not.toBe(raw0);
+    expect(m.data.has(CAREER_BACKUP_KEY)).toBe(false);
+    expect(m.backupWrites()).toBe(0);
+    expect(m.writes()).toBe(2);
+
+    m.failKey(CAREER_BACKUP_KEY, false);
+    store.setDifficulty(1);
+    expect(store.saved).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.lastError).toBeNull();
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(raw1);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Пилот');
+    expect(saved(m, CAREER_BACKUP_KEY).difficulty).toBe(0);
+    expect(saved(m).difficulty).toBe(1);
+  });
+
+  it('refuses to clobber externally modified primary, reports conflict, and can adopt the stored profile explicitly', () => {
+    const m = memory();
+    const store = new CareerStore(m.storage, clock);
+    const observed: CareerStoreStatus[] = [];
+    const unsubscribe = store.subscribe((snapshot) => observed.push(snapshot.status));
+    const raw0 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw0 === undefined) throw new Error('primary key not written');
+
+    const external = JSON.parse(raw0) as CareerProfileV4;
+    external.callsign = 'Другая';
+    external.credits = 9999;
+    const externalRaw = JSON.stringify(external);
+    m.data.set(CAREER_PROFILE_KEY, externalRaw);
+    const writesBefore = m.totalWrites();
+
+    expect(store.setCallsign('Моя')).toBe('Моя');
+    expect(store.view.callsign).toBe('Моя');
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('conflict');
+    expect(store.conflict).toEqual({ key: CAREER_PROFILE_KEY, remoteRaw: externalRaw, expectedRaw: raw0 });
+    expect(store.lastError?.code).toBe('conflict');
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalRaw);
+    expect(m.totalWrites()).toBe(writesBefore);
+    expect(m.data.has(CAREER_BACKUP_KEY)).toBe(false);
+    expect(observed).toEqual(['conflict']);
+
+    expect(store.setDifficulty(2)).toBe(true);
+    expect(store.view.difficulty).toBe(2);
+    expect(store.status).toBe('conflict');
+    expect(store.saved).toBe(false);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalRaw);
+    expect(m.totalWrites()).toBe(writesBefore);
+
+    expect(store.reloadFromStorage()).toBe(true);
+    expect(store.loadStatus).toBe('ready');
+    expect(store.status).toBe('saved');
+    expect(store.saved).toBe(true);
+    expect(store.conflict).toBeNull();
+    expect(store.lastError).toBeNull();
+    expect(store.view.callsign).toBe('Другая');
+    expect(store.view.credits).toBe(9999);
+    expect(store.view.difficulty).toBe(0);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalRaw);
+    expect(m.totalWrites()).toBe(writesBefore);
+    expect(observed.at(-1)).toBe('saved');
+
+    store.setCallsign('После');
+    expect(saved(m).callsign).toBe('После');
+    expect(saved(m).credits).toBe(9999);
+    expect(m.data.get(CAREER_BACKUP_KEY)).toBe(externalRaw);
+    expect(saved(m, CAREER_BACKUP_KEY).callsign).toBe('Другая');
+    unsubscribe();
+  });
+
+  it('re-enters recovery when the externally accepted primary is corrupt', () => {
+    const m = memory();
+    const store = new CareerStore(m.storage, clock);
+    const raw0 = m.data.get(CAREER_PROFILE_KEY);
+    if (raw0 === undefined) throw new Error('primary key not written');
+    const externalCorrupt = '{other-tab-corrupt';
+    m.data.set(CAREER_PROFILE_KEY, externalCorrupt);
+
+    store.setCallsign('Локально');
+    expect(store.status).toBe('conflict');
+    const writesBefore = m.totalWrites();
+    expect(store.reloadFromStorage()).toBe(false);
+    expect(store.loadStatus).toBe('recovery-required');
+    expect(store.status).toBe('recovery-required');
+    expect(store.conflict).toBeNull();
+    expect(store.recovery?.corruptRaw).toBe(externalCorrupt);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalCorrupt);
+    expect(m.totalWrites()).toBe(writesBefore);
+  });
+
+  it('never overwrites a primary changed by another tab while recovery resolution is pending', () => {
+    const corrupt = '{broken';
+    const m = memory({ [CAREER_PROFILE_KEY]: corrupt });
+    const store = new CareerStore(m.storage, clock);
+    const externalRaw = seedRaw((p) => {
+      p.callsign = 'Другая';
+    });
+    m.data.set(CAREER_PROFILE_KEY, externalRaw);
+    const writesBefore = m.totalWrites();
+
+    store.resetProfile();
+    expect(store.saved).toBe(false);
+    expect(store.status).toBe('conflict');
+    expect(store.conflict?.remoteRaw).toBe(externalRaw);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalRaw);
+    expect(m.data.has(CAREER_QUARANTINE_KEY)).toBe(false);
+    expect(m.totalWrites()).toBe(writesBefore);
+
+    expect(store.reloadFromStorage()).toBe(true);
+    expect(store.status).toBe('saved');
+    expect(store.view.callsign).toBe('Другая');
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(externalRaw);
   });
 });
