@@ -1,6 +1,7 @@
 import { names } from "./cast.js";
 import { normalizeGear } from "../game/equipment/equipment.js";
 import { baseGuns, models, rack } from "../game/equipment/arsenal.js";
+import { validWeaponRole } from "../game/equipment/access.js";
 import { getLevel } from "./levels.js";
 export const W = getLevel().width,
   H = 1080,
@@ -54,7 +55,15 @@ export const wrists = ["Ракета", "Дротик", "Граната", "Щит
 export const stations = ["Турель", "Ловушка", "Мина", "Купол", "Медстанция"];
 export const damageScale = baseStats.map(([, , power]) => power / 100);
 export function loadout(options = {}) {
-  const main = mainWeapons.includes(options.main) ? options.main : 0;
+  const weaponRole = validWeaponRole(options.weaponRole)
+    ? options.weaponRole
+    : undefined;
+  const slots = rack({
+    main: options.main,
+    backup: options.backup,
+    weaponRole,
+  });
+  const main = slots[0];
   const wristId =
     Number.isInteger(options.wristId) && wrists[options.wristId]
       ? options.wristId
@@ -66,7 +75,8 @@ export function loadout(options = {}) {
   return {
     main,
     models: models(options.models),
-    backup: rack({ main, backup: options.backup }).slice(3),
+    backup: slots.slice(3),
+    ...(weaponRole !== undefined ? { weaponRole } : {}),
     gear: normalizeGear(options, wristId, deviceId),
     side: 4,
     knife: 9,

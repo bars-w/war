@@ -36,6 +36,15 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
         if (w == null) {
           const g = hardware.get(id),
             removed = state.p.kit.gear[g.socket] === id;
+          if (
+            state.p.meta &&
+            !removed &&
+            g.role != null &&
+            g.role !== state.p.role
+          ) {
+            toast("Гаджет другого класса");
+            return;
+          }
           if (state.p.meta && !removed && !acquireGear(state.p, id)) {
             toast("Недостаточно кредитов");
             return;
@@ -44,7 +53,7 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
           const unlocked = !checkGear(state.p);
           complete();
           toast(
-            (unlocked ? "Свободный комплект　·　" : "") +
+            (unlocked ? "Комплект адаптирован　·　" : "") +
               (removed ? "Снято　" : "Надето　") +
               g.name,
           );
@@ -182,7 +191,7 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
     pop(
       "gadgets",
       wrist ? "Наручный гаджет" : "Установка",
-      '<p>Комплект класса отмечен значком. Другая модель того же семейства сохранит класс. При смене семейства откроется свободный комплект без школ.</p><div id="families"></div>',
+      '<p>Гаджеты закреплены за боевым классом. Для другого семейства смените класс в ангаре.</p><div id="families"></div>',
     );
     const families = wrist ? wrists : stations;
     const tips = wrist
@@ -213,6 +222,7 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
           " с</em>" +
           (state.p.role === id ? icon("check") : ""),
         () => {
+          if (state.p.meta && id !== state.p.role) return;
           const gear = { ...state.p.kit.gear };
           delete gear[socket];
           state.p.kit = loadout({ ...state.p.kit, [field]: id, gear });
@@ -220,10 +230,11 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
           persist();
           refresh();
           close();
-          if (changes) toast("Выбран свободный комплект");
+          if (changes) toast("Комплект адаптирован к классу");
         },
       );
       row.setAttribute("aria-pressed", String(state.p.kit[field] === id));
+      row.disabled = !!state.p.meta && id !== state.p.role;
       $("families").append(row);
     });
     panel.append(

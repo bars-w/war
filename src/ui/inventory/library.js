@@ -1,3 +1,4 @@
+import { permitsSlot } from "../../game/equipment/access.js";
 import { gearPrice } from "../../game/progression/meta.js";
 import { icon } from "../components/icons.js";
 import { preview } from "../components/previews.js";
@@ -208,7 +209,13 @@ export function library(
         "primary",
       );
       btn.id = "equip";
-      btn.disabled = equipped;
+      const permitted =
+        !profile?.meta ||
+        (profile.meta.owned.includes(row.ID) &&
+          permitsSlot(profile.role, slot, dest));
+      btn.disabled = equipped || !permitted;
+      if (!permitted)
+        btn.textContent = "Недоступно этому классу или не получено";
       btn.onclick = () => onEquip(row.ID, slot, dest);
       detail.append(btn);
     } else if (g) {
@@ -233,7 +240,9 @@ export function library(
         el("small", hardwareLabel(g)),
         el("strong", g.text, "gearStat"),
       );
-      const chargeOk = fitsCharge(g, kit);
+      const chargeOk =
+        fitsCharge(g, kit) &&
+        (!profile?.meta || g.role == null || g.role === profile.role);
       const compatible =
         g.socket === "mod"
           ? rack(kit)
@@ -283,7 +292,7 @@ export function library(
         detail.append(
           el(
             "small",
-            "Заменит гаджет этого типа. При несовпадении с классом включится свободный комплект.",
+            "Гаджет другого класса. Для установки выберите соответствующий класс.",
           ),
         );
       if (installed && !active)

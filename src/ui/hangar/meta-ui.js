@@ -1,3 +1,5 @@
+import { permitsSlot, rangedForRole } from "../../game/equipment/access.js";
+import { roleInfo } from "../../game/characters/classes.js";
 import { $, meter, button } from "../components/dom.js";
 import { preview } from "../components/previews.js";
 import {
@@ -100,14 +102,19 @@ export function metaViews(actions) {
   }
   function drawArmory() {
     const p = actions.p,
-      root = $("armory"),
-      f = view.family;
+      root = $("armory");
+    if (!permitsSlot(p.role, view.family, view.slot))
+      view.family = rack(p.kit)[view.slot - 1];
+    const f = view.family;
     const ids = variantIds[f],
       slot = view.slot;
     root.innerHTML =
       title(
         "Арсенал",
-        "Выбери технологию и экипируй оружие.",
+        roleInfo(p.role).name +
+          " · " +
+          rangedForRole(p.role).length +
+          " разрешённых основных семейства.",
         '<button id="armLoot">Контейнеры →</button>',
       ) +
       '<div class="meta-toolbar"><div class="slot-choices">' +
@@ -133,8 +140,10 @@ export function metaViews(actions) {
               i +
               '" ' +
               (f === i ? "selected" : "") +
+              (permitsSlot(p.role, i, slot) ? "" : " disabled") +
               ">" +
               n +
+              (permitsSlot(p.role, i, slot) ? "" : " · другой класс") +
               "</option>"
             : "",
         )

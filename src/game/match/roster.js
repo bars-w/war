@@ -1,7 +1,13 @@
 import { centerSpawn } from "../../data/levels.js";
 import { vitality, protection, loadout, damageScale } from "../../data/data.js";
 import { replenish } from "../equipment/arsenal.js";
-import { classArmor, activeRole } from "../characters/classes.js";
+import { validWeaponRole } from "../equipment/access.js";
+import {
+  classArmor,
+  activeRole,
+  careerRole,
+  classKit,
+} from "../characters/classes.js";
 import { freshEffects } from "../combat/status.js";
 import { configureRobot } from "../modes/rounds.js";
 export function createRoster({
@@ -152,7 +158,11 @@ export function createRoster({
       ),
     );
     if (i === 0 && bonus) a.bonus = { ...bonus };
-    a.role = activeRole(a.h, i ? a.wristId : bonus?.role, a);
+    const career = validWeaponRole(equipment?.weaponRole);
+    a.role = career
+      ? careerRole(a.h, i ? a.wristId : (bonus?.role ?? equipment.weaponRole))
+      : activeRole(a.h, i ? a.wristId : bonus?.role, a);
+    if (career && !(round?.siege && a.r)) Object.assign(a, classKit(a, a.role));
     a.builds = a.support = a.kills = a.deaths = a.damage = a.captures = 0;
     if (round?.siege && a.r) configureRobot(a, round);
     // The player is the main damage dealer. Friendly NPCs cover and support.

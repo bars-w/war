@@ -1,6 +1,8 @@
 import { slots, weaponItem, weaponKey } from "../data/cast.js";
 import { catalog } from "../data/catalog.mjs";
 import { model, rack } from "../game/equipment/arsenal.js";
+import { validWeaponRole } from "../game/equipment/access.js";
+import { classKit, careerRole } from "../game/characters/classes.js";
 import { loadout } from "../data/data.js";
 
 function equipment(kit, weapons) {
@@ -38,7 +40,11 @@ export function matchAssets({ level, P }) {
     ids.add("models/" + slots[a.h] + "_Distance");
     for (const kit of [
       a,
-      ...(a.bonus?.presets ?? []).map((entry) => loadout(entry.kit)),
+      ...(a.bonus?.presets ?? []).map((entry) =>
+        validWeaponRole(a.weaponRole)
+          ? classKit(entry.kit, careerRole(a.h, entry.bonus.role))
+          : loadout(entry.kit),
+      ),
     ]) {
       for (const id of equipment(kit, rack(kit))) ids.add(id);
       ids.add("models/" + catalog[22 + kit.deviceId].id);

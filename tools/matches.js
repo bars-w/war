@@ -9,10 +9,13 @@ import {
   settle,
   restore,
 } from "../src/game/progression/career.js";
+import { enableMeta } from "../src/game/progression/meta.js";
+import { permitsSlot } from "../src/game/equipment/access.js";
+import { rack } from "../src/game/equipment/arsenal.js";
 const runs = [];
 for (const [mode, rule] of Object.entries(rules))
   for (const { id } of levels) {
-    const p = freshProfile();
+    const p = enableMeta(freshProfile());
     const game = createMatch(0, undefined, p.kit, spec(p), mode, id);
     for (let n = 0; n < rule.seconds * 180 + 30; n++) {
       game.step(1 / 180, {});
@@ -27,6 +30,11 @@ for (const [mode, rule] of Object.entries(rules))
     assert.ok(
       s.P.every((a) => [a.x, a.y, a.hp, a.armor].every(Number.isFinite)),
     );
+    for (const a of s.P.filter((a) => !a.robot)) {
+      assert.equal(a.weaponRole, a.role);
+      assert.ok(rack(a).every((f, i) => permitsSlot(a.role, f, i + 1)));
+      assert.ok(rack(a).includes(a.gun));
+    }
     assert.ok(rep && Number.isFinite(rep.xp));
     assert.equal(restore(p).history[0].id, rep.id);
     runs.push([

@@ -1,3 +1,4 @@
+import { familyNames } from "../../game/equipment/arsenal.js";
 import { bindModes, formatMode } from "./modes.js";
 import { bindInventory } from "../inventory/dialogs.js";
 import { bindTransfer } from "../settings/transfer.js";
@@ -357,7 +358,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     return el;
   }
   function verifyRole() {
-    if (!checkGear(p)) toast("Свободный комплект • Снаряжение сохранено");
+    if (!checkGear(p)) toast("Выбран штурмовик • Комплект адаптирован к бойцу");
   }
   $("roleChange").onclick = () => {
     pop(
@@ -365,22 +366,15 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
       "Боевой класс",
       "<p>" +
         info[p.hero][0] +
-        '　 /　 Класс задаёт два гаджета и школы навыков. Оружие выбирайте свободно.</p><div id="roleGrid"></div>',
+        '　 /　 Класс задаёт гаджеты, школы и доступные семейства всех трёх основных оружейных слотов. Пистолет и ближний бой доступны всем.</p><div id="roleGrid"></div>',
     );
-    for (const id of [...roles.keys(), FREE]) {
+    for (const id of roles.keys()) {
       const r = roleInfo(id),
-        free = id === FREE,
-        locked = !free && !allowed(p.hero, id);
-      const equipment = free
-        ? p.custom
-          ? "Вернуть свой комплект"
-          : "Собрать свой комплект"
-        : r.schools.map((i) => schools[i][0]).join(" · ");
-      const gear = free
-        ? "Любое оружие и гаджеты"
-        : wrists[id] + "　·　" + stations[id];
+        locked = !allowed(p.hero, id);
+      const equipment = r.schools.map((i) => schools[i][0]).join(" · ");
+      const gear = wrists[id] + "　·　" + stations[id];
       const card = button(
-        free ? "roleFree" : "role" + id,
+        "role" + id,
         '<span class="roleTitle">' +
           icon(r.icon) +
           r.name +
@@ -390,14 +384,19 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
           "</b><span>" +
           gear +
           "</span><small>" +
+          r.weapons.map((w) => familyNames[w]).join(" · ") +
+          "<br>" +
           (locked ? "Недоступно для бойца «" + info[p.hero][0] + "»" : r.perk) +
           "</small>",
         () => {
+          const previous = rack(p.kit).join(",");
           if (!chooseRole(p, id)) return;
           slot = 1;
           persist();
           refresh();
           close();
+          if (previous !== rack(p.kit).join(","))
+            toast("Комплект адаптирован к классу");
         },
       );
       card.style.setProperty("--tint", r.tint);
@@ -450,7 +449,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     pop(
       "kits",
       "Комплекты",
-      "<p>При несовместимом классе сохранённое снаряжение перейдёт в свободный комплект.</p>",
+      "<p>Комплект можно надеть только бойцом, которому доступен его класс.</p>",
     );
     p.presets.forEach((entry, i) => {
       const row = document.createElement("div");
@@ -478,9 +477,10 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
         "apply" + i,
         "Надеть",
         () => {
-          useKit(p, i);
-          if (p.role !== entry.role)
-            toast("Класс недоступен • Выбран свободный комплект");
+          if (!useKit(p, i)) {
+            toast("Этот класс недоступен выбранному бойцу");
+            return;
+          }
           slot = 1;
           persist();
           refresh();
@@ -488,7 +488,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
         },
         "primary",
       );
-      use.disabled = !k;
+      use.disabled = !k || !allowed(p.hero, entry.role);
       row.append(use);
       panel.append(row);
     });
@@ -753,7 +753,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
       const presets = p.presets.flatMap((entry, i) => {
         if (!entry) return [];
         const copy = { ...p };
-        useKit(copy, i);
+        if (!useKit(copy, i)) return [];
         return [{ kit: copy.kit, bonus: spec(copy), number: i + 1 }];
       });
       return { ...spec(p), presets };

@@ -1,6 +1,6 @@
 {
   "name": "dock3d",
-  "version": "14.0.0",
+  "version": "14.1.0",
   "description": "Сектор 07 • Небесный рубеж",
   "scripts": {
     "prepare:assets": "node tools/prepare.js",

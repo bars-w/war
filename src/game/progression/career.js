@@ -26,6 +26,9 @@ import {
   classArmor,
   roles,
   chooseRole,
+  classKit,
+  careerRole,
+  normalizeCareerArmory,
 } from "../characters/classes.js";
 import { TEAM, DOMINATION, normalizeMode, rules } from "../modes/domination.js";
 
@@ -462,12 +465,18 @@ export function saveKit(p, i) {
 export function useKit(p, i) {
   if (!p.presets[i]) return false;
   const { role, kit } = p.presets[i];
-  const next = activeRole(p.hero, role, kit);
-  if (next === FREE) p.custom = null;
+  if (p.meta && !allowed(p.hero, role)) return false;
+  const next = p.meta
+    ? careerRole(p.hero, role)
+    : activeRole(p.hero, role, kit);
+  if (p.meta || next === FREE) p.custom = null;
   else if (p.role === FREE) p.custom = { ...p.kit };
   p.role = next;
   p.kit = { ...kit };
-  if (p.meta) sanitizeKit(p);
+  if (p.meta) {
+    p.kit = classKit(p.kit, next);
+    sanitizeKit(p);
+  }
   p.equipped = [...p.presets[i].equipped];
   return true;
 }
@@ -481,7 +490,7 @@ export function restore(raw) {
     !Array.isArray(raw.owned)
   )
     throw Error("Неверный формат профиля");
-  const p = initial(raw.kit);
+  const p = initial({ ...raw.kit, weaponRole: undefined });
   p.difficulty = [0, 1, 2].includes(raw.difficulty) ? raw.difficulty : 0;
   p.callsign =
     typeof raw.callsign === "string"
@@ -498,8 +507,12 @@ export function restore(raw) {
       for (let n = 0; n < num(raw.training?.[id]?.[k], 3); n++) learn(p, id, k);
   }
   p.hero = num(raw.hero, 3);
-  p.role = activeRole(p.hero, raw.role, p.kit);
-  if (p.role !== FREE && raw.custom) p.custom = loadout(raw.custom);
+  p.role =
+    raw.meta?.version === 1
+      ? careerRole(p.hero, raw.role)
+      : activeRole(p.hero, raw.role, p.kit);
+  if (p.role !== FREE && raw.custom)
+    p.custom = loadout({ ...raw.custom, weaponRole: undefined });
   for (const key of stats) p.stats[key] = num(raw.stats[key]);
   p.owned = [
     ...new Set(raw.owned.filter((n) => Number.isInteger(n) && catalog[n])),
@@ -523,8 +536,13 @@ export function restore(raw) {
     const slot = raw.presets?.[i];
     if (slot?.kit)
       p.presets[i] = {
-        role: fits(slot.role, slot.kit) ? slot.role : FREE,
-        kit: loadout(slot.kit),
+        role:
+          p.meta && roles[slot.role] && Number.isInteger(slot.role)
+            ? slot.role
+            : fits(slot.role, { ...slot.kit, weaponRole: undefined })
+              ? slot.role
+              : FREE,
+        kit: loadout({ ...slot.kit, weaponRole: undefined }),
         equipped: filter(slot.equipped),
       };
   }
@@ -564,6 +582,7 @@ export function restore(raw) {
       Boolean,
     ))
       sanitizeKit(p, kit);
+    normalizeCareerArmory(p);
     p.meta.latestMatch = Math.max(
       p.meta.latestMatch,
       ...p.history.map((r) => r.id),

@@ -1,3 +1,5 @@
+import { normalizeCareerArmory, classKit } from "../characters/classes.js";
+import { permitsSlot } from "../equipment/access.js";
 import { byId, arm, weaponSlot } from "../equipment/arsenal.js";
 import { hardware } from "../equipment/equipment.js";
 import { variantIds } from "../equipment/variants.js";
@@ -143,6 +145,7 @@ export function enableMeta(p, raw = p.meta, now = Date.now()) {
     p.meta.latestMatch = Math.max(0, ...p.history.map((r) => r.id));
   }
   for (const k of kits) sanitizeKit(p, k);
+  normalizeCareerArmory(p);
   return p;
 }
 export function sanitizeKit(p, kit = p.kit) {
@@ -159,7 +162,13 @@ export function sanitizeKit(p, kit = p.kit) {
   );
 }
 export function equipVariant(p, id, slot) {
-  if (!p.meta.owned.includes(id)) return false;
+  if (
+    !p.meta.owned.includes(id) ||
+    !byId.has(id) ||
+    !permitsSlot(p.role, weaponSlot(byId.get(id)), slot)
+  )
+    return false;
+  p.kit = classKit(p.kit, p.role);
   return arm(p.kit, id, slot);
 }
 export function gearPrice(id) {
@@ -172,6 +181,8 @@ export function gearPrice(id) {
   return 250 + 50 * Math.min(20, Math.floor(strength / 4));
 }
 export function acquireGear(p, id) {
+  const g = hardware.get(id);
+  if (!g || (g.role != null && g.role !== p.role)) return false;
   if (p.meta.gearOwned.includes(id)) return true;
   const price = gearPrice(id);
   if (price === null || p.credits < price) return false;

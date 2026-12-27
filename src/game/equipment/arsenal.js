@@ -1,3 +1,9 @@
+import {
+  RANGED,
+  rangedForRole,
+  validWeaponRole,
+  permitsSlot,
+} from "./access.js";
 import { installVariants } from "./variants.js";
 import { modifyGun } from "./equipment.js";
 import { items, weapons, itemIndex, familyNames } from "../../data/items.js";
@@ -55,14 +61,25 @@ export function replenish(a) {
   a.reload = 0;
 }
 export function rack(kit) {
+  const restricted = validWeaponRole(kit.weaponRole);
+  const families = restricted ? rangedForRole(kit.weaponRole) : RANGED;
+  const main = families.includes(kit.main) ? kit.main : families[0];
   const rest = [
-    ...new Set([...(Array.isArray(kit.backup) ? kit.backup : []), 1, 2, 0, 3]),
-  ].filter((w) => w !== kit.main && [0, 1, 2, 3, 5, 6, 7, 8].includes(w));
-  return [kit.main, 4, 9, ...rest.slice(0, 2)];
+    ...new Set([
+      ...(Array.isArray(kit.backup) ? kit.backup : []),
+      ...(restricted ? families : [1, 2, 0, 3]),
+    ]),
+  ].filter((w) => w !== main && families.includes(w));
+  return [main, 4, 9, ...rest.slice(0, 2)];
 }
 export function arm(kit, id, slot = 1) {
   if (!playable(id)) return false;
   const family = weaponSlot(byId.get(id));
+  if (
+    validWeaponRole(kit.weaponRole) &&
+    !permitsSlot(kit.weaponRole, family, slot)
+  )
+    return false;
   kit.models = [...kit.models];
   kit.models[family] = id;
   if (family !== 4 && family !== 9) {

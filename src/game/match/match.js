@@ -1,3 +1,5 @@
+import { validWeaponRole } from "../equipment/access.js";
+import { classKit, careerRole } from "../characters/classes.js";
 import { advanceProjectiles } from "../combat/projectiles.js";
 import { createRoster } from "./roster.js";
 import { newTrial, checkpoint } from "../modes/trial.js";
@@ -567,7 +569,7 @@ export function createMatch(
               ? (slots.indexOf(a.gun) + (swap === 6 ? 1 : 4)) % 5
               : swap - 1
           ];
-        if (w !== a.gun) {
+        if (slots.includes(w) && w !== a.gun) {
           a.gun = w;
           a.reload = 0;
           a.wait = a.switchTime = a.bonus?.switchDuration ?? 0.25;
@@ -628,9 +630,19 @@ export function createMatch(
           const pack = sets[a.selectedKit];
           const hp = a.hp / a.max,
             shield = a.armor / a.cap;
-          Object.assign(a, loadout(pack.kit));
+          const career = validWeaponRole(a.weaponRole);
+          const nextRole = career
+            ? careerRole(a.h, pack.bonus.role)
+            : pack.bonus.role;
+          // Real presets were validated and snapshotted in the hangar. Recheck
+          // their class before applying so a stale kit cannot bypass the rack.
+          if (career && nextRole !== pack.bonus.role) continue;
+          Object.assign(
+            a,
+            career ? classKit(pack.kit, nextRole) : loadout(pack.kit),
+          );
           a.bonus = { ...pack.bonus, presets: sets };
-          a.role = a.bonus.role;
+          a.role = nextRole;
           a.max = a.bonus.max;
           a.cap = a.bonus.cap;
           a.hp = hp * a.max;

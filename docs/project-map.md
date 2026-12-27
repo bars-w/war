@@ -18,7 +18,7 @@
 | [Карта](guides/add-map.md) | `data/levels.js`, `render/maps/` | levels, resources, v13 |
 | Облицовка и механизмы обсерватории | `render/maps/arena.js`, `gallery.js`, `cladding.js`, `observatory.js`, `rooftops.js`, `signals.js` | overview, scout, smoke |
 | Сад, грузовой кран и приборы станций | `render/maps/garden.js`, `freight.js`, `station.js` | overview, scout |
-| [Карьера, экономика и монетизация v14](systems/career-v14.md) | `game/progression/meta.js`, `career.js`, `game/equipment/variants.js`, `ui/hangar/meta-ui.js` | meta, loadout, v4, meta-smoke |
+| [Карьера, экономика и монетизация v14](systems/career-v14.md) | `game/progression/meta.js`, `career.js`, `game/equipment/variants.js`, `game/equipment/access.js`, `ui/hangar/meta-ui.js` | meta (классы и слоты), loadout, v4, meta-smoke |
 | Осмотр бойцов, камера и показ способностей | `render/hangar/inspection.js`, `showcase.js`, `platform.js` | studio, studio-smoke |
 | Экраны ангара | `ui/hangar/menu.js`, `meta-ui.js`, `meta.css`, `training.js`, `reports.js` | layout, smoke, meta-smoke |
 | Индикация боя | `ui/hud/` | smoke |

@@ -5,8 +5,21 @@ import {
   restore,
   settle,
   buy,
+  useKit,
+  saveKit,
+  spec,
 } from "../src/game/progression/career.js";
-import { byId } from "../src/game/equipment/arsenal.js";
+import { byId, rack } from "../src/game/equipment/arsenal.js";
+import {
+  allowed,
+  chooseRole,
+  checkGear,
+  FREE,
+  ASSAULT,
+  INFILTRATOR,
+} from "../src/game/characters/classes.js";
+import { CLASS_WEAPONS, permitsSlot } from "../src/game/equipment/access.js";
+import { hardware } from "../src/game/equipment/equipment.js";
 import { variantIds } from "../src/game/equipment/variants.js";
 import {
   enableMeta,
@@ -17,6 +30,7 @@ import {
   setFocus,
   craft,
   equipVariant,
+  acquireGear,
   contractClaim,
   claimTier,
   rotate,
@@ -58,6 +72,8 @@ test("focus, duplicates, guaranteed fire, no crafting fire; component debit", ()
   assert.equal(craft(p, variantIds[1][3]), false);
   assert.equal(craft(p, variantIds[1][1]), true);
   assert.equal(m.components, 200);
+  assert.equal(equipVariant(p, variantIds[1][1], 1), false);
+  assert.equal(chooseRole(p, INFILTRATOR), true);
   assert.equal(equipVariant(p, variantIds[1][1], 1), true);
   assert.equal(setFocus(p, 9), true);
   m.seconds = 5 * CRATE_SECONDS;
@@ -127,4 +143,127 @@ test("season claim, cosmetic crystal spending and period rotation", () => {
   rotate(p, Date.now() + 46 * 86400000);
   assert.equal(p.meta.season.xp, 0);
   assert.equal(p.meta.daily.progress[0], 0);
+});
+
+function verifyClassKit(p) {
+  assert.ok(allowed(p.hero ?? p.h, p.role));
+  assert.equal(p.kit?.weaponRole ?? p.weaponRole, p.role);
+  const k = p.kit ?? p;
+  assert.equal(k.wristId, p.role);
+  assert.equal(k.deviceId, p.role);
+  const slots = rack(k);
+  assert.equal(new Set(slots).size, 5);
+  for (const [i, f] of slots.entries())
+    assert.ok(permitsSlot(p.role, f, i + 1));
+}
+test("only five named classes, all five weapon slots enforced on every hero", () => {
+  const p = profile();
+  p.meta.owned = [...allVariants];
+  assert.deepEqual(CLASS_WEAPONS, [
+    [0, 2, 8, 3],
+    [1, 8, 0, 2],
+    [6, 7, 2, 0],
+    [3, 2, 0, 5],
+    [5, 8, 0, 2],
+  ]);
+  let count = 0;
+  for (let h = 0; h < 4; h++) {
+    p.hero = h;
+    checkGear(p);
+    for (let r = 0; r < 5; r++) {
+      const expected = allowed(h, r);
+      assert.equal(chooseRole(p, r), expected);
+      if (!expected) continue;
+      count++;
+      verifyClassKit(p);
+      for (let f = 0; f < 10; f++)
+        for (let slot = 1; slot <= 5; slot++) {
+          const before = JSON.stringify(p.kit);
+          assert.equal(
+            equipVariant(p, variantIds[f][0], slot),
+            permitsSlot(r, f, slot),
+          );
+          if (!permitsSlot(r, f, slot))
+            assert.equal(JSON.stringify(p.kit), before);
+          verifyClassKit(p);
+        }
+    }
+    assert.equal(chooseRole(p, FREE), false);
+  }
+  assert.equal(count, 16);
+});
+test("migration, ownership, hero fallback, gadget and preset validation", () => {
+  const p = profile();
+  p.hero = 0;
+  assert.ok(chooseRole(p, INFILTRATOR));
+  const rifle = variantIds[1][1];
+  p.meta.owned.push(rifle);
+  p.meta.mastery[rifle] = 900;
+  assert.ok(equipVariant(p, rifle, 1));
+  saveKit(p, 0);
+  p.hero = 3;
+  assert.equal(checkGear(p), false);
+  assert.equal(p.role, ASSAULT);
+  verifyClassKit(p);
+  assert.equal(p.kit.models[1], rifle);
+  assert.equal(p.meta.mastery[rifle], 900);
+  assert.equal(useKit(p, 0), false);
+  const credits = p.credits;
+  const forbidden = [...hardware.values()].find(
+    (g) => g.role === INFILTRATOR && g.socket === "wrist",
+  );
+  assert.ok(forbidden);
+  assert.equal(acquireGear(p, forbidden.id), false);
+  assert.equal(p.credits, credits);
+  p.role = FREE;
+  p.kit.weaponRole = FREE;
+  p.kit.main = 6;
+  p.kit.backup = [1, 7];
+  p.custom = { ...p.kit };
+  p.presets[1] = { role: FREE, kit: { ...p.kit }, equipped: [] };
+  const q = restore(JSON.parse(JSON.stringify(p)));
+  assert.equal(q.role, ASSAULT);
+  assert.equal(q.custom, null);
+  assert.equal(q.presets[1].role, ASSAULT);
+  assert.equal(q.kit.models[1], rifle);
+  assert.ok(q.meta.owned.includes(rifle));
+  assert.equal(q.meta.mastery[rifle], 900);
+  verifyClassKit(q);
+  assert.ok(useKit(q, 1));
+  verifyClassKit(q);
+  q.hero = 0;
+  assert.ok(useKit(q, 0));
+  assert.equal(q.role, INFILTRATOR);
+  assert.equal(q.kit.models[1], rifle);
+  verifyClassKit(q);
+  const game = createMatch(q.hero, () => {}, q.kit, spec(q), "team", "ridge");
+  for (const a of game.state.P) verifyClassKit(a);
+});
+
+test("career presets at base cannot equip a forbidden family or unavailable class", () => {
+  const p = profile(),
+    q = profile();
+  assert.ok(chooseRole(q, INFILTRATOR));
+  const game = createMatch(0, undefined, p.kit, {
+    ...spec(p),
+    presets: [
+      {
+        number: 1,
+        kit: { ...q.kit, main: 6, backup: [7, 3], wristId: 2 },
+        bonus: spec(q),
+      },
+    ],
+  });
+  const a = game.state.p;
+  game.step(1 / 180, { K: { KeyB: true } });
+  assert.equal(a.role, INFILTRATOR);
+  assert.equal(a.gun, 1);
+  verifyClassKit(a);
+  const legacy = createMatch(0, undefined, p.kit, {
+    ...spec(p),
+    presets: [{ number: 1, kit: q.kit, bonus: { ...spec(q), role: FREE } }],
+  });
+  legacy.step(1 / 180, { K: { KeyB: true } });
+  verifyClassKit(legacy.state.p);
+  assert.equal(legacy.state.p.role, ASSAULT);
 });

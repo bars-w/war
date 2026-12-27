@@ -36,9 +36,20 @@ try:
         tab(6);click("#openCrate");assert page.locator("#dropDone").is_visible()
         click("#dropDone")
         assert profile()["meta"]["seconds"]==0 and len(profile()["meta"]["owned"])==11
-        tab(5);page.select_option("#weaponFamily","1");click('[data-craft="299111"]')
+        tab(5)
+        assert page.locator('#weaponFamily option[value="1"]').is_disabled()
+        tab(1);click("#roleChange")
+        assert page.locator("#roleGrid button").count()==5
+        assert page.locator("#roleFree").count()==0
+        click("#role1");tab(5)
+        page.select_option("#weaponFamily","1");click('[data-craft="299111"]')
         click('[data-equip="299111"]')
         assert profile()["kit"]["models"][1]==299111 and profile()["meta"]["components"]==0
+        tab(1);click("#roleChange");click("#role0");click("#wristId")
+        assert page.locator("#family1").is_disabled() and page.locator("#family0").is_enabled()
+        click("#close");tab(5)
+        assert page.locator('#weaponFamily option[value="1"]').is_disabled()
+        assert profile()["kit"]["models"][1]==299111 and profile()["role"]==0
         tab(7);click('[data-tier="1"]');assert 1 in profile()["meta"]["season"]["claimed"]
         tab(4);click('[data-contract="0"]');assert profile()["meta"]["daily"]["claimed"][0]
         tab(3);click('[data-buy="12"]');assert 12 in profile()["owned"] and profile()["meta"]["crystals"]==0
