@@ -34,6 +34,29 @@ export function deleteGlobal(name: string): void {
   Reflect.deleteProperty(globalThis, name);
 }
 
+export function getGlobal(name: string): unknown {
+  const value: unknown = Reflect.get(globalThis, name);
+  return value;
+}
+
+export interface FakeWindow {
+  onkeydown: (event: unknown) => void;
+  onkeyup: (event: unknown) => void;
+  onblur: () => void;
+  onmouseup: (event: unknown) => void;
+  oncontextmenu: (event: unknown) => void;
+}
+
+export function fakeWindow(): FakeWindow {
+  return {
+    onkeydown: () => {},
+    onkeyup: () => {},
+    onblur: () => {},
+    onmouseup: () => {},
+    oncontextmenu: () => {},
+  };
+}
+
 /** Looks up a generated manifest entry by an asset id assembled at runtime. */
 export function assetEntry(id: string): AssetManifestEntry | undefined {
   return ASSET_MANIFEST[id as keyof typeof ASSET_MANIFEST];
