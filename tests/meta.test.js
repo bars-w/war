@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   freshProfile,
@@ -8,8 +8,8 @@ import {
   useKit,
   saveKit,
   spec,
-} from "../src/game/progression/career.js";
-import { byId, rack } from "../src/game/equipment/arsenal.js";
+} from "../src/features/career/career";
+import { byId, rack } from "../src/features/arsenal/arsenal";
 import {
   allowed,
   chooseRole,
@@ -17,10 +17,10 @@ import {
   FREE,
   ASSAULT,
   INFILTRATOR,
-} from "../src/game/characters/classes.js";
-import { CLASS_WEAPONS, permitsSlot } from "../src/game/equipment/access.js";
-import { hardware } from "../src/game/equipment/equipment.js";
-import { variantIds } from "../src/game/equipment/variants.js";
+} from "../src/features/roster/classes";
+import { CLASS_WEAPONS, permitsSlot } from "../src/features/arsenal/access";
+import { hardware } from "../src/features/arsenal/equipment";
+import { variantIds } from "../src/features/arsenal/variants";
 import {
   enableMeta,
   allVariants,
@@ -37,10 +37,10 @@ import {
   heroRank,
   CRATE_SECONDS,
   TIER_XP,
-} from "../src/game/progression/meta.js";
-import { createMatch } from "../src/game/match/match.js";
+} from "../src/features/career/meta";
+import { createMatch } from "../src/features/battle/match/match";
 
-const profile = () => enableMeta(freshProfile());
+const profile = () => enableMeta(freshProfile(), undefined, Date.now());
 test("36 curated weapons; fixed starters; same nominal DPS for chemical and energy, fire +5%", () => {
   const p = profile();
   assert.equal(allVariants.length, 36);
@@ -60,7 +60,7 @@ test("36 curated weapons; fixed starters; same nominal DPS for chemical and ener
 test("focus, duplicates, guaranteed fire, no crafting fire; component debit", () => {
   const p = profile(),
     m = p.meta;
-  assert.equal(openCrate(p), null);
+  assert.equal(openCrate(p, () => 0), null);
   m.seconds = 12 * CRATE_SECONDS;
   const drops = Array.from({ length: 12 }, () => openCrate(p, () => 0));
   assert.equal(drops[0].id, variantIds[0][1]);
@@ -89,17 +89,17 @@ test("profile round trip validates unowned models and maintains active item and 
   equipVariant(p, variantIds[0][1], 1);
   p.meta.latestMatch = 12345;
   p.meta.heroXP[0] = 1000;
-  let q = restore(JSON.parse(JSON.stringify(p)));
+  let q = restore(JSON.parse(JSON.stringify(p)), Date.now());
   assert.equal(q.kit.models[0], variantIds[0][1]);
   assert.equal(q.meta.latestMatch, 12345);
   assert.equal(heroRank(q).level, heroRank(p).level);
   p.kit.models[0] = variantIds[0][3];
-  q = restore(JSON.parse(JSON.stringify(p)));
+  q = restore(JSON.parse(JSON.stringify(p)), Date.now());
   assert.equal(q.kit.models[0], starters[0]);
 });
 test("only eligible match pays once and progresses hero, mastery, contracts and season", () => {
   const p = profile();
-  const match = createMatch(0, () => {}, p.kit, undefined, "team", "ridge");
+  const match = createMatch(0, () => {}, p.kit, undefined, "team", "ridge", undefined, undefined, { random: Math.random, now: Date.now });
   const state = match.state;
   Object.assign(state, {
     id: 20,
@@ -115,7 +115,7 @@ test("only eligible match pays once and progresses hero, mastery, contracts and 
     weaponUse: { [starters[0]]: 30 },
   });
   const before = p.credits;
-  const r = settle(p, state);
+  const r = settle(p, state, Date.now());
   assert.ok(r.meta.eligible);
   assert.equal(p.credits, before + r.credits);
   assert.equal(p.meta.seconds, 180);
@@ -123,18 +123,18 @@ test("only eligible match pays once and progresses hero, mastery, contracts and 
   assert.ok(p.meta.mastery[starters[0]] > 0);
   assert.equal(p.meta.daily.progress[0], 1);
   assert.ok(p.meta.season.xp > 0);
-  assert.equal(settle(p, state), null);
-  assert.equal(contractClaim(p, "daily", 0), true);
-  assert.equal(contractClaim(p, "daily", 0), false);
+  assert.equal(settle(p, state, Date.now()), null);
+  assert.equal(contractClaim(p, "daily", 0, Date.now()), true);
+  assert.equal(contractClaim(p, "daily", 0, Date.now()), false);
   const a = { ...state, id: 21, activeSeconds: 0 };
-  assert.equal(settle(p, a).credits, 0);
-  assert.equal(settle(p, { ...state, id: 22, gameType: "duel" }).xp, 0);
+  assert.equal(settle(p, a, Date.now()).credits, 0);
+  assert.equal(settle(p, { ...state, id: 22, gameType: "duel" }, Date.now()).xp, 0);
 });
 test("season claim, cosmetic crystal spending and period rotation", () => {
   const p = profile();
   p.meta.season.xp = 10 * TIER_XP;
-  assert.equal(claimTier(p, 10), true);
-  assert.equal(claimTier(p, 10), false);
+  assert.equal(claimTier(p, 10, Date.now()), true);
+  assert.equal(claimTier(p, 10, Date.now()), false);
   assert.equal(p.meta.crystals, 25);
   assert.equal(buy(p, 12), false);
   p.meta.crystals += 25;
@@ -221,7 +221,7 @@ test("migration, ownership, hero fallback, gadget and preset validation", () => 
   p.kit.backup = [1, 7];
   p.custom = { ...p.kit };
   p.presets[1] = { role: FREE, kit: { ...p.kit }, equipped: [] };
-  const q = restore(JSON.parse(JSON.stringify(p)));
+  const q = restore(JSON.parse(JSON.stringify(p)), Date.now());
   assert.equal(q.role, ASSAULT);
   assert.equal(q.custom, null);
   assert.equal(q.presets[1].role, ASSAULT);
@@ -236,7 +236,7 @@ test("migration, ownership, hero fallback, gadget and preset validation", () => 
   assert.equal(q.role, INFILTRATOR);
   assert.equal(q.kit.models[1], rifle);
   verifyClassKit(q);
-  const game = createMatch(q.hero, () => {}, q.kit, spec(q), "team", "ridge");
+  const game = createMatch(q.hero, () => {}, q.kit, spec(q), "team", "ridge", undefined, undefined, { random: Math.random, now: Date.now });
   for (const a of game.state.P) verifyClassKit(a);
 });
 
@@ -253,7 +253,7 @@ test("career presets at base cannot equip a forbidden family or unavailable clas
         bonus: spec(q),
       },
     ],
-  });
+  }, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   const a = game.state.p;
   game.step(1 / 180, { K: { KeyB: true } });
   assert.equal(a.role, INFILTRATOR);
@@ -262,7 +262,7 @@ test("career presets at base cannot equip a forbidden family or unavailable clas
   const legacy = createMatch(0, undefined, p.kit, {
     ...spec(p),
     presets: [{ number: 1, kit: q.kit, bonus: { ...spec(q), role: FREE } }],
-  });
+  }, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   legacy.step(1 / 180, { K: { KeyB: true } });
   verifyClassKit(legacy.state.p);
   assert.equal(legacy.state.p.role, ASSAULT);

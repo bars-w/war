@@ -1,27 +1,27 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createMatch } from "../src/game/match/match.js";
-import { levels, getLevel } from "../src/data/levels.js";
-import { navigate } from "../src/game/ai/routes.js";
+import { createMatch } from "../src/features/battle/match/match";
+import { levels, getLevel } from "../src/features/arena/config";
+import { navigate } from "../src/features/battle/ai/routes";
 import {
   freshProfile,
   settle,
   restore,
-} from "../src/game/progression/career.js";
+} from "../src/features/career/career";
 import {
   keyFor,
   saveTrial,
   readTrials,
   timeLabel,
-} from "../src/game/modes/trial.js";
-import { waypoint } from "../src/game/ai/tactics.js";
-import { inside } from "../src/game/modes/domination.js";
+} from "../src/features/battle/modes/trial";
+import { waypoint } from "../src/features/battle/ai/tactics";
+import { inside } from "../src/features/battle/modes/domination";
 
 const dt = 1 / 180;
 function run(id, h = 0, best) {
   return createMatch(h, undefined, undefined, undefined, "survival", id, [], {
     best,
-  });
+  }, { random: Math.random, now: Date.now });
 }
 function complete(m) {
   const { p, control, trial } = m.state;
@@ -68,12 +68,12 @@ for (const map of levels)
         complete(m);
         const profile = freshProfile();
         const original = structuredClone(profile);
-        assert.equal(settle(profile, m.state), null);
+        assert.equal(settle(profile, m.state, Date.now()), null);
         assert.deepEqual(profile, original);
         assert.ok(saveTrial(profile, m.state));
         assert.equal(saveTrial(profile, m.state), false);
         assert.deepEqual(
-          restore(JSON.parse(JSON.stringify(profile))).trials[keyFor(map, h)],
+          restore(JSON.parse(JSON.stringify(profile)), Date.now()).trials[keyFor(map, h)],
           trial.splits,
         );
         const time = trial.elapsed;
@@ -124,7 +124,7 @@ test("Import rejects unrecognized, partial and corrupted route records", () => {
   };
   assert.deepEqual(readTrials(data), { "ridge-0": [2, 5, 8] });
   assert.deepEqual(
-    restore({ ...freshProfile(), trials: undefined }).trials,
+    restore({ ...freshProfile(), trials: undefined }, Date.now()).trials,
     {},
   );
 });

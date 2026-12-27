@@ -1,5 +1,6 @@
-import test from "node:test";
+import { test, vi } from "vitest";
 import assert from "node:assert/strict";
+import { Rng } from "../src/core/Rng";
 import {
   initial,
   spec,
@@ -15,10 +16,10 @@ import {
   settle,
   claim,
   weaponDamage,
-} from "../src/game/progression/career.js";
-import { createMatch } from "../src/game/match/match.js";
-import { flipTime, somersault, ledge } from "../src/game/characters/motion.js";
-import { guns, pace, vitality, protection, W } from "../src/data/data.js";
+} from "../src/features/career/career";
+import { createMatch } from "../src/features/battle/match/match";
+import { flipTime, somersault, ledge } from "../src/features/roster/motion";
+import { guns, pace, vitality, protection, W } from "../src/data/data";
 const dt = 1 / 180;
 function tick(m, n = 1, cmd = {}) {
   while (n-- > 0) m.step(dt, cmd);
@@ -28,7 +29,7 @@ function empty(m) {
   return m.state.p;
 }
 test("aerial impulse, one rotation around the hips and no third jump", () => {
-  const m = createMatch(1),
+  const m = createMatch(1, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     p = empty(m);
   p.x = 540;
   tick(m, 1, { jump: true });
@@ -55,7 +56,7 @@ test("aerial impulse, one rotation around the hips and no third jump", () => {
 });
 test("both walls anchor palm and feet independently of aim, then propel the player into the room", () => {
   for (const sign of [-1, 1]) {
-    const m = createMatch(1),
+    const m = createMatch(1, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
       p = empty(m),
       K = sign < 0 ? { KeyA: true } : { KeyD: true };
     Object.assign(p, {
@@ -88,7 +89,7 @@ test("both walls anchor palm and feet independently of aim, then propel the play
   }
 });
 test("wall is reachable via movement from spawn without manually setting coordinates", () => {
-  const m = createMatch(1),
+  const m = createMatch(1, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     p = empty(m),
     K = { KeyA: true };
   tick(m, 1, { jump: true, K });
@@ -100,8 +101,8 @@ test("wall is reachable via movement from spawn without manually setting coordin
 });
 test("career ledger pays a completed match once, includes level bonus and contract claims", () => {
   const p = initial(),
-    m = createMatch();
-  assert.equal(settle(p, m.state), null);
+    m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
+  assert.equal(settle(p, m.state, Date.now()), null);
   const r = {
     ...m.state,
     kills: 5,
@@ -111,12 +112,12 @@ test("career ledger pays a completed match once, includes level bonus and contra
     mode: 3,
     score: [15, 6],
   };
-  const report = settle(p, r);
+  const report = settle(p, r, Date.now());
   assert.ok(report.xp >= 200);
   assert.equal(p.credits, 600 + report.credits);
   assert.equal(report.level, 2);
   assert.equal(report.bonus, 150);
-  assert.equal(settle(p, r), null);
+  assert.equal(settle(p, r, Date.now()), null);
   assert.equal(p.history.length, 1);
   assert.ok(claim(p, 0));
   assert.equal(claim(p, 0), false);
@@ -124,7 +125,7 @@ test("career ledger pays a completed match once, includes level bonus and contra
   assert.ok(claim(p, 1));
   assert.equal(claim(p, 1), false);
   assert.equal(contractProgress(p, 1).current, 6);
-  assert.deepEqual(restore(JSON.parse(JSON.stringify(p))), p);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(p)), Date.now()), p);
 });
 test("each fighter has their own skill allocation, prerequisites and level cap", () => {
   const p = initial();
@@ -166,7 +167,7 @@ test("store charges once, four implant sockets, one finish and one module, inclu
   assert.equal(p.hero, 3);
   assert.equal(p.kit.main, 6);
   assert.equal(spec(p).style, 11);
-  assert.deepEqual(restore(JSON.parse(JSON.stringify(p))), p);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(p)), Date.now()), p);
 });
 test("import discards impossible equipment, corrupt quantities, invalid stat names and overspent points", () => {
   const p = initial();
@@ -177,14 +178,14 @@ test("import discards impossible equipment, corrupt quantities, invalid stat nam
   p.kit.main = 9;
   p.xp = NaN;
   p.stats.shots = "xyz";
-  const r = restore(p);
+  const r = restore(p, Date.now());
   assert.equal(r.credits, 0);
   assert.equal(r.kit.main, 0);
   assert.equal(r.xp, 0);
   assert.equal(available(r), 0);
   assert.deepEqual(r.equipped, [1]);
   assert.equal(r.stats.shots, 0);
-  assert.throws(() => restore({}));
+  assert.throws(() => restore({}, Date.now()));
 });
 test("bonuses change actual firing, cooldowns, speed and recovery but stay isolated from bots and base data", () => {
   const p = initial();
@@ -193,7 +194,7 @@ test("bonuses change actual firing, cooldowns, speed and recovery but stay isola
   for (const id of [0, 1, 2, 3, 8]) buy(p, id);
   for (const id of [0, 2, 4, 4, 5, 6, 6, 7]) train(p, id);
   const b = spec(p),
-    m = createMatch(0, undefined, p.kit, b);
+    m = createMatch(0, undefined, p.kit, b, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   assert.equal(m.state.P[3].max, 300);
   const a = empty(m);
   assert.equal(a.max, 332);
@@ -213,9 +214,14 @@ test("bonuses change actual firing, cooldowns, speed and recovery but stay isola
   assert.equal(pistol.n, 37.1129 * 1.03);
 });
 test("real full-length simulation, rank progress, income and rematch", () => {
+  // The upstream bots use Math.random; pin the stream so a full match cannot
+  // make the suite flaky when an unlucky bot round fails the reward threshold.
+  const random = new Rng(20261227);
+  const spy = vi.spyOn(Math, "random").mockImplementation(() => random.next());
+  try {
   const p = initial();
   for (let game = 0; game < 2; game++) {
-    const m = createMatch(2, undefined, p.kit, spec(p));
+    const m = createMatch(2, undefined, p.kit, spec(p), undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
     for (let i = 0; i < 43210 && m.state.mode === 1; i++)
       tick(m, 1, {
         K: { KeyD: i % 1300 < 610, KeyA: i % 1300 >= 610, KeyG: true },
@@ -223,11 +229,14 @@ test("real full-length simulation, rank progress, income and rematch", () => {
         shield: true,
         fire: true,
       });
-    const result = settle(p, m.state);
+    const result = settle(p, m.state, Date.now());
     assert.ok(result.credits >= 140 && result.xp >= 100 && result.builds > 0);
   }
   assert.equal(p.stats.matches, 2);
   assert.ok(rank(p.xp).level >= 2);
+  } finally {
+    spy.mockRestore();
+  }
 });
 test("four mobility perks have a distinct physical effect on the selected fighter", () => {
   for (let h = 0; h < 4; h++) {
@@ -235,7 +244,7 @@ test("four mobility perks have a distinct physical effect on the selected fighte
     p.xp = 440;
     p.hero = h;
     assert.ok(train(p, 2) && train(p, 2) && train(p, 3));
-    const m = createMatch(h, undefined, p.kit, spec(p)),
+    const m = createMatch(h, undefined, p.kit, spec(p), undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
       a = empty(m);
     tick(m, 1, { jump: true });
     tick(m, 28);

@@ -1,0 +1,905 @@
+{
+  "schemaVersion": 1,
+  "game": "war",
+  "generatedBy": "gamekit-v2",
+  "entrypoints": [
+    "index.html",
+    "src/app/main.ts"
+  ],
+  "features": [
+    {
+      "name": "arena",
+      "title": "arena",
+      "keywords": [
+        "arena"
+      ],
+      "files": [
+        "src/features/arena/arena.test.ts",
+        "src/features/arena/config.ts",
+        "src/features/arena/view/arena.ts",
+        "src/features/arena/view/cladding.ts",
+        "src/features/arena/view/freight.ts",
+        "src/features/arena/view/gallery.ts",
+        "src/features/arena/view/garden.ts",
+        "src/features/arena/view/ironwork.ts",
+        "src/features/arena/view/maps.types.ts",
+        "src/features/arena/view/observatory.ts",
+        "src/features/arena/view/rooftops.ts",
+        "src/features/arena/view/signals.ts",
+        "src/features/arena/view/station.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [
+        "src/features/arena/arena.test.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "name": "arsenal",
+      "title": "arsenal",
+      "keywords": [
+        "arsenal"
+      ],
+      "files": [
+        "src/features/arsenal/access.ts",
+        "src/features/arsenal/arsenal.ts",
+        "src/features/arsenal/arsenal.types.ts",
+        "src/features/arsenal/combat-stats.ts",
+        "src/features/arsenal/equipment.ts",
+        "src/features/arsenal/variants.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [],
+      "symbols": []
+    },
+    {
+      "name": "battle",
+      "title": "battle",
+      "keywords": [
+        "battle"
+      ],
+      "files": [
+        "src/features/battle/ai/bots.ts",
+        "src/features/battle/ai/routes.ts",
+        "src/features/battle/ai/tactics.ts",
+        "src/features/battle/battle.determinism.test.ts",
+        "src/features/battle/battle.system.test.ts",
+        "src/features/battle/battle.system.ts",
+        "src/features/battle/combat/ballistics.ts",
+        "src/features/battle/combat/devices.ts",
+        "src/features/battle/combat/projectiles.ts",
+        "src/features/battle/combat/status.ts",
+        "src/features/battle/match/match.ts",
+        "src/features/battle/match/model.ts",
+        "src/features/battle/match/roster.ts",
+        "src/features/battle/modes/domination.ts",
+        "src/features/battle/modes/objectives.ts",
+        "src/features/battle/modes/rounds.ts",
+        "src/features/battle/modes/trial.ts",
+        "src/features/battle/physics/camera.ts",
+        "src/features/battle/physics/physics.ts",
+        "src/features/battle/physics/solids.ts",
+        "src/features/battle/view/beacons.ts",
+        "src/features/battle/view/effects.ts",
+        "src/features/battle/view/emplacements.ts",
+        "src/features/battle/view/impact.ts"
+      ],
+      "configs": [],
+      "logic": [
+        "src/features/battle/battle.system.ts"
+      ],
+      "views": [],
+      "tests": [
+        "src/features/battle/battle.determinism.test.ts",
+        "src/features/battle/battle.system.test.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "name": "career",
+      "title": "career",
+      "keywords": [
+        "career"
+      ],
+      "files": [
+        "src/features/career/career.store.test.ts",
+        "src/features/career/career.store.ts",
+        "src/features/career/career.ts",
+        "src/features/career/career.types.ts",
+        "src/features/career/decorations.ts",
+        "src/features/career/experience.ts",
+        "src/features/career/meta.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [
+        "src/features/career/career.store.test.ts",
+        "tests/e2e/career.spec.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "name": "catalog",
+      "title": "catalog",
+      "keywords": [
+        "catalog"
+      ],
+      "files": [
+        "src/features/catalog/catalog.data.ts",
+        "src/features/catalog/catalog.generated.json",
+        "src/features/catalog/catalog.lookup.ts",
+        "src/features/catalog/catalog.types.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [],
+      "symbols": []
+    },
+    {
+      "name": "hangar",
+      "title": "hangar",
+      "keywords": [
+        "hangar"
+      ],
+      "files": [
+        "src/features/hangar/view/bay.ts",
+        "src/features/hangar/view/inspection.ts",
+        "src/features/hangar/view/platform.ts",
+        "src/features/hangar/view/showcase.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [],
+      "symbols": []
+    },
+    {
+      "name": "roster",
+      "title": "roster",
+      "keywords": [
+        "roster"
+      ],
+      "files": [
+        "src/features/roster/cast.ts",
+        "src/features/roster/classes.ts",
+        "src/features/roster/motion.ts",
+        "src/features/roster/schools.ts",
+        "src/features/roster/view/animation.ts",
+        "src/features/roster/view/droid.ts",
+        "src/features/roster/view/fighter.ts",
+        "src/features/roster/view/fitting.ts",
+        "src/features/roster/view/footwork.ts",
+        "src/features/roster/view/gear.ts",
+        "src/features/roster/view/hardware.ts",
+        "src/features/roster/view/motion.ts",
+        "src/features/roster/view/response.ts",
+        "src/features/roster/view/rig.ts",
+        "src/features/roster/view/stride.ts",
+        "src/features/roster/view/studio.ts",
+        "src/features/roster/view/sweep.ts",
+        "src/features/roster/view/types.ts"
+      ],
+      "configs": [],
+      "logic": [],
+      "views": [],
+      "tests": [],
+      "symbols": []
+    }
+  ],
+  "routes": [
+    {
+      "id": "feature-arena",
+      "feature": "arena",
+      "title": "arena",
+      "keywords": [
+        "arena"
+      ],
+      "files": [
+        "src/features/arena/arena.test.ts",
+        "src/features/arena/config.ts",
+        "src/features/arena/view/arena.ts",
+        "src/features/arena/view/cladding.ts",
+        "src/features/arena/view/freight.ts",
+        "src/features/arena/view/gallery.ts",
+        "src/features/arena/view/garden.ts",
+        "src/features/arena/view/ironwork.ts",
+        "src/features/arena/view/maps.types.ts",
+        "src/features/arena/view/observatory.ts",
+        "src/features/arena/view/rooftops.ts",
+        "src/features/arena/view/signals.ts",
+        "src/features/arena/view/station.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-arsenal",
+      "feature": "arsenal",
+      "title": "arsenal",
+      "keywords": [
+        "arsenal"
+      ],
+      "files": [
+        "src/features/arsenal/access.ts",
+        "src/features/arsenal/arsenal.ts",
+        "src/features/arsenal/arsenal.types.ts",
+        "src/features/arsenal/combat-stats.ts",
+        "src/features/arsenal/equipment.ts",
+        "src/features/arsenal/variants.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-battle",
+      "feature": "battle",
+      "title": "battle",
+      "keywords": [
+        "battle"
+      ],
+      "files": [
+        "src/features/battle/ai/bots.ts",
+        "src/features/battle/ai/routes.ts",
+        "src/features/battle/ai/tactics.ts",
+        "src/features/battle/battle.determinism.test.ts",
+        "src/features/battle/battle.system.test.ts",
+        "src/features/battle/battle.system.ts",
+        "src/features/battle/combat/ballistics.ts",
+        "src/features/battle/combat/devices.ts",
+        "src/features/battle/combat/projectiles.ts",
+        "src/features/battle/combat/status.ts",
+        "src/features/battle/match/match.ts",
+        "src/features/battle/match/model.ts",
+        "src/features/battle/match/roster.ts",
+        "src/features/battle/modes/domination.ts",
+        "src/features/battle/modes/objectives.ts",
+        "src/features/battle/modes/rounds.ts",
+        "src/features/battle/modes/trial.ts",
+        "src/features/battle/physics/camera.ts",
+        "src/features/battle/physics/physics.ts",
+        "src/features/battle/physics/solids.ts",
+        "src/features/battle/view/beacons.ts",
+        "src/features/battle/view/effects.ts",
+        "src/features/battle/view/emplacements.ts",
+        "src/features/battle/view/impact.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-career",
+      "feature": "career",
+      "title": "career",
+      "keywords": [
+        "career"
+      ],
+      "files": [
+        "src/features/career/career.store.test.ts",
+        "src/features/career/career.store.ts",
+        "src/features/career/career.ts",
+        "src/features/career/career.types.ts",
+        "src/features/career/decorations.ts",
+        "src/features/career/experience.ts",
+        "src/features/career/meta.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-catalog",
+      "feature": "catalog",
+      "title": "catalog",
+      "keywords": [
+        "catalog"
+      ],
+      "files": [
+        "src/features/catalog/catalog.data.ts",
+        "src/features/catalog/catalog.generated.json",
+        "src/features/catalog/catalog.lookup.ts",
+        "src/features/catalog/catalog.types.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-hangar",
+      "feature": "hangar",
+      "title": "hangar",
+      "keywords": [
+        "hangar"
+      ],
+      "files": [
+        "src/features/hangar/view/bay.ts",
+        "src/features/hangar/view/inspection.ts",
+        "src/features/hangar/view/platform.ts",
+        "src/features/hangar/view/showcase.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "feature-roster",
+      "feature": "roster",
+      "title": "roster",
+      "keywords": [
+        "roster"
+      ],
+      "files": [
+        "src/features/roster/cast.ts",
+        "src/features/roster/classes.ts",
+        "src/features/roster/motion.ts",
+        "src/features/roster/schools.ts",
+        "src/features/roster/view/animation.ts",
+        "src/features/roster/view/droid.ts",
+        "src/features/roster/view/fighter.ts",
+        "src/features/roster/view/fitting.ts",
+        "src/features/roster/view/footwork.ts",
+        "src/features/roster/view/gear.ts",
+        "src/features/roster/view/hardware.ts",
+        "src/features/roster/view/motion.ts",
+        "src/features/roster/view/response.ts",
+        "src/features/roster/view/rig.ts",
+        "src/features/roster/view/stride.ts",
+        "src/features/roster/view/studio.ts",
+        "src/features/roster/view/sweep.ts",
+        "src/features/roster/view/types.ts"
+      ],
+      "symbols": []
+    },
+    {
+      "id": "system-quality",
+      "feature": null,
+      "title": "Качество графики и адаптация",
+      "keywords": [
+        "адаптация",
+        "графика",
+        "качество",
+        "производительность",
+        "auto",
+        "fps",
+        "high",
+        "low",
+        "quality",
+        "ultra"
+      ],
+      "files": [
+        "src/render/quality/AdaptiveQuality.test.ts",
+        "src/render/quality/AdaptiveQuality.ts",
+        "src/render/quality/qualityProfiles.ts"
+      ],
+      "symbols": [
+        "AdaptiveQuality",
+        "QUALITY_PROFILES",
+        "QualitySettings"
+      ]
+    },
+    {
+      "id": "system-input",
+      "feature": null,
+      "title": "Управление и ввод",
+      "keywords": [
+        "ввод",
+        "джойстик",
+        "клавиатура",
+        "кнопки",
+        "сенсор",
+        "управление",
+        "input",
+        "touch"
+      ],
+      "files": [
+        "src/input/commands.ts",
+        "src/input/input.ts"
+      ],
+      "symbols": [
+        "InputManager",
+        "InputFrame",
+        "GameAction"
+      ]
+    },
+    {
+      "id": "system-ui",
+      "feature": null,
+      "title": "Интерфейс и HUD",
+      "keywords": [
+        "интерфейс",
+        "кнопка",
+        "меню",
+        "стиль",
+        "hud",
+        "ui"
+      ],
+      "files": [
+        "src/ui/components/dom.ts",
+        "src/ui/components/icons.ts",
+        "src/ui/components/previews.ts",
+        "src/ui/components/ui.types.ts",
+        "src/ui/hangar/hangar.css",
+        "src/ui/hangar/menu.css",
+        "src/ui/hangar/menu.ts",
+        "src/ui/hangar/meta-ui.ts",
+        "src/ui/hangar/meta.css",
+        "src/ui/hangar/modes.ts",
+        "src/ui/hangar/reports.ts",
+        "src/ui/hangar/training.ts",
+        "src/ui/hud/hud.ts",
+        "src/ui/hud/hud.types.ts",
+        "src/ui/hud/overlays.ts",
+        "src/ui/hud/primitives.ts",
+        "src/ui/inventory/dialogs.ts",
+        "src/ui/inventory/library.ts",
+        "src/ui/settings/transfer.ts",
+        "src/ui/shop/market.ts"
+      ],
+      "symbols": [
+        "Hud",
+        "HudState"
+      ]
+    },
+    {
+      "id": "system-platform",
+      "feature": null,
+      "title": "Платформы, сохранения и SDK-контракты",
+      "keywords": [
+        "адаптер",
+        "платформа",
+        "покупки",
+        "реклама",
+        "сохранение",
+        "сохранения",
+        "platform",
+        "sdk"
+      ],
+      "files": [
+        "src/platform/contracts/advertisement.ts",
+        "src/platform/contracts/commerce.ts",
+        "src/platform/contracts/index.ts",
+        "src/platform/contracts/platform.ts",
+        "src/platform/contracts/player.ts",
+        "src/platform/contracts/services.ts",
+        "src/platform/initialize.ts",
+        "src/platform/services/AdvertisementService.ts",
+        "src/platform/services/AuthenticationService.ts",
+        "src/platform/services/PurchaseService.ts",
+        "src/platform/services/SaveService.ts",
+        "src/platform/testing/TestPlatformAdapter.ts",
+        "src/platform/web/index.ts"
+      ],
+      "symbols": [
+        "PlatformAdapter",
+        "SaveService",
+        "AdvertisementService",
+        "PurchaseService"
+      ]
+    },
+    {
+      "id": "system-assets",
+      "feature": null,
+      "title": "Ассеты и Blender-пайплайн",
+      "keywords": [
+        "ассет",
+        "ассеты",
+        "маяк",
+        "модель",
+        "текстура",
+        "asset",
+        "assets",
+        "beacon",
+        "blender",
+        "glb"
+      ],
+      "files": [
+        "public/assets/audio/aurora.mp3",
+        "public/assets/audio/azimuth.mp3",
+        "public/assets/audio/foley.mp3",
+        "public/assets/audio/furnace.mp3",
+        "public/assets/audio/lanterns.mp3",
+        "public/assets/audio/parallax.mp3",
+        "public/assets/audio/slipstream.mp3",
+        "public/assets/fonts/OpenSans-CondBold.ttf",
+        "public/assets/fonts/OpenSans-ExtraBoldItalic.ttf",
+        "public/assets/icons/Aira.png",
+        "public/assets/icons/AP-18_Skin.png",
+        "public/assets/icons/AP-18.png",
+        "public/assets/icons/FTL-6_Skin.png",
+        "public/assets/icons/FTL-6.png",
+        "public/assets/icons/GPM-30_Skin.png",
+        "public/assets/icons/GPM-30.png",
+        "public/assets/icons/K-1_Skin.png",
+        "public/assets/icons/K-1.png",
+        "public/assets/icons/KAGE-9_Skin.png",
+        "public/assets/icons/KAGE-9.png",
+        "public/assets/icons/KSR-4_Skin.png",
+        "public/assets/icons/KSR-4.png",
+        "public/assets/icons/LP-4_Skin.png",
+        "public/assets/icons/LP-4.png",
+        "public/assets/icons/MAR-12_Skin.png",
+        "public/assets/icons/MAR-12.png",
+        "public/assets/icons/Noel.png",
+        "public/assets/icons/ORION-SR_Skin.png",
+        "public/assets/icons/ORION-SR.png",
+        "public/assets/icons/OSA-9_Skin.png",
+        "public/assets/icons/OSA-9.png",
+        "public/assets/icons/PD-9_Skin.png",
+        "public/assets/icons/PD-9.png",
+        "public/assets/icons/R-6_Skin.png",
+        "public/assets/icons/R-6.png",
+        "public/assets/icons/Ren.png",
+        "public/assets/icons/RKT-5_Skin.png",
+        "public/assets/icons/RKT-5.png",
+        "public/assets/icons/S-2_Skin.png",
+        "public/assets/icons/S-2.png",
+        "public/assets/icons/Selin.png",
+        "public/assets/icons/T-3_Skin.png",
+        "public/assets/icons/T-3.png",
+        "public/assets/icons/TS-5_Skin.png",
+        "public/assets/icons/TS-5.png",
+        "public/assets/icons/VLR-7_Skin.png",
+        "public/assets/icons/VLR-7.png",
+        "public/assets/manifest.json",
+        "public/assets/maps/map-ridge.jpg",
+        "public/assets/models/Aira_Distance.glb.gz",
+        "public/assets/models/Aira_Lite.glb.gz",
+        "public/assets/models/AP-18_Skin.glb.gz",
+        "public/assets/models/AP-18.glb.gz",
+        "public/assets/models/D-4.glb.gz",
+        "public/assets/models/FTL-6_Skin.glb.gz",
+        "public/assets/models/FTL-6.glb.gz",
+        "public/assets/models/GPM-30_Skin.glb.gz",
+        "public/assets/models/GPM-30.glb.gz",
+        "public/assets/models/K-1_Skin.glb.gz",
+        "public/assets/models/K-1.glb.gz",
+        "public/assets/models/KAGE-9_Skin.glb.gz",
+        "public/assets/models/KAGE-9.glb.gz",
+        "public/assets/models/KSR-4_Skin.glb.gz",
+        "public/assets/models/KSR-4.glb.gz",
+        "public/assets/models/LP-4_Skin.glb.gz",
+        "public/assets/models/LP-4.glb.gz",
+        "public/assets/models/M-3.glb.gz",
+        "public/assets/models/MAR-12_Skin.glb.gz",
+        "public/assets/models/MAR-12.glb.gz",
+        "public/assets/models/N-2.glb.gz",
+        "public/assets/models/Noel_Distance.glb.gz",
+        "public/assets/models/Noel_Lite.glb.gz",
+        "public/assets/models/ORION-SR_Skin.glb.gz",
+        "public/assets/models/ORION-SR.glb.gz",
+        "public/assets/models/OSA-9_Skin.glb.gz",
+        "public/assets/models/OSA-9.glb.gz",
+        "public/assets/models/PD-9_Skin.glb.gz",
+        "public/assets/models/PD-9.glb.gz",
+        "public/assets/models/R-6_Skin.glb.gz",
+        "public/assets/models/R-6.glb.gz",
+        "public/assets/models/Ren_Distance.glb.gz",
+        "public/assets/models/Ren_Lite.glb.gz",
+        "public/assets/models/RKT-5_Skin.glb.gz",
+        "public/assets/models/RKT-5.glb.gz",
+        "public/assets/models/S-2_Skin.glb.gz",
+        "public/assets/models/S-2.glb.gz",
+        "public/assets/models/S-5.glb.gz",
+        "public/assets/models/Selin_Distance.glb.gz",
+        "public/assets/models/Selin_Lite.glb.gz",
+        "public/assets/models/T-1.glb.gz",
+        "public/assets/models/T-3_Skin.glb.gz",
+        "public/assets/models/T-3.glb.gz",
+        "public/assets/models/TS-5_Skin.glb.gz",
+        "public/assets/models/TS-5.glb.gz",
+        "public/assets/models/VLR-7_Skin.glb.gz",
+        "public/assets/models/VLR-7.glb.gz",
+        "public/assets/models/WD-3.glb.gz",
+        "public/assets/models/WF-4.glb.gz",
+        "public/assets/models/WH-6.glb.gz",
+        "public/assets/models/WR-2.glb.gz",
+        "public/assets/models/WS-5.glb.gz",
+        "public/assets/textures/armor.png",
+        "public/assets/textures/hangar.png",
+        "public/assets/textures/panels.jpg",
+        "public/assets/textures/rooms.jpg",
+        "public/assets/textures/station.jpg",
+        "public/assets/textures/summit.jpg",
+        "public/assets/textures/trim.png"
+      ],
+      "symbols": []
+    }
+  ],
+  "systems": [
+    {
+      "id": "quality",
+      "title": "Качество графики и адаптация",
+      "keywords": [
+        "quality",
+        "качество",
+        "графика",
+        "производительность",
+        "fps",
+        "адаптация",
+        "auto",
+        "low",
+        "high",
+        "ultra"
+      ],
+      "files": [
+        "src/render/quality/AdaptiveQuality.test.ts",
+        "src/render/quality/AdaptiveQuality.ts",
+        "src/render/quality/qualityProfiles.ts"
+      ],
+      "symbols": [
+        "AdaptiveQuality",
+        "QUALITY_PROFILES",
+        "QualitySettings"
+      ]
+    },
+    {
+      "id": "input",
+      "title": "Управление и ввод",
+      "keywords": [
+        "input",
+        "ввод",
+        "управление",
+        "клавиатура",
+        "touch",
+        "сенсор",
+        "джойстик",
+        "кнопки"
+      ],
+      "files": [
+        "src/input/commands.ts",
+        "src/input/input.ts"
+      ],
+      "symbols": [
+        "InputManager",
+        "InputFrame",
+        "GameAction"
+      ]
+    },
+    {
+      "id": "ui",
+      "title": "Интерфейс и HUD",
+      "keywords": [
+        "ui",
+        "hud",
+        "интерфейс",
+        "меню",
+        "кнопка",
+        "стиль",
+        "hud"
+      ],
+      "files": [
+        "src/ui/components/dom.ts",
+        "src/ui/components/icons.ts",
+        "src/ui/components/previews.ts",
+        "src/ui/components/ui.types.ts",
+        "src/ui/hangar/hangar.css",
+        "src/ui/hangar/menu.css",
+        "src/ui/hangar/menu.ts",
+        "src/ui/hangar/meta-ui.ts",
+        "src/ui/hangar/meta.css",
+        "src/ui/hangar/modes.ts",
+        "src/ui/hangar/reports.ts",
+        "src/ui/hangar/training.ts",
+        "src/ui/hud/hud.ts",
+        "src/ui/hud/hud.types.ts",
+        "src/ui/hud/overlays.ts",
+        "src/ui/hud/primitives.ts",
+        "src/ui/inventory/dialogs.ts",
+        "src/ui/inventory/library.ts",
+        "src/ui/settings/transfer.ts",
+        "src/ui/shop/market.ts"
+      ],
+      "symbols": [
+        "Hud",
+        "HudState"
+      ]
+    },
+    {
+      "id": "platform",
+      "title": "Платформы, сохранения и SDK-контракты",
+      "keywords": [
+        "platform",
+        "платформа",
+        "sdk",
+        "сохранение",
+        "сохранения",
+        "реклама",
+        "покупки",
+        "адаптер"
+      ],
+      "files": [
+        "src/platform/contracts/advertisement.ts",
+        "src/platform/contracts/commerce.ts",
+        "src/platform/contracts/index.ts",
+        "src/platform/contracts/platform.ts",
+        "src/platform/contracts/player.ts",
+        "src/platform/contracts/services.ts",
+        "src/platform/initialize.ts",
+        "src/platform/services/AdvertisementService.ts",
+        "src/platform/services/AuthenticationService.ts",
+        "src/platform/services/PurchaseService.ts",
+        "src/platform/services/SaveService.ts",
+        "src/platform/testing/TestPlatformAdapter.ts",
+        "src/platform/web/index.ts"
+      ],
+      "symbols": [
+        "PlatformAdapter",
+        "SaveService",
+        "AdvertisementService",
+        "PurchaseService"
+      ]
+    },
+    {
+      "id": "assets",
+      "title": "Ассеты и Blender-пайплайн",
+      "keywords": [
+        "asset",
+        "assets",
+        "ассет",
+        "ассеты",
+        "модель",
+        "glb",
+        "blender",
+        "текстура",
+        "маяк",
+        "beacon"
+      ],
+      "files": [
+        "public/assets/audio/aurora.mp3",
+        "public/assets/audio/azimuth.mp3",
+        "public/assets/audio/foley.mp3",
+        "public/assets/audio/furnace.mp3",
+        "public/assets/audio/lanterns.mp3",
+        "public/assets/audio/parallax.mp3",
+        "public/assets/audio/slipstream.mp3",
+        "public/assets/fonts/OpenSans-CondBold.ttf",
+        "public/assets/fonts/OpenSans-ExtraBoldItalic.ttf",
+        "public/assets/icons/Aira.png",
+        "public/assets/icons/AP-18_Skin.png",
+        "public/assets/icons/AP-18.png",
+        "public/assets/icons/FTL-6_Skin.png",
+        "public/assets/icons/FTL-6.png",
+        "public/assets/icons/GPM-30_Skin.png",
+        "public/assets/icons/GPM-30.png",
+        "public/assets/icons/K-1_Skin.png",
+        "public/assets/icons/K-1.png",
+        "public/assets/icons/KAGE-9_Skin.png",
+        "public/assets/icons/KAGE-9.png",
+        "public/assets/icons/KSR-4_Skin.png",
+        "public/assets/icons/KSR-4.png",
+        "public/assets/icons/LP-4_Skin.png",
+        "public/assets/icons/LP-4.png",
+        "public/assets/icons/MAR-12_Skin.png",
+        "public/assets/icons/MAR-12.png",
+        "public/assets/icons/Noel.png",
+        "public/assets/icons/ORION-SR_Skin.png",
+        "public/assets/icons/ORION-SR.png",
+        "public/assets/icons/OSA-9_Skin.png",
+        "public/assets/icons/OSA-9.png",
+        "public/assets/icons/PD-9_Skin.png",
+        "public/assets/icons/PD-9.png",
+        "public/assets/icons/R-6_Skin.png",
+        "public/assets/icons/R-6.png",
+        "public/assets/icons/Ren.png",
+        "public/assets/icons/RKT-5_Skin.png",
+        "public/assets/icons/RKT-5.png",
+        "public/assets/icons/S-2_Skin.png",
+        "public/assets/icons/S-2.png",
+        "public/assets/icons/Selin.png",
+        "public/assets/icons/T-3_Skin.png",
+        "public/assets/icons/T-3.png",
+        "public/assets/icons/TS-5_Skin.png",
+        "public/assets/icons/TS-5.png",
+        "public/assets/icons/VLR-7_Skin.png",
+        "public/assets/icons/VLR-7.png",
+        "public/assets/manifest.json",
+        "public/assets/maps/map-ridge.jpg",
+        "public/assets/models/Aira_Distance.glb.gz",
+        "public/assets/models/Aira_Lite.glb.gz",
+        "public/assets/models/AP-18_Skin.glb.gz",
+        "public/assets/models/AP-18.glb.gz",
+        "public/assets/models/D-4.glb.gz",
+        "public/assets/models/FTL-6_Skin.glb.gz",
+        "public/assets/models/FTL-6.glb.gz",
+        "public/assets/models/GPM-30_Skin.glb.gz",
+        "public/assets/models/GPM-30.glb.gz",
+        "public/assets/models/K-1_Skin.glb.gz",
+        "public/assets/models/K-1.glb.gz",
+        "public/assets/models/KAGE-9_Skin.glb.gz",
+        "public/assets/models/KAGE-9.glb.gz",
+        "public/assets/models/KSR-4_Skin.glb.gz",
+        "public/assets/models/KSR-4.glb.gz",
+        "public/assets/models/LP-4_Skin.glb.gz",
+        "public/assets/models/LP-4.glb.gz",
+        "public/assets/models/M-3.glb.gz",
+        "public/assets/models/MAR-12_Skin.glb.gz",
+        "public/assets/models/MAR-12.glb.gz",
+        "public/assets/models/N-2.glb.gz",
+        "public/assets/models/Noel_Distance.glb.gz",
+        "public/assets/models/Noel_Lite.glb.gz",
+        "public/assets/models/ORION-SR_Skin.glb.gz",
+        "public/assets/models/ORION-SR.glb.gz",
+        "public/assets/models/OSA-9_Skin.glb.gz",
+        "public/assets/models/OSA-9.glb.gz",
+        "public/assets/models/PD-9_Skin.glb.gz",
+        "public/assets/models/PD-9.glb.gz",
+        "public/assets/models/R-6_Skin.glb.gz",
+        "public/assets/models/R-6.glb.gz",
+        "public/assets/models/Ren_Distance.glb.gz",
+        "public/assets/models/Ren_Lite.glb.gz",
+        "public/assets/models/RKT-5_Skin.glb.gz",
+        "public/assets/models/RKT-5.glb.gz",
+        "public/assets/models/S-2_Skin.glb.gz",
+        "public/assets/models/S-2.glb.gz",
+        "public/assets/models/S-5.glb.gz",
+        "public/assets/models/Selin_Distance.glb.gz",
+        "public/assets/models/Selin_Lite.glb.gz",
+        "public/assets/models/T-1.glb.gz",
+        "public/assets/models/T-3_Skin.glb.gz",
+        "public/assets/models/T-3.glb.gz",
+        "public/assets/models/TS-5_Skin.glb.gz",
+        "public/assets/models/TS-5.glb.gz",
+        "public/assets/models/VLR-7_Skin.glb.gz",
+        "public/assets/models/VLR-7.glb.gz",
+        "public/assets/models/WD-3.glb.gz",
+        "public/assets/models/WF-4.glb.gz",
+        "public/assets/models/WH-6.glb.gz",
+        "public/assets/models/WR-2.glb.gz",
+        "public/assets/models/WS-5.glb.gz",
+        "public/assets/textures/armor.png",
+        "public/assets/textures/hangar.png",
+        "public/assets/textures/panels.jpg",
+        "public/assets/textures/rooms.jpg",
+        "public/assets/textures/station.jpg",
+        "public/assets/textures/summit.jpg",
+        "public/assets/textures/trim.png"
+      ],
+      "symbols": []
+    }
+  ],
+  "assets": [],
+  "configs": [
+    "config/platforms/web.json",
+    "config/quality/profiles.json",
+    "eslint.config.js",
+    "playwright.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ],
+  "tests": [
+    "src/app/WarApp.state.test.ts",
+    "src/app/WarApp.test.ts",
+    "src/assets/ResourceManager.test.ts",
+    "src/core/GameLoop.test.ts",
+    "src/core/math.test.ts",
+    "src/core/PauseState.test.ts",
+    "src/features/arena/arena.test.ts",
+    "src/features/battle/battle.determinism.test.ts",
+    "src/features/battle/battle.system.test.ts",
+    "src/features/career/career.store.test.ts",
+    "src/render/quality/AdaptiveQuality.test.ts",
+    "tests/audio.test.js",
+    "tests/classes.test.js",
+    "tests/disposal.test.js",
+    "tests/domination.test.js",
+    "tests/e2e/career.spec.ts",
+    "tests/e2e/layout.spec.ts",
+    "tests/e2e/loading.spec.ts",
+    "tests/e2e/smoke.spec.ts",
+    "tests/game.test.js",
+    "tests/input.test.js",
+    "tests/levels.test.js",
+    "tests/loadout.test.js",
+    "tests/meta.test.js",
+    "tests/motion.test.js",
+    "tests/platforms/contracts.test.ts",
+    "tests/platforms/purchase-service.test.ts",
+    "tests/platforms/save-service.test.ts",
+    "tests/reference.test.js",
+    "tests/resources.test.js",
+    "tests/studio.test.js",
+    "tests/v10.test.js",
+    "tests/v11.test.js",
+    "tests/v12.test.js",
+    "tests/v13.test.js",
+    "tests/v4.test.js",
+    "tests/v9.test.js"
+  ],
+  "aliases": {}
+}

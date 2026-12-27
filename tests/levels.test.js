@@ -1,17 +1,17 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { levels, getLevel } from "../src/data/levels.js";
-import { block, bodyHeight, collide } from "../src/game/physics/solids.js";
-import { move, hitHeight, lineOfFire } from "../src/game/physics/physics.js";
-import { navigate } from "../src/game/ai/routes.js";
-import { createMatch } from "../src/game/match/match.js";
-import { inside, DOMINATION } from "../src/game/modes/domination.js";
-import { floorY } from "../src/data/data.js";
-import { initial, restore, settle } from "../src/game/progression/career.js";
+import { levels, getLevel } from "../src/features/arena/config";
+import { block, bodyHeight, collide } from "../src/features/battle/physics/solids";
+import { move, hitHeight, lineOfFire } from "../src/features/battle/physics/physics";
+import { navigate } from "../src/features/battle/ai/routes";
+import { createMatch } from "../src/features/battle/match/match";
+import { inside, DOMINATION } from "../src/features/battle/modes/domination";
+import { floorY } from "../src/data/data";
+import { initial, restore, settle } from "../src/features/career/career";
 
 const dt = 1 / 180;
 const play = (map, h = 0) =>
-  createMatch(h, undefined, undefined, undefined, DOMINATION, map);
+  createMatch(h, undefined, undefined, undefined, DOMINATION, map, undefined, undefined, { random: Math.random, now: Date.now });
 function quiet(map, h = 0) {
   const game = play(map, h);
   for (const a of game.state.P.slice(1)) a.dead = 500;
@@ -43,11 +43,11 @@ test("map selection is isolated, validates saves, and follows a completed match"
     profile = initial();
   assert.notEqual(a.state.control.points[1], b.state.control.points[1]);
   assert.equal(getLevel("unknown").id, "ridge");
-  assert.equal(restore({ ...profile, levelId: 3 }).levelId, "ridge");
+  assert.equal(restore({ ...profile, levelId: 3 }, Date.now()).levelId, "ridge");
   profile.levelId = "ridge";
-  const result = settle(profile, { ...b.state, mode: 3, score: [180, 87] });
+  const result = settle(profile, { ...b.state, mode: 3, score: [180, 87] }, Date.now());
   assert.equal(result.levelId, "ridge");
-  assert.deepEqual(restore(JSON.parse(JSON.stringify(profile))), profile);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(profile)), Date.now()), profile);
   assert.equal(block(247, 795, 247, 825, a.state.level), true);
   assert.equal(block(247, 725, 247, 765, b.state.level), false);
 });

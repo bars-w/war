@@ -1,0 +1,944 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ResourceProgress } from '../assets/ResourceManager';
+import type { PlayOptions } from '../audio/audio.types';
+import { Rng } from '../core/Rng';
+import type { GameLoopOptions } from '../core/GameLoop';
+import type { Loadout } from '../data/data';
+import type {
+  BattleServices,
+  BattleSetup,
+  BattleSystem,
+  MatchSummary,
+} from '../features/battle/battle.system';
+import type { MatchState, TrialRun } from '../features/battle/match/model';
+import type { CareerStorage, CareerStore, CareerStoreOptions } from '../features/career/career.store';
+import type { AimFrame, InputCommands, InputFrame } from '../input/commands';
+import type { HangarBonus, HangarDeps, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
+import type { HudAim } from '../ui/hud/hud.types';
+import type { ViewCombat, ViewDraw, ViewOptions, ViewState } from './GameView.types';
+import { WarApp } from './WarApp';
+import type {
+  WarAppDeps,
+  WarAudio,
+  WarAudioScene,
+  WarCombatModule,
+  WarDom,
+  WarHudPainter,
+  WarInputHost,
+  WarLoading,
+  WarLoop,
+  WarPlatform,
+  WarResources,
+} from './WarApp.types';
+
+interface ResourceCall {
+  readonly group: string;
+  readonly ids: readonly string[];
+  readonly notify: ((progress: ResourceProgress) => void) | undefined;
+}
+
+interface BattleConfig {
+  readonly snapshot?: MatchState;
+  readonly finishAfterSteps?: number;
+}
+
+interface FakeBattle {
+  readonly battle: BattleSystem;
+  readonly setup: BattleSetup;
+  readonly services: BattleServices;
+  readonly steps: Array<{ readonly dt: number; readonly command: unknown }>;
+  disposeCount(): number;
+  finish(): void;
+}
+
+const TRIAL: TrialRun = {
+  started: true,
+  finished: false,
+  elapsed: 0,
+  splits: [],
+  best: [10, 20],
+  delta: null,
+};
+
+function makeSnapshot(trial: TrialRun | null = null, score: number[] = [3, 1]): MatchState {
+  return {
+    trial,
+    score,
+    P: [],
+    p: { jet: false, dead: 0, ground: true, h: 0, land: 0, y: 0, crouch: 0 },
+  } as unknown as MatchState;
+}
+
+interface HarnessOptions {
+  readonly seeds?: readonly number[];
+  readonly now?: number;
+  readonly battles?: readonly BattleConfig[];
+  readonly platformInit?: () => Promise<void>;
+}
+
+function createHarness(options: HarnessOptions = {}) {
+  const seeds = [...(options.seeds ?? [11, 22, 33, 44])];
+  const nowValue = options.now ?? 1_000_000;
+  const storage: CareerStorage = { getItem: () => null, setItem: () => {} };
+  const career = {} as unknown as CareerStore;
+
+  // --- platform ---------------------------------------------------------
+  const platformPause = new Set<() => void>();
+  const platformCalls = { init: 0, ready: 0 };
+  const platform: WarPlatform = {
+    async init(): Promise<void> {
+      platformCalls.init += 1;
+      await (options.platformInit ? options.platformInit() : Promise.resolve());
+    },
+    ready(): void {
+      platformCalls.ready += 1;
+    },
+    storage,
+    lifecycle: {
+      onPause(handler: () => void): () => void {
+        platformPause.add(handler);
+        return () => {
+          platformPause.delete(handler);
+        };
+      },
+    },
+    fullscreen: {
+      toggle(): Promise<void> {
+        return Promise.resolve();
+      },
+      onChange(): void {},
+    },
+  };
+
+  // --- audio ------------------------------------------------------------
+  let mute = false;
+  let audioDisposeCount = 0;
+  const audioCalls = {
+    enable: 0,
+    snd: [] as Array<{ readonly name: string; readonly options: PlayOptions | undefined }>,
+    scenes: [] as WarAudioScene[],
+    movement: [] as Array<{ readonly p: unknown; readonly phase: number | null | undefined }>,
+  };
+  const audio: WarAudio = {
+    enable(): void {
+      audioCalls.enable += 1;
+    },
+    snd(name: string, playOptions?: PlayOptions): void {
+      audioCalls.snd.push({ name, options: playOptions });
+    },
+    toggleMute(): boolean {
+      mute = !mute;
+      return mute;
+    },
+    audioScene(scene: WarAudioScene): void {
+      audioCalls.scenes.push(scene);
+    },
+    movement(p: unknown, phase?: number | null): void {
+      audioCalls.movement.push({ p, phase });
+    },
+    dispose(): void {
+      audioDisposeCount += 1;
+    },
+  };
+
+  // --- loading ----------------------------------------------------------
+  const loadingCalls = {
+    shown: [] as string[],
+    hide: 0,
+    updates: [] as ResourceProgress[],
+    failures: [] as Array<{
+      readonly error: unknown;
+      readonly again: () => void;
+      readonly back: (() => void) | null | undefined;
+    }>,
+  };
+  const loading: WarLoading = {
+    show(message: string): void {
+      loadingCalls.shown.push(message);
+    },
+    update(progress: ResourceProgress): void {
+      loadingCalls.updates.push(progress);
+    },
+    hide(): void {
+      loadingCalls.hide += 1;
+    },
+    failure(error: unknown, again: () => void, back?: (() => void) | null): void {
+      loadingCalls.failures.push({ error, again, back });
+    },
+  };
+
+  // --- resources --------------------------------------------------------
+  const resourceCalls: ResourceCall[] = [];
+  let resourceDisposeCount = 0;
+  let resourceHandler: (call: ResourceCall) => Promise<void> = (call) => {
+    call.notify?.({ done: 1, total: 1 });
+    return Promise.resolve();
+  };
+  const resources: WarResources = {
+    loadGroup(group, ids, notify): Promise<void> {
+      const call: ResourceCall = { group, ids: [...ids], notify };
+      resourceCalls.push(call);
+      return resourceHandler(call);
+    },
+    disposeAll(): void {
+      resourceDisposeCount += 1;
+    },
+  };
+
+  // --- DOM shell --------------------------------------------------------
+  let goDisabled = false;
+  let bodyLoading = false;
+  let documentHidden = false;
+  let railSelected = false;
+  let domDisposeCount = 0;
+  const tipMessages: string[] = [];
+  const listeners = {
+    poses: new Set<() => void>(),
+    lost: new Set<() => void>(),
+    restored: new Set<() => void>(),
+  };
+  const domCalls = { clearHud: 0, paintHud: 0, setBodyLoading: [] as boolean[] };
+  const fakeContext = {} as CanvasRenderingContext2D;
+  const dom: WarDom = {
+    get documentHidden(): boolean {
+      return documentHidden;
+    },
+    get goDisabled(): boolean {
+      return goDisabled;
+    },
+    isRailPreviewSelected(): boolean {
+      return railSelected;
+    },
+    setGoDisabled(disabled: boolean): void {
+      goDisabled = disabled;
+    },
+    showTip(message: string): void {
+      tipMessages.push(message);
+    },
+    setBodyLoading(active: boolean): void {
+      bodyLoading = active;
+      domCalls.setBodyLoading.push(active);
+    },
+    clearHud(): void {
+      domCalls.clearHud += 1;
+    },
+    paintHud(painter: WarHudPainter): void {
+      domCalls.paintHud += 1;
+      painter(fakeContext);
+    },
+    onPosesClick(listener: () => void): () => void {
+      listeners.poses.add(listener);
+      return () => {
+        listeners.poses.delete(listener);
+      };
+    },
+    onContextLost(listener: () => void): () => void {
+      listeners.lost.add(listener);
+      return () => {
+        listeners.lost.delete(listener);
+      };
+    },
+    onContextRestored(listener: () => void): () => void {
+      listeners.restored.add(listener);
+      return () => {
+        listeners.restored.delete(listener);
+      };
+    },
+    dispose(): void {
+      domDisposeCount += 1;
+    },
+  };
+
+  // --- input ------------------------------------------------------------
+  const inputCalls = { clear: 0, dispose: 0 };
+  const fakeCommand = {} as InputFrame;
+  const aim: AimFrame = { mx: 1, my: 2, scoreboard: false, map: false, hidden: false };
+  const inputCommands: InputCommands = {
+    press(): void {},
+    pointer(): void {},
+    release(): void {},
+    move(): void {},
+    wheel(): void {},
+    aim,
+    consume(): InputFrame {
+      return fakeCommand;
+    },
+    clear(): void {
+      inputCalls.clear += 1;
+    },
+  };
+  let inputHost: WarInputHost | undefined;
+
+  // --- loop -------------------------------------------------------------
+  const loopCalls = { starts: 0, stops: 0, running: false };
+  let loopOptions: GameLoopOptions | undefined;
+  const loop: WarLoop = {
+    start(): void {
+      if (loopCalls.running) return;
+      loopCalls.running = true;
+      loopCalls.starts += 1;
+    },
+    stop(): void {
+      loopCalls.running = false;
+      loopCalls.stops += 1;
+    },
+  };
+
+  // --- view / combat ----------------------------------------------------
+  const viewCalls: Array<{
+    readonly state: ViewState;
+    readonly time: number;
+    readonly selection: number | null;
+    readonly options: ViewOptions | undefined;
+  }> = [];
+  const prepareCalls: ViewCombat[] = [];
+  let viewThrows = false;
+  let viewCreateCount = 0;
+  let viewDisposeCount = 0;
+  const draw = (
+    state: ViewState,
+    time: number,
+    selection: number | null,
+    viewOptions?: ViewOptions,
+  ): number | undefined => {
+    viewCalls.push({ state, time, selection, options: viewOptions });
+    return selection === null ? 0.25 : undefined;
+  };
+  const view: ViewDraw = Object.assign(draw, {
+    prepare(combat: ViewCombat): void {
+      prepareCalls.push(combat);
+    },
+    dispose(): void {
+      viewDisposeCount += 1;
+    },
+  });
+  const hudCalls: Array<{
+    readonly state: MatchState;
+    readonly aim: HudAim;
+    readonly mute: boolean | undefined;
+  }> = [];
+  const drawHUD = (
+    _context: CanvasRenderingContext2D,
+    state: MatchState,
+    hudAim: HudAim,
+    hudMute?: boolean,
+  ): void => {
+    hudCalls.push({ state, aim: hudAim, mute: hudMute });
+  };
+  const combat = { drawHUD } as unknown as WarCombatModule;
+  const loadCombat = (): Promise<WarCombatModule> => Promise.resolve(combat);
+
+  // --- battle -----------------------------------------------------------
+  const battleConfigs = [...(options.battles ?? [])];
+  const battleInstances: FakeBattle[] = [];
+  const createBattle: WarAppDeps['createBattle'] = (setup, services) => {
+    const config = battleConfigs.shift() ?? {};
+    const state = config.snapshot ?? makeSnapshot();
+    let finished = false;
+    let disposals = 0;
+    const steps: Array<{ readonly dt: number; readonly command: unknown }> = [];
+    const battle: BattleSystem = {
+      snapshot: state,
+      get finished(): boolean {
+        return finished;
+      },
+      step(dt: number, command): void {
+        steps.push({ dt, command });
+        if (config.finishAfterSteps !== undefined && steps.length >= config.finishAfterSteps) finished = true;
+      },
+      summary(): MatchSummary {
+        return {} as unknown as MatchSummary;
+      },
+      dispose(): void {
+        disposals += 1;
+      },
+    };
+    battleInstances.push({
+      battle,
+      setup,
+      services,
+      steps,
+      disposeCount: () => disposals,
+      finish: () => {
+        finished = true;
+      },
+    });
+    return battle;
+  };
+  const careerCalls: Array<{ readonly storage: CareerStorage; readonly options: CareerStoreOptions }> = [];
+  const createCareer: WarAppDeps['createCareer'] = (careerStorage, careerOptions) => {
+    careerCalls.push({ storage: careerStorage, options: careerOptions });
+    return career;
+  };
+
+  // --- hangar UI --------------------------------------------------------
+  const uiState = {
+    hero: 0,
+    options: { previewSlot: 1 } as unknown as HangarViewOptions,
+    trialBest: [10, 20] as readonly number[] | undefined,
+  };
+  const kit = { main: 0 } as unknown as Loadout;
+  const bonus = { presets: [] } as unknown as HangarBonus;
+  const uiCalls = {
+    hide: 0,
+    lobby: 0,
+    pause: [] as Array<TrialRun | null>,
+    finish: [] as MatchState[],
+    setMute: [] as boolean[],
+    key: [] as string[],
+  };
+  let hangarDeps: HangarDeps | undefined;
+  let uiDisposeCount = 0;
+  const createHangar: WarAppDeps['createHangar'] = (deps) => {
+    hangarDeps = deps;
+    const ui: HangarUI = {
+      hide(): void {
+        uiCalls.hide += 1;
+      },
+      pause(trial: TrialRun | null): void {
+        uiCalls.pause.push(trial);
+      },
+      lobby(): void {
+        uiCalls.lobby += 1;
+      },
+      get trialBest(): readonly number[] | undefined {
+        return uiState.trialBest;
+      },
+      finish(state: MatchState): void {
+        uiCalls.finish.push(state);
+      },
+      setMute(value: boolean): void {
+        uiCalls.setMute.push(value);
+      },
+      get hero(): number {
+        return uiState.hero;
+      },
+      levelId: 'summit',
+      gameType: 'team',
+      history: [],
+      kit,
+      bonus,
+      get options(): HangarViewOptions {
+        return uiState.options;
+      },
+      key(code: string): void {
+        uiCalls.key.push(code);
+      },
+      dispose(): void {
+        uiDisposeCount += 1;
+      },
+    };
+    return ui;
+  };
+  const hangarAssetsCalls: Array<{
+    readonly hero: number;
+    readonly options: HangarViewOptions;
+    readonly rail: boolean;
+  }> = [];
+  const hangarAssets: WarAppDeps['hangarAssets'] = (hero, hangarOptions, rail) => {
+    hangarAssetsCalls.push({ hero, options: hangarOptions, rail });
+    return ['textures/hangar', 'models/hero' + hero, ...(rail ? ['textures/armor'] : [])];
+  };
+  const matchAssetsCalls: Readonly<MatchState>[] = [];
+  const matchAssets: WarAppDeps['matchAssets'] = (snapshot) => {
+    matchAssetsCalls.push(snapshot);
+    return ['textures/summit', 'models/match'];
+  };
+  const misc = { fonts: 0, reloads: 0 };
+
+  const deps: WarAppDeps = {
+    platform,
+    audio,
+    loading,
+    resources,
+    dom,
+    createInput(host): { commands: InputCommands; dispose(): void } {
+      inputHost = host;
+      return {
+        commands: inputCommands,
+        dispose(): void {
+          inputCalls.dispose += 1;
+        },
+      };
+    },
+    createLoop(loopOpts): WarLoop {
+      loopOptions = loopOpts;
+      return loop;
+    },
+    createView(): ViewDraw {
+      viewCreateCount += 1;
+      if (viewThrows) throw new Error('No WebGL 2 context');
+      return view;
+    },
+    loadCombat,
+    createBattle,
+    createCareer,
+    createHangar,
+    matchAssets,
+    hangarAssets,
+    installFonts(): void {
+      misc.fonts += 1;
+    },
+    now: () => nowValue,
+    randomSeed(): number {
+      const seed = seeds.shift();
+      if (seed === undefined) throw new Error('Test seed sequence exhausted');
+      return seed;
+    },
+    reload(): void {
+      misc.reloads += 1;
+    },
+  };
+  const app = new WarApp(deps);
+
+  async function flush(rounds = 20): Promise<void> {
+    for (let i = 0; i < rounds; i += 1) await Promise.resolve();
+  }
+
+  return {
+    app,
+    storage,
+    career,
+    platform,
+    platformCalls,
+    platformPause,
+    audioCalls,
+    loadingCalls,
+    resourceCalls,
+    setResourceHandler(handler: (call: ResourceCall) => Promise<void>): void {
+      resourceHandler = handler;
+    },
+    domCalls,
+    tipMessages,
+    listeners,
+    fakeContext,
+    goDisabled: () => goDisabled,
+    bodyLoading: () => bodyLoading,
+    setDocumentHidden(value: boolean): void {
+      documentHidden = value;
+    },
+    setRailSelected(value: boolean): void {
+      railSelected = value;
+    },
+    domDisposeCount: () => domDisposeCount,
+    inputCalls,
+    inputCommands,
+    inputHost: () => {
+      if (!inputHost) throw new Error('Input was not created');
+      return inputHost;
+    },
+    loopCalls,
+    loopOptions: () => {
+      if (!loopOptions) throw new Error('Loop was not created');
+      return loopOptions;
+    },
+    tick(elapsed: number): void {
+      if (loopCalls.running) loopOptions?.onTick(elapsed, 0);
+    },
+    viewCalls,
+    prepareCalls,
+    viewCreateCount: () => viewCreateCount,
+    viewDisposeCount: () => viewDisposeCount,
+    resourceDisposeCount: () => resourceDisposeCount,
+    audioDisposeCount: () => audioDisposeCount,
+    uiDisposeCount: () => uiDisposeCount,
+    setViewThrows(value: boolean): void {
+      viewThrows = value;
+    },
+    hudCalls,
+    battleConfigs,
+    battleInstances,
+    careerCalls,
+    uiState,
+    kit,
+    bonus,
+    uiCalls,
+    hangarDeps: () => {
+      if (!hangarDeps) throw new Error('Hangar was not created');
+      return hangarDeps;
+    },
+    hangarAssetsCalls,
+    matchAssetsCalls,
+    misc,
+    async flush(rounds?: number): Promise<void> {
+      await flush(rounds);
+    },
+    triggerPoses(): void {
+      for (const listener of [...listeners.poses]) listener();
+    },
+    triggerContextLost(): void {
+      for (const listener of [...listeners.lost]) listener();
+    },
+    triggerContextRestored(): void {
+      for (const listener of [...listeners.restored]) listener();
+    },
+  };
+}
+
+async function startHangar(h: ReturnType<typeof createHarness>): Promise<void> {
+  await h.app.init();
+  h.hangarDeps().onPreview();
+  await h.flush();
+  expect(h.viewCreateCount()).toBe(1);
+}
+
+async function startMatch(h: ReturnType<typeof createHarness>): Promise<void> {
+  await startHangar(h);
+  h.hangarDeps().play();
+  await h.flush();
+}
+
+describe('WarApp', () => {
+  it('boots with injected clock/RNG, loads the preview once per asset key and starts the loop once', async () => {
+    const h = createHarness({ seeds: [101, 202, 303], now: 777_000 });
+    await h.app.init();
+    expect(h.platformCalls.init).toBe(1);
+    expect(h.misc.fonts).toBe(1);
+    expect(h.careerCalls).toHaveLength(1);
+    expect(h.careerCalls[0]?.storage).toBe(h.storage);
+    const careerOptions = h.careerCalls[0]?.options;
+    expect(careerOptions?.now?.()).toBe(777_000);
+    expect(careerOptions?.random?.()).toBe(new Rng(101).next());
+    expect(h.hangarDeps().career).toBe(h.career);
+    expect(h.hangarDeps().platform).toBe(h.platform);
+    expect(h.listeners.poses.size).toBe(1);
+    expect(h.platformPause.size).toBe(1);
+    expect(h.goDisabled()).toBe(true);
+    expect(h.loopCalls.starts).toBe(0);
+    expect(h.viewCreateCount()).toBe(0);
+
+    h.hangarDeps().onPreview();
+    await h.flush();
+    expect(h.resourceCalls[0]?.group).toBe('preview');
+    expect(h.resourceCalls[0]?.ids).toEqual(['textures/hangar', 'models/hero0']);
+    expect(h.loadingCalls.shown).toEqual(['Подготовка ангара']);
+    expect(h.loadingCalls.updates).toEqual([{ done: 1, total: 1 }]);
+    expect(h.viewCreateCount()).toBe(1);
+    expect(h.loopCalls.starts).toBe(1);
+    expect(h.platformCalls.ready).toBe(1);
+    expect(h.goDisabled()).toBe(false);
+    expect(h.bodyLoading()).toBe(false);
+    expect(h.hangarAssetsCalls[0]).toMatchObject({ hero: 0, rail: false });
+
+    h.tick(1 / 60);
+    expect(h.viewCalls).toHaveLength(1);
+    expect(h.viewCalls[0]?.selection).toBe(0);
+    expect(h.domCalls.clearHud).toBe(1);
+
+    h.hangarDeps().onPreview();
+    await h.flush();
+    expect(h.resourceCalls).toHaveLength(1);
+    h.setRailSelected(true);
+    h.hangarDeps().onPreview();
+    await h.flush();
+    expect(h.resourceCalls).toHaveLength(2);
+    expect(h.resourceCalls[1]?.ids).toContain('textures/armor');
+    expect(h.viewCreateCount()).toBe(1);
+    expect(h.loopCalls.starts).toBe(1);
+    expect(h.loadingCalls.shown).toEqual(['Подготовка ангара']);
+  });
+
+  it('creates battles with fresh seeded RNG plus injected clock and steps exactly 1/180 s', async () => {
+    const h = createHarness({ seeds: [111, 222, 333], now: 555_000 });
+    await startMatch(h);
+    expect(h.loadingCalls.shown).toEqual(['Подготовка ангара', 'Подготовка боя']);
+    expect(h.battleInstances).toHaveLength(1);
+    const created = h.battleInstances[0];
+    if (!created) throw new Error('Battle missing');
+    expect(created.setup).toMatchObject({
+      hero: 0,
+      equipment: h.kit,
+      bonus: h.bonus,
+      gameType: 'team',
+      levelId: 'summit',
+      history: [],
+      course: null,
+    });
+    expect(created.services.environment?.now?.()).toBe(555_000);
+    expect(created.services.environment?.random?.()).toBe(new Rng(222).next());
+    created.services.sound?.('victory');
+    expect(h.audioCalls.snd.at(-1)?.name).toBe('victory');
+    expect(h.matchAssetsCalls[0]).toBe(created.battle.snapshot);
+    expect(h.resourceCalls.at(-1)?.group).toBe('match');
+    expect(h.resourceCalls.at(-1)?.ids).toEqual(['textures/summit', 'models/match']);
+    expect(h.prepareCalls).toHaveLength(1);
+    expect(h.audioCalls.enable).toBe(2);
+    expect(h.audioCalls.scenes).toEqual(['match']);
+    expect(h.uiCalls.hide).toBe(1);
+    expect(h.inputCalls.clear).toBe(1);
+    expect(h.goDisabled()).toBe(false);
+    expect(h.loopOptions().maxDeltaSeconds).toBe(0.12);
+
+    h.tick(0.12);
+    expect(created.steps).toHaveLength(21);
+    expect(created.steps.every((step) => step.dt === 1 / 180)).toBe(true);
+    expect(created.steps[0]?.command).toEqual(h.inputCommands.consume());
+    expect(h.viewCalls.at(-1)?.selection).toBeNull();
+    expect(h.viewCalls.at(-1)?.state).toBe(created.battle.snapshot);
+    expect(h.viewCalls.at(-1)?.time).toBe(0.12);
+    expect(h.audioCalls.movement.at(-1)).toMatchObject({ phase: 0.25 });
+    expect(h.hudCalls).toHaveLength(1);
+    expect(h.hudCalls[0]).toMatchObject({ state: created.battle.snapshot, mute: false });
+    expect(h.hudCalls[0]?.aim).toEqual(h.inputCommands.aim);
+
+    h.inputHost().toggle('Escape');
+    expect(h.audioCalls.scenes.at(-1)).toBe('pause');
+    expect(h.uiCalls.pause.at(-1)).toBeNull();
+    expect(h.inputHost().playing()).toBe(false);
+    h.tick(0.12);
+    expect(created.steps).toHaveLength(21);
+    expect(h.viewCalls).toHaveLength(1);
+
+    h.inputHost().toggle('Enter');
+    expect(h.inputHost().playing()).toBe(true);
+    expect(h.audioCalls.scenes.at(-1)).toBe('match');
+    expect(h.audioCalls.enable).toBe(3);
+    h.tick(0.12);
+    expect(created.steps).toHaveLength(43);
+    expect(created.steps.every((step) => step.dt === 1 / 180)).toBe(true);
+    expect(h.inputHost().state()).toBe(created.battle.snapshot);
+    h.inputHost().sound();
+    expect(h.uiCalls.setMute.at(-1)).toBe(true);
+  });
+
+  it('keeps the loading failure retry/cancel flow and disposes abandoned battles', async () => {
+    const h = createHarness();
+    await startHangar(h);
+    let failMatch = true;
+    h.setResourceHandler((call) => {
+      if (call.group === 'match' && failMatch) {
+        failMatch = false;
+        return Promise.reject(new Error('summit 404'));
+      }
+      call.notify?.({ done: 1, total: 1 });
+      return Promise.resolve();
+    });
+    h.hangarDeps().play();
+    await h.flush();
+    expect(h.loadingCalls.failures).toHaveLength(1);
+    expect((h.loadingCalls.failures[0]?.error as Error).message).toBe('summit 404');
+    expect(h.battleInstances[0]?.disposeCount()).toBe(1);
+    expect(h.goDisabled()).toBe(true);
+    expect(h.inputHost().playing()).toBe(false);
+
+    // A second play() while loading is rejected by the original guard.
+    h.hangarDeps().play();
+    await h.flush();
+    expect(h.battleInstances).toHaveLength(1);
+
+    h.loadingCalls.failures[0]?.again();
+    await h.flush();
+    expect(h.battleInstances).toHaveLength(2);
+    expect(h.loadingCalls.failures).toHaveLength(1);
+    expect(h.loadingCalls.shown).toEqual(['Подготовка ангара', 'Подготовка боя', 'Подготовка боя']);
+    expect(h.goDisabled()).toBe(false);
+    expect(h.uiCalls.hide).toBe(1);
+    expect(h.inputHost().playing()).toBe(true);
+    expect(h.battleInstances[1]?.disposeCount()).toBe(0);
+  });
+
+  it('cancels a failed match back to the lobby and invalidates in-flight loads', async () => {
+    const h = createHarness();
+    await startHangar(h);
+    h.setResourceHandler((call) => {
+      if (call.group === 'match') return Promise.reject(new Error('offline'));
+      return Promise.resolve();
+    });
+    h.hangarDeps().play();
+    await h.flush();
+    h.loadingCalls.failures[0]?.back?.();
+    expect(h.goDisabled()).toBe(false);
+    expect(h.audioCalls.scenes.at(-1)).toBe('lobby');
+    expect(h.uiCalls.lobby).toBe(1);
+    expect(h.inputHost().playing()).toBe(false);
+    expect(h.loadingCalls.hide).toBeGreaterThan(0);
+
+    let release: (() => void) | undefined;
+    h.setResourceHandler((call) => {
+      if (call.group !== 'match') return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    h.hangarDeps().play();
+    await h.flush();
+    expect(h.battleInstances).toHaveLength(2);
+    expect(h.prepareCalls).toHaveLength(0);
+    h.hangarDeps().leave();
+    release?.();
+    await h.flush();
+    expect(h.battleInstances[1]?.disposeCount()).toBe(1);
+    expect(h.prepareCalls).toHaveLength(0);
+    expect(h.uiCalls.hide).toBe(0);
+    expect(h.inputHost().playing()).toBe(false);
+    expect(h.uiCalls.lobby).toBe(2);
+  });
+
+  it('finishes a match with the result cue, hangar finish and final combat frame', async () => {
+    const snapshot = makeSnapshot(null, [7, 4]);
+    const h = createHarness({ battles: [{ snapshot, finishAfterSteps: 1 }], seeds: [5, 6] });
+    await startMatch(h);
+    const active = h.battleInstances[0];
+    if (!active) throw new Error('Battle missing');
+    h.tick(1 / 180);
+    expect(active.steps).toHaveLength(1);
+    expect(h.audioCalls.scenes.at(-1)).toBe('lobby');
+    expect(h.audioCalls.snd.at(-1)?.name).toBe('victory');
+    expect(h.uiCalls.finish).toEqual([snapshot]);
+    expect(active.disposeCount()).toBe(1);
+    // The finishing frame still paints combat: `playing` was sampled before mode became menu.
+    expect(h.viewCalls.at(-1)?.selection).toBeNull();
+    expect(h.hudCalls).toHaveLength(1);
+    h.tick(1 / 180);
+    expect(h.viewCalls.at(-1)?.selection).toBe(0);
+    expect(h.viewCalls.at(-1)?.state).toBe(snapshot);
+    expect(h.domCalls.clearHud).toBe(1);
+    expect(active.steps).toHaveLength(1);
+  });
+
+  it('starts the trial run with its best course and stays silent when a trial finishes', async () => {
+    const h = createHarness({
+      battles: [
+        { snapshot: makeSnapshot(TRIAL, [1, 2]) },
+        { snapshot: makeSnapshot(TRIAL), finishAfterSteps: 1 },
+      ],
+    });
+    await startMatch(h);
+    expect(h.battleInstances[0]?.setup.course).toBeNull();
+    h.uiState.trialBest = [9, 8, 7];
+    h.inputHost().toggle('KeyT');
+    await h.flush();
+    expect(h.battleInstances).toHaveLength(2);
+    expect(h.battleInstances[1]?.setup.course).toEqual({ best: [9, 8, 7] });
+    expect(h.inputHost().playing()).toBe(true);
+    const soundsBefore = h.audioCalls.snd.length;
+    h.tick(1 / 180);
+    expect(h.uiCalls.finish).toHaveLength(1);
+    expect(h.audioCalls.snd.length).toBe(soundsBefore);
+    expect(h.audioCalls.scenes.at(-1)).toBe('lobby');
+  });
+
+  it('explains WebGL view creation failure and keeps the guard disabled', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const h = createHarness();
+      await h.app.init();
+      h.setViewThrows(true);
+      h.hangarDeps().onPreview();
+      await h.flush();
+      expect(h.tipMessages.at(-1)).toBe('Для игры нужен WebGL 2. Проверьте аппаратное ускорение браузера.');
+      expect(h.goDisabled()).toBe(true);
+      expect(h.loopCalls.starts).toBe(0);
+      expect(h.platformCalls.ready).toBe(0);
+      expect(h.loadingCalls.hide).toBe(1);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      h.setViewThrows(false);
+      h.hangarDeps().onPreview();
+      await h.flush();
+      expect(h.viewCreateCount()).toBe(2);
+      expect(h.loopCalls.starts).toBe(1);
+      expect(h.goDisabled()).toBe(false);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('keeps pauseMatch idempotent and splits user/focus reasons', async () => {
+    const h = createHarness();
+    await startMatch(h);
+    h.inputHost().toggle('Escape');
+    expect(h.uiCalls.pause).toHaveLength(1);
+    h.inputHost().toggle('blur');
+    expect(h.uiCalls.pause).toHaveLength(1);
+    h.inputHost().toggle('KeyT');
+    expect(h.battleInstances).toHaveLength(1);
+    h.inputHost().toggle('Escape');
+    expect(h.inputHost().playing()).toBe(true);
+    h.triggerContextLost();
+    expect(h.uiCalls.lobby).toBe(1);
+    expect(h.tipMessages.at(-1)).toBe('Графический контекст потерян. Ожидание восстановления…');
+    expect(h.goDisabled()).toBe(true);
+    expect(h.inputHost().playing()).toBe(false);
+    const views = h.viewCalls.length;
+    h.tick(0.12);
+    expect(h.viewCalls).toHaveLength(views);
+    h.triggerContextRestored();
+    expect(h.goDisabled()).toBe(false);
+    expect(h.battleInstances[0]?.disposeCount()).toBe(2);
+  });
+
+  it('dispose is idempotent, releases owned resources and silences late callbacks', async () => {
+    const h = createHarness();
+    await startMatch(h);
+    const deps = h.hangarDeps();
+    const active = h.battleInstances[0];
+    if (!active) throw new Error('Battle missing');
+    h.app.dispose();
+    expect(h.loopCalls.stops).toBe(1);
+    expect(h.inputCalls.dispose).toBe(1);
+    expect(h.domDisposeCount()).toBe(1);
+    expect(active.disposeCount()).toBe(1);
+    expect(h.goDisabled()).toBe(true);
+    expect(h.listeners.poses.size).toBe(0);
+    expect(h.listeners.lost.size).toBe(0);
+    expect(h.listeners.restored.size).toBe(0);
+    expect(h.platformPause.size).toBe(0);
+    expect(h.loadingCalls.hide).toBeGreaterThan(0);
+    const { battleInstances, resourceCalls, viewCalls, loopCalls, uiCalls, audioCalls, inputCalls } = h;
+    const snapshot = {
+      battles: battleInstances.length,
+      resources: resourceCalls.length,
+      views: viewCalls.length,
+      starts: loopCalls.starts,
+      ui: JSON.stringify(uiCalls),
+      audio: JSON.stringify(audioCalls),
+      input: JSON.stringify(inputCalls),
+    };
+    h.app.dispose();
+    deps.play();
+    deps.leave();
+    deps.resume();
+    deps.audio();
+    deps.onPreview();
+    h.inputHost().toggle('Escape');
+    h.tick(0.12);
+    await h.flush();
+    expect({
+      battles: battleInstances.length,
+      resources: resourceCalls.length,
+      views: viewCalls.length,
+      starts: loopCalls.starts,
+      ui: JSON.stringify(uiCalls),
+      audio: JSON.stringify(audioCalls),
+      input: JSON.stringify(inputCalls),
+    }).toEqual(snapshot);
+    expect(h.loopCalls.stops).toBe(1);
+    expect(h.viewDisposeCount()).toBe(1);
+    expect(h.resourceDisposeCount()).toBe(1);
+    expect(h.audioDisposeCount()).toBe(1);
+    expect(h.uiDisposeCount()).toBe(1);
+  });
+
+  it('disposing while platform.init is pending never constructs the hangar or starts the loop', async () => {
+    let release: (() => void) | undefined;
+    const h = createHarness({
+      platformInit: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const boot = h.app.init();
+    h.app.dispose();
+    release?.();
+    await boot;
+    expect(h.careerCalls).toHaveLength(0);
+    expect(() => h.hangarDeps()).toThrow('Hangar was not created');
+    expect(h.platformPause.size).toBe(0);
+    expect(h.listeners.poses.size).toBe(0);
+    expect(h.listeners.lost.size).toBe(0);
+    expect(h.listeners.restored.size).toBe(0);
+    expect(h.viewCreateCount()).toBe(0);
+    expect(h.loopCalls.starts).toBe(0);
+    expect(h.loadingCalls.failures).toHaveLength(0);
+  });
+});

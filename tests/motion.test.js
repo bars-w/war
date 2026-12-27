@@ -1,9 +1,9 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { strideRate, landing, reloadPose, stepPose } from "../src/game/characters/motion.js";
-import { createMatch } from "../src/game/match/match.js";
-import { hitHeight, lineOfFire } from "../src/game/physics/physics.js";
-import { guns } from "../src/data/data.js";
+import { strideRate, landing, reloadPose, stepPose } from "../src/features/roster/motion";
+import { createMatch } from "../src/features/battle/match/match";
+import { hitHeight, lineOfFire } from "../src/features/battle/physics/physics";
+import { guns } from "../src/data/data";
 test("foot stays planted during support, including reverse and crouched movement", () => {
   for (const direction of [1, -1])
     for (const crouch of [0, 0.5, 1])
@@ -35,7 +35,7 @@ test("landing compresses after contact, scaled by the impact, and recovers", () 
   const max = landing({ land: 0.1752, impact: 1 });
   assert.ok(max > 0.999);
   assert.equal(landing({ land: 0.1752, impact: 0.52 }), max * 0.52);
-  const game = createMatch();
+  const game = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   const p = game.state.p;
   const rest = hitHeight(p);
   game.step(1 / 180, { jump: true });
@@ -60,7 +60,7 @@ test("reload hand holds the magazine until seated, then works the bolt", () => {
 });
 test("moving and crouching use the same weapon origin for all four loadouts", () => {
   for (let h = 0; h < 4; h++) {
-    const m = createMatch(h, undefined, { main: [0, 1, 5, 3][h] });
+    const m = createMatch(h, undefined, { main: [0, 1, 5, 3][h] }, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
     const p = m.state.p;
     for (let i = 0; i < 40; i++)
       m.step(1 / 180, { K: { KeyC: true, KeyD: true } });
@@ -75,7 +75,7 @@ test("moving and crouching use the same weapon origin for all four loadouts", ()
     }
   }
 });
-import { quality } from "../src/render/engine/quality.js";
+import { quality } from "../src/render/engine/quality";
 test("adaptive resolution ignores short dips, can be locked and never changes the HUD", () => {
   const control = { value: "auto", blur() {} },
     sizes = [];

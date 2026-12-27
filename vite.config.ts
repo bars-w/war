@@ -1,0 +1,98 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Build-time platform selection. Only the selected adapter is aliased into
+ * the bundle; no SDK is loaded at runtime by guesswork. `GAMEKIT_OUT_DIR`
+ * and `GAMEKIT_PORT` are optional overrides used by tooling and QA scripts.
+ */
+const projectRoot = import.meta.dirname;
+const platformId = process.env.GAMEKIT_PLATFORM ?? 'web';
+
+if (!/^[a-z][a-z0-9-]*$/.test(platformId)) {
+  throw new Error(`Invalid platform id: ${platformId}`);
+}
+
+const adapterPath = resolve(projectRoot, 'src/platform', platformId, 'index.ts');
+const configPath = resolve(projectRoot, 'config/platforms', `${platformId}.json`);
+if (!existsSync(adapterPath)) throw new Error(`Platform adapter not found: ${adapterPath}`);
+if (!existsSync(configPath)) throw new Error(`Platform config not found: ${configPath}`);
+
+const platformConfig: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
+const outDir = process.env.GAMEKIT_OUT_DIR ?? resolve(projectRoot, 'dist', platformId);
+const testSurface = process.env.GAMEKIT_TEST === '1';
+const previewPort = Number(process.env.GAMEKIT_PORT ?? 4173);
+
+/**
+ * Rollup/Vite 8 `manifest.json` only lists chunks. The GameKit CLI also audits
+ * which source modules entered the bundle (for build-time adapter isolation),
+ * so emit a small sorted module inventory next to the build output.
+ */
+const moduleAuditPlugin: Plugin = {
+  name: 'gamekit-module-audit',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const modules: string[] = [];
+    for (const item of Object.values(bundle)) {
+      if (item && item.type === 'chunk' && item.modules) modules.push(...Object.keys(item.modules));
+    }
+    this.emitFile({
+      type: 'asset',
+      fileName: '.vite/gamekit-modules.json',
+      source: JSON.stringify({ platformId, modules: [...new Set(modules)].sort() }, null, 2),
+    });
+  },
+};
+
+export default defineConfig({
+  root: projectRoot,
+  base: './',
+  plugins: [moduleAuditPlugin],
+  resolve: {
+    alias: {
+      '@platform': adapterPath,
+    },
+  },
+  define: {
+    __GAMEKIT_PLATFORM_ID__: JSON.stringify(platformId),
+    __GAMEKIT_PLATFORM_CONFIG__: JSON.stringify(platformConfig),
+    __GAMEKIT_TEST__: JSON.stringify(testSurface),
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 4174,
+    strictPort: true,
+    watch: {
+      // Art sources and generated QA artifacts are never browser modules.
+      ignored: [
+        '**/art/**',
+        '**/artifacts/**',
+        '**/dist/**',
+        '**/playwright-report/**',
+        '**/test-results/**',
+      ],
+    },
+  },
+  preview: {
+    host: '127.0.0.1',
+    port: previewPort,
+    strictPort: true,
+  },
+  build: {
+    outDir,
+    emptyOutDir: true,
+    target: 'es2022',
+    sourcemap: false,
+    assetsInlineLimit: 4096,
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three';
+          return undefined;
+        },
+      },
+    },
+  },
+});

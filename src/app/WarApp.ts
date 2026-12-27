@@ -1,0 +1,425 @@
+import { PauseState, type PauseReason } from '../core/PauseState';
+import { Rng } from '../core/Rng';
+import { required } from '../features/battle/match/model';
+import type { BattleSystem } from '../features/battle/battle.system';
+import type { HangarUI } from '../ui/components/ui.types';
+import type { drawHUD as DrawHUD } from '../ui/hud/hud';
+import type { ViewDraw, ViewState } from './GameView.types';
+import {
+  FIXED_STEP_SECONDS,
+  FixedStepAccumulator,
+  MAX_FRAME_SECONDS,
+  WarAppState,
+  resultCue,
+} from './WarApp.state';
+import type { WarAppDeps, WarInputBinding, WarLoop } from './WarApp.types';
+
+/**
+ * Application runtime: owns the phase/token state, hangar and battle lifetimes,
+ * fixed-step frame orchestration, pause semantics and cleanup. Browser-backed
+ * collaborators are injected by main.ts; the class itself has no module-level
+ * mutable state and can be driven by fakes in Vitest.
+ */
+export class WarApp {
+  private readonly deps: WarAppDeps;
+  private readonly state = new WarAppState();
+  private readonly pause = new PauseState();
+  private readonly accumulator = new FixedStepAccumulator(FIXED_STEP_SECONDS);
+  private readonly loop: WarLoop;
+  private readonly inputs: WarInputBinding;
+  private readonly subscriptions: Array<() => void> = [];
+  private match: BattleSystem | undefined;
+  private drawHUD: typeof DrawHUD | undefined;
+  private ui: HangarUI | undefined;
+  private render: ViewDraw | undefined;
+  private mute = false;
+  private time = 0;
+  private lost = false;
+  private disposed = false;
+  private initPromise: Promise<void> | undefined;
+
+  constructor(deps: WarAppDeps) {
+    this.deps = deps;
+    this.loop = deps.createLoop({
+      onTick: this.frame,
+      onError: this.frameFailed,
+      maxDeltaSeconds: MAX_FRAME_SECONDS,
+    });
+    this.inputs = deps.createInput({
+      toggle: (code) => {
+        this.toggle(code);
+      },
+      sound: () => {
+        this.handleAudio();
+      },
+      playing: () => this.isPlaying(),
+      state: () => this.match?.snapshot,
+    });
+    this.subscriptions.push(
+      deps.dom.onContextLost(() => {
+        this.contextLost();
+      }),
+      deps.dom.onContextRestored(() => {
+        this.contextRestored();
+      }),
+    );
+  }
+
+  /** Boots platform, fonts, career store and hangar once. Never rejects on boot errors. */
+  init(): Promise<void> {
+    if (!this.initPromise) this.initPromise = this.boot();
+    return this.initPromise;
+  }
+
+  /** Starts the RAF loop. The first successful hangar view creation calls this itself. */
+  start(): void {
+    if (this.disposed) return;
+    this.loop.start();
+  }
+
+  /** Idempotent teardown: loop, owned listeners, input handlers, battle and UI refs. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.state.dispose();
+    this.loop.stop();
+    for (const unsubscribe of this.subscriptions.splice(0)) {
+      try {
+        unsubscribe();
+      } catch (error: unknown) {
+        console.error(error);
+      }
+    }
+    try {
+      this.inputs.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    this.pause.clear();
+    const active = this.match;
+    this.match = undefined;
+    this.drawHUD = undefined;
+    try {
+      active?.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    const ui = this.ui;
+    this.ui = undefined;
+    try {
+      ui?.dispose?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    const view = this.render;
+    this.render = undefined;
+    try {
+      view?.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    try {
+      this.deps.resources.disposeAll?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    try {
+      this.deps.audio.dispose?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    this.accumulator.reset();
+    try {
+      this.deps.loading.hide();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    try {
+      this.deps.dom.setGoDisabled(true);
+      this.deps.dom.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
+  private async boot(): Promise<void> {
+    if (this.disposed) return;
+    const { dom, loading } = this.deps;
+    dom.setGoDisabled(true);
+    try {
+      await this.deps.platform.init();
+      if (this.disposed) return;
+      this.deps.installFonts();
+      const careerRandom = new Rng(this.deps.randomSeed());
+      const career = this.deps.createCareer(this.deps.platform.storage, {
+        now: () => this.deps.now(),
+        random: () => careerRandom.next(),
+      });
+      this.ui = this.deps.createHangar({
+        play: (kind) => {
+          void this.play(kind);
+        },
+        leave: () => {
+          this.leave();
+        },
+        resume: () => {
+          this.resume();
+        },
+        audio: () => {
+          this.handleAudio();
+        },
+        platform: this.deps.platform,
+        career,
+        onPreview: () => {
+          void this.onPreview();
+        },
+      });
+      this.subscriptions.push(
+        dom.onPosesClick(() => {
+          void this.onPreview();
+        }),
+        this.deps.platform.lifecycle.onPause(() => {
+          this.toggle('blur');
+        }),
+      );
+    } catch (error: unknown) {
+      if (this.disposed) return;
+      loading.failure(error, () => {
+        this.deps.reload();
+      });
+    }
+  }
+
+  private isPlaying(): boolean {
+    return this.state.mode === 'match' && !this.pause.isPaused;
+  }
+
+  private handleAudio(): void {
+    if (this.disposed) return;
+    this.mute = this.deps.audio.toggleMute();
+    required(this.ui, 'hangar UI').setMute(this.mute);
+  }
+
+  private resume(): void {
+    if (this.disposed) return;
+    this.pause.clear();
+    this.state.enterMatch();
+    this.deps.audio.enable();
+    this.deps.audio.audioScene('match');
+    this.inputs.commands.clear();
+    required(this.ui, 'hangar UI').hide();
+  }
+
+  private leave(): void {
+    if (this.disposed) return;
+    this.state.invalidate();
+    this.pause.clear();
+    this.match?.dispose();
+    this.deps.loading.hide();
+    this.deps.dom.setGoDisabled(this.lost);
+    this.deps.audio.audioScene('lobby');
+    this.state.enterMenu();
+    this.inputs.commands.clear();
+    required(this.ui, 'hangar UI').lobby();
+  }
+
+  private pauseMatch(reason: PauseReason): void {
+    if (this.disposed || this.state.mode !== 'match' || this.pause.isPaused) return;
+    this.pause.set(reason, true);
+    this.deps.audio.audioScene('pause');
+    this.inputs.commands.clear();
+    required(this.ui, 'hangar UI').pause(required(this.match, 'match').snapshot.trial);
+  }
+
+  private toggle(key: string): void {
+    if (this.disposed) return;
+    const mode = this.state.mode;
+    if (mode === 'match' && this.pause.isPaused) {
+      if (key === 'Enter' || key === 'Escape') this.resume();
+      return;
+    }
+    if (mode === 'match' && key === 'KeyT' && required(this.match, 'match').snapshot.trial) {
+      void this.play('trial');
+      return;
+    }
+    if (mode === 'menu') {
+      required(this.ui, 'hangar UI').key(key);
+    } else if (mode === 'match' && (key === 'Escape' || key === 'blur')) {
+      this.pauseMatch(key === 'blur' ? 'focus' : 'user');
+    }
+  }
+
+  private async play(kind?: 'trial'): Promise<void> {
+    if (this.disposed) return;
+    const { dom, audio, loading } = this.deps;
+    if (!this.render || this.lost || this.state.mode === 'loading' || dom.goDisabled) return;
+    audio.enable();
+    const token = this.state.beginMatchLoad();
+    loading.show('Подготовка боя');
+    dom.setGoDisabled(true);
+    let next: BattleSystem | undefined;
+    try {
+      const combat = await this.deps.loadCombat();
+      if (!this.state.isCurrent(token)) return;
+      const hangarUi = required(this.ui, 'hangar UI');
+      const rng = new Rng(this.deps.randomSeed());
+      next = this.deps.createBattle(
+        {
+          hero: hangarUi.hero,
+          equipment: hangarUi.kit,
+          bonus: hangarUi.bonus,
+          gameType: hangarUi.gameType,
+          levelId: hangarUi.levelId,
+          history: hangarUi.history,
+          course: kind === 'trial' ? { best: hangarUi.trialBest } : null,
+        },
+        {
+          sound: (cue, options) => {
+            audio.snd(cue, options);
+          },
+          environment: { random: () => rng.next(), now: () => this.deps.now() },
+        },
+      );
+      const ids = this.deps.matchAssets(next.snapshot);
+      await this.deps.resources.loadGroup('match', ids, (progress) => {
+        loading.update(progress);
+      });
+      if (!this.state.isCurrent(token)) {
+        next.dispose();
+        return;
+      }
+      required(this.render, 'render view').prepare(combat);
+      this.match = next;
+      next = undefined;
+      this.drawHUD = combat.drawHUD;
+      this.accumulator.reset();
+      dom.setGoDisabled(false);
+      loading.hide();
+      this.resume();
+      if (dom.documentHidden) this.toggle('blur');
+    } catch (error: unknown) {
+      next?.dispose();
+      if (this.state.isCurrent(token)) {
+        loading.failure(
+          error,
+          () => {
+            if (this.disposed) return;
+            this.state.enterMenu();
+            dom.setGoDisabled(false);
+            void this.play(kind);
+          },
+          () => {
+            this.leave();
+          },
+        );
+      }
+    }
+  }
+
+  private async onPreview(): Promise<void> {
+    if (this.disposed || !this.ui || this.lost || this.state.mode !== 'menu') return;
+    const hangarUi = this.ui;
+    const ids = this.deps.hangarAssets(
+      hangarUi.hero,
+      hangarUi.options,
+      this.deps.dom.isRailPreviewSelected(),
+    );
+    const key = ids.join('|');
+    if (this.state.isPreviewCurrent(key)) return;
+    const token = this.state.beginPreviewLoad();
+    const { loading } = this.deps;
+    this.deps.dom.setGoDisabled(true);
+    this.deps.dom.setBodyLoading(true);
+    if (!this.render) loading.show('Подготовка ангара');
+    try {
+      await this.deps.resources.loadGroup('preview', ids, (progress) => {
+        loading.update(progress);
+      });
+      if (!this.state.isCurrent(token)) return;
+      if (!this.render) {
+        try {
+          this.render = this.deps.createView();
+        } catch (error: unknown) {
+          console.error(error);
+          loading.hide();
+          this.deps.dom.showTip('Для игры нужен WebGL 2. Проверьте аппаратное ускорение браузера.');
+          return;
+        }
+        this.start();
+        this.deps.platform.ready();
+      }
+      if (this.disposed) return;
+      this.state.completePreview(token, key);
+      this.deps.dom.setGoDisabled(false);
+      this.deps.dom.setBodyLoading(false);
+      loading.hide();
+    } catch (error: unknown) {
+      if (this.state.isCurrent(token)) {
+        loading.failure(error, () => {
+          void this.onPreview();
+        });
+      }
+    }
+  }
+
+  private contextLost(): void {
+    if (this.disposed) return;
+    this.lost = true;
+    this.leave();
+    this.deps.dom.setGoDisabled(true);
+    this.deps.dom.showTip('Графический контекст потерян. Ожидание восстановления…');
+  }
+
+  private contextRestored(): void {
+    if (this.disposed) return;
+    this.lost = false;
+    this.deps.dom.setGoDisabled(false);
+    this.leave();
+  }
+
+  private readonly frame = (elapsed: number): void => {
+    if (this.disposed) return;
+    const mode = this.state.mode;
+    const playing = mode === 'match' && !this.pause.isPaused;
+    const render = this.render;
+    if (!this.lost && render && (playing || (mode === 'menu' && this.state.isPreviewReady))) {
+      this.time += elapsed;
+      if (playing) {
+        const active = required(this.match, 'match');
+        const steps = this.accumulator.advance(elapsed);
+        for (let i = 0; i < steps; i += 1) active.step(FIXED_STEP_SECONDS, this.inputs.commands.consume());
+        if (active.finished) {
+          this.state.enterMenu();
+          this.deps.audio.audioScene('lobby');
+          this.inputs.commands.clear();
+          const { score, trial } = active.snapshot;
+          if (!trial) this.deps.audio.snd(resultCue(score));
+          required(this.ui, 'hangar UI').finish(active.snapshot);
+          active.dispose();
+        }
+      }
+      const state: ViewState = this.match?.snapshot ?? {};
+      if (playing) {
+        const battle = required(this.match, 'match').snapshot;
+        const stride = render(battle, this.time, null);
+        this.deps.audio.movement(battle.p, stride);
+        const drawHUD = required(this.drawHUD, 'HUD painter');
+        this.deps.dom.paintHud((context) => {
+          drawHUD(context, battle, this.inputs.commands.aim, this.mute);
+        });
+      } else {
+        const hangarUi = required(this.ui, 'hangar UI');
+        render(state, this.time, hangarUi.hero, hangarUi.options);
+        this.deps.dom.clearHud();
+      }
+    }
+  };
+
+  private readonly frameFailed = (error: unknown): void => {
+    if (this.disposed) return;
+    console.error(error);
+    this.leave();
+    this.deps.dom.showTip('Ошибка графики. Сохраните профиль в настройках и перезагрузите страницу.');
+    this.deps.dom.setGoDisabled(true);
+  };
+}

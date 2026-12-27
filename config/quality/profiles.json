@@ -1,0 +1,50 @@
+{
+  "low": {
+    "label": "Низкое",
+    "maxPixelRatio": 1.0,
+    "renderScale": 0.72,
+    "shadowMapSize": 512,
+    "shadowRange": 11,
+    "particles": 0.35,
+    "anisotropy": 2,
+    "floraDetail": 0.5,
+    "glowScale": 0.72,
+    "starDensity": 0.55
+  },
+  "medium": {
+    "label": "Среднее",
+    "maxPixelRatio": 1.5,
+    "renderScale": 0.9,
+    "shadowMapSize": 1024,
+    "shadowRange": 14,
+    "particles": 0.65,
+    "anisotropy": 4,
+    "floraDetail": 1.0,
+    "glowScale": 0.88,
+    "starDensity": 0.8
+  },
+  "high": {
+    "label": "Высокое",
+    "maxPixelRatio": 2.0,
+    "renderScale": 1.0,
+    "shadowMapSize": 2048,
+    "shadowRange": 17,
+    "particles": 1.0,
+    "anisotropy": 8,
+    "floraDetail": 1.6,
+    "glowScale": 1.0,
+    "starDensity": 1.0
+  },
+  "ultra": {
+    "label": "Ультра",
+    "maxPixelRatio": 2.5,
+    "renderScale": 1.0,
+    "shadowMapSize": 4096,
+    "shadowRange": 20,
+    "particles": 1.35,
+    "anisotropy": 16,
+    "floraDetail": 2.0,
+    "glowScale": 1.12,
+    "starDensity": 1.15
+  }
+}

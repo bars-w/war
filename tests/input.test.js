@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createCommands } from "../src/input/commands.js";
+import { createCommands } from "../src/input/commands";
 
 test("input commands work without DOM, held and one-shot actions are independent", () => {
   const input = createCommands({

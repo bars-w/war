@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   initial,
@@ -8,7 +8,7 @@ import {
   saveKit,
   useKit,
   weaponDamage,
-} from "../src/game/progression/career.js";
+} from "../src/features/career/career";
 import {
   chooseRole,
   roles,
@@ -21,10 +21,10 @@ import {
   DESTROYER,
   DEFENDER,
   MEDIC,
-} from "../src/game/characters/classes.js";
-import { loadout, protection } from "../src/data/data.js";
-import { hitHeight } from "../src/game/physics/physics.js";
-import { createMatch } from "../src/game/match/match.js";
+} from "../src/features/roster/classes";
+import { loadout, protection } from "../src/data/data";
+import { hitHeight } from "../src/features/battle/physics/physics";
+import { createMatch } from "../src/features/battle/match/match";
 
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + " != " + y);
 function tick(m, n = 1, cmd = {}) {
@@ -37,7 +37,7 @@ function profile(hero, role) {
   return p;
 }
 function drill(p) {
-  const m = createMatch(p.hero, undefined, p.kit, spec(p));
+  const m = createMatch(p.hero, undefined, p.kit, spec(p), undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   m.state.p.inv = 0;
   for (const a of m.state.P.slice(1)) a.dead = 10;
   return m;
@@ -86,7 +86,7 @@ test("16 supported pairs, alternate weapons, profile and simulation agree", () =
         assert.ok(checkGear(p));
         assert.equal(activeRole(hero, id, p.kit), id);
         assert.equal(drill(p).state.p.role, id);
-        assert.deepEqual(restore(JSON.parse(JSON.stringify(p))), p);
+        assert.deepEqual(restore(JSON.parse(JSON.stringify(p)), Date.now()), p);
       }
     }
   assert.equal(count, 16);
@@ -117,14 +117,14 @@ test("v4 profiles retain gear without inferring bonuses. Invalid classes are rem
   delete p.custom;
   delete p.presets[0].role;
   delete p.stats.support;
-  const legacy = restore(p);
+  const legacy = restore(p, Date.now());
   assert.equal(legacy.role, FREE);
   assert.equal(legacy.presets[0].role, FREE);
   assert.equal(legacy.stats.support, 0);
   assert.deepEqual(legacy.kit, p.kit);
   for (const role of [3, 0, "4", {}, 12])
-    assert.equal(restore({ ...p, role }).role, FREE);
-  assert.equal(restore({ ...p, hero: 0, role: MEDIC }).role, FREE);
+    assert.equal(restore({ ...p, role }, Date.now()).role, FREE);
+  assert.equal(restore({ ...p, hero: 0, role: MEDIC }, Date.now()).role, FREE);
 });
 test("no hidden class multipliers on rifle, melee or pistol", () => {
   const p = profile(0, ASSAULT),
@@ -195,7 +195,7 @@ test("defender level one shield stacks with upgrades and has directional protect
     undefined,
     loadout({ main: 1 }),
     spec(p),
-  );
+  undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   assert.equal(differentKit.state.p.role, FREE);
   assert.equal(differentKit.state.p.cap, protection[3] + 10);
 });
@@ -221,17 +221,17 @@ test("medic counts effective team repairs once and never rewards overheal or sel
   assert.equal(repair(source, ally, 0, 500), 0);
   assert.equal(repair(source, m.state.P[3], 50, 100), 0);
   const done = { ...m.state, score: [15, 13], mode: 3 };
-  const base = settle(initial(), { ...done, support: 0 });
-  const report = settle(p, done);
+  const base = settle(initial(), { ...done, support: 0 }, Date.now());
+  const report = settle(p, done, Date.now());
   assert.equal(report.role, MEDIC);
   assert.equal(report.support, ally.cap);
   assert.equal(report.xp, base.xp + Math.round(ally.cap * 0.058604651));
   assert.equal(report.credits, base.credits + Math.floor(ally.cap / 40));
-  assert.equal(settle(p, done), null);
-  assert.deepEqual(restore(p), p);
+  assert.equal(settle(p, done, Date.now()), null);
+  assert.deepEqual(restore(p, Date.now()), p);
 });
 test("bot medic prioritizes a visible ally and stops when the shield is full", () => {
-  const m = createMatch(),
+  const m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     { p, P } = m.state;
   assert.deepEqual(
     P.slice(1).map((a) => a.role),

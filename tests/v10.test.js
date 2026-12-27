@@ -1,7 +1,7 @@
-import { systems } from "../src/game/combat/devices.js";
-import test from "node:test";
+import { systems } from "../src/features/battle/combat/devices";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { loadout } from "../src/data/data.js";
+import { loadout } from "../src/data/data";
 import {
   model,
   replenish,
@@ -9,30 +9,30 @@ import {
   playable,
   technology,
   items,
-} from "../src/game/equipment/arsenal.js";
-import { awards } from "../src/game/progression/decorations.js";
-import { freshProfile, spec, restore } from "../src/game/progression/career.js";
-import { learn } from "../src/game/characters/schools.js";
-import { chooseRole } from "../src/game/characters/classes.js";
-import { grenadeStun } from "../src/game/combat/status.js";
+} from "../src/features/arsenal/arsenal";
+import { awards } from "../src/features/career/decorations";
+import { freshProfile, spec, restore } from "../src/features/career/career";
+import { learn } from "../src/features/roster/schools";
+import { chooseRole } from "../src/features/roster/classes";
+import { grenadeStun } from "../src/features/battle/combat/status";
 import {
   hardware,
   equipGear,
   fitsCharge,
   fitsMod,
-} from "../src/game/equipment/equipment.js";
+} from "../src/features/arsenal/equipment";
 import {
   placeTag,
   waypoint,
   pickSpawn,
   spawnMarkers,
-} from "../src/game/ai/tactics.js";
-import { levels } from "../src/data/levels.js";
-import { controls } from "../src/input/input.js";
-import { createMatch } from "../src/game/match/match.js";
+} from "../src/features/battle/ai/tactics";
+import { levels } from "../src/features/arena/config";
+import { controls } from "../src/input/input";
+import { createMatch } from "../src/features/battle/match/match";
 const dt = 1 / 180;
 function start(p = freshProfile(), id = "ridge") {
-  return createMatch(p.hero, undefined, p.kit, spec(p), p.gameType, id);
+  return createMatch(p.hero, undefined, p.kit, spec(p), p.gameType, id, undefined, undefined, { random: Math.random, now: Date.now });
 }
 
 test("map markers on all maps pick the actual next spawn", () => {
@@ -133,10 +133,10 @@ test("all 35 achievements use durable counters and are recomputed from imported 
   assert.equal(list.filter((a) => a.earned).length, 0);
   p.classXP[2] = 1e6;
   Object.assign(p.stats, { matches: 10, wins: 10, guardArtifact: 60 });
-  assert.equal(awards(restore(p)).filter((a) => a.earned).length, 8);
+  assert.equal(awards(restore(p, Date.now())).filter((a) => a.earned).length, 8);
   p.classXP.fill(1e6);
   for (const k in p.stats) p.stats[k] = 100000;
-  assert.equal(awards(restore(p)).filter((a) => a.earned).length, 35);
+  assert.equal(awards(restore(p, Date.now())).filter((a) => a.earned).length, 35);
 });
 test("stun probability is zero without training and falls off towards the blast rim", () => {
   assert.equal(grenadeStun(0, 0, 0), 0);
@@ -151,7 +151,7 @@ test("only an equipped trained Destroyer hands the stun level to a hand grenade"
   const p = freshProfile();
   assert.ok(chooseRole(p, 2));
   function launch() {
-    const g = start(restore(p));
+    const g = start(restore(p, Date.now()));
     g.step(dt, { K: { KeyF: true } });
     return g.state.B.find((b) => b.a === g.state.p && b.arc);
   }
@@ -236,7 +236,7 @@ function defender(trained = true, roll = 0) {
     learn(p, 3, 2);
     learn(p, 3, 5);
   }
-  const { P, p: owner } = start(restore(p)).state;
+  const { P, p: owner } = start(restore(p, Date.now())).state;
   owner.ang = 0;
   const [ally, enemy, immune, far] = [P[1], P[3], P[4], P[5]];
   for (const a of [ally, enemy, immune, far])

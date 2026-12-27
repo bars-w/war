@@ -1,41 +1,43 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { Group, Vector3 } from "three";
-import { firing, showcase } from "../src/render/hangar/showcase.js";
-import { bladeTrail } from "../src/render/characters/sweep.js";
+import { normalizeGlb } from "../src/assets/glb";
+import { firing, showcase } from "../src/features/hangar/view/showcase";
+import { bladeTrail } from "../src/features/roster/view/sweep";
 import {
   weapons,
   weaponSlot,
   playable,
-} from "../src/game/equipment/arsenal.js";
-import { catalog } from "../src/data/catalog.mjs";
-import { slots, weaponItem } from "../src/data/cast.js";
+} from "../src/features/arsenal/arsenal";
+import { catalog } from "../src/features/catalog/catalog.data";
+import { slots, weaponItem } from "../src/features/roster/cast";
 import {
   expression,
   incline,
   response,
-} from "../src/render/characters/response.js";
-import { linkage, upper, lower } from "../src/render/characters/stride.js";
+} from "../src/features/roster/view/response";
+import { linkage, upper, lower } from "../src/features/roster/view/stride";
 import {
   actionTrack,
   motion,
   clipTime,
-} from "../src/render/characters/animation.js";
+} from "../src/features/roster/view/animation";
 import {
   fit,
   fitCuff,
   sampler,
   displayBody,
-} from "../src/render/characters/fitting.mjs";
-import { reloadPose, bladeMotion } from "../src/game/characters/motion.js";
+} from "../src/features/roster/view/fitting";
+import { reloadPose, bladeMotion } from "../src/features/roster/motion";
 
 async function load(id) {
-  const buf = gunzipSync(readFileSync("assets/models/" + id + ".glb.gz"));
+  const buf = gunzipSync(readFileSync("public/assets/models/" + id + ".glb.gz"));
+  const normalized = normalizeGlb(buf);
   return new GLTFLoader().parseAsync(
-    buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length),
+    normalized.buffer.slice(normalized.byteOffset, normalized.byteOffset + normalized.byteLength),
     "",
   );
 }
@@ -51,7 +53,7 @@ test("all playable equipment maps to Studio weapons with both thumbnail finishes
   for (const id of models)
     for (const finish of ["", "_Skin"]) {
       assert.equal(
-        readFileSync("assets/icons/" + id + finish + ".png")
+        readFileSync("public/assets/icons/" + id + finish + ".png")
           .subarray(1, 4)
           .toString(),
         "PNG",
@@ -326,8 +328,8 @@ test("a blade trail follows the tip and never bridges a camera cut or weapon swa
 
 test("planted toes stay within three screen pixels during a level stride", async () => {
   const { contacts, footwork, plant } =
-    await import("../src/render/characters/footwork.js");
-  const { strideRate } = await import("../src/game/characters/motion.js");
+    await import("../src/features/roster/view/footwork");
+  const { strideRate } = await import("../src/features/roster/motion");
   for (const [h, id] of slots.entries()) {
     const asset = await load(id + "_Distance");
     const clips = new Map(asset.animations.map((c) => [c.name, c]));

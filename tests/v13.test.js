@@ -1,14 +1,14 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { getLevel, centerSpawn } from "../src/data/levels.js";
-import { createMatch } from "../src/game/match/match.js";
-import { mapX, spawnMarkers, pickSpawn } from "../src/game/ai/tactics.js";
-import { createObjective } from "../src/game/modes/objectives.js";
-import { follow } from "../src/game/physics/camera.js";
-import { navigate } from "../src/game/ai/routes.js";
-import { move } from "../src/game/physics/physics.js";
-import { block } from "../src/game/physics/solids.js";
-import { restore, freshProfile } from "../src/game/progression/career.js";
+import { getLevel, centerSpawn } from "../src/features/arena/config";
+import { createMatch } from "../src/features/battle/match/match";
+import { mapX, spawnMarkers, pickSpawn } from "../src/features/battle/ai/tactics";
+import { createObjective } from "../src/features/battle/modes/objectives";
+import { follow } from "../src/features/battle/physics/camera";
+import { navigate } from "../src/features/battle/ai/routes";
+import { move } from "../src/features/battle/physics/physics";
+import { block } from "../src/features/battle/physics/solids";
+import { restore, freshProfile } from "../src/features/career/career";
 const ridge = getLevel("ridge");
 const dt = 1 / 180;
 function course(h = 0) {
@@ -21,11 +21,11 @@ function course(h = 0) {
     "ridge",
     [],
     {},
-  );
+  { random: Math.random, now: Date.now });
 }
 test("Both remote bays and the third squad use the station dimensions", () => {
   assert.equal(ridge.width, 4680);
-  const m = createMatch(0, undefined, undefined, undefined, "team3", "ridge");
+  const m = createMatch(0, undefined, undefined, undefined, "team3", "ridge", undefined, undefined, { random: Math.random, now: Date.now });
   assert.deepEqual(centerSpawn(ridge), [2340, 989]);
   assert.ok(m.state.P.filter((a) => a.r === 1).every((a) => a.x > 4000));
   assert.ok(
@@ -34,7 +34,7 @@ test("Both remote bays and the third squad use the station dimensions", () => {
     ),
   );
   assert.deepEqual(
-    createObjective("crystal3", ridge).bases.map((b) => b.x),
+    createObjective("crystal3", ridge, Math.random).bases.map((b) => b.x),
     [250, 4430, 2340],
   );
   for (const x of [7, ridge.width - 7])
@@ -63,7 +63,7 @@ test("Save preserves both the new arena and old personal bests", () => {
     "garden-1": [111, 901, 1380],
     "ridge-3": [1355, 2743, 4356],
   };
-  const copy = restore(JSON.parse(JSON.stringify(p)));
+  const copy = restore(JSON.parse(JSON.stringify(p)), Date.now());
   assert.equal(copy.levelId, "ridge");
   assert.deepEqual(copy.trials, p.trials);
 });
@@ -97,7 +97,7 @@ for (const r of [0, 1])
     p.x = 2340;
     p.y = 989;
     p.cargo = { value: 10 };
-    const target = createObjective("crystal", ridge).bases[r];
+    const target = createObjective("crystal", ridge, Math.random).bases[r];
     for (let i = 0; i < 24 * 180; i++) {
       const cmd = navigate(p, target, {});
       move(p, dt, { ...cmd, pl: false, fx: () => {}, snd: () => {} });
@@ -109,7 +109,7 @@ for (const r of [0, 1])
 
 test("Every fighter can deliver a heavy crystal from every site to all three bases", () => {
   for (let h = 0; h < 4; h++)
-    for (const target of createObjective("crystal3", ridge).bases) {
+    for (const target of createObjective("crystal3", ridge, Math.random).bases) {
       for (let i = 0; i < ridge.sites.length; i++) {
         const { p, control } = course(h).state;
         const { x, y } = control.points[i];
@@ -133,9 +133,9 @@ test("Retired matches stay archived when the active map migrates", () => {
     ...freshProfile(),
     levelId: "tide",
     history: [{ levelId: "tide", score: [3, 5] }],
-  });
+  }, Date.now());
   assert.equal(saved.levelId, "ridge");
-  assert.equal(restore(saved).history[0].levelId, null);
+  assert.equal(restore(saved, Date.now()).history[0].levelId, null);
 });
 
 test("the camera leads a rising character but settles on the original sight line", () => {

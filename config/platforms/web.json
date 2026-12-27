@@ -1,0 +1,14 @@
+{
+  "id": "web",
+  "integration": "production",
+  "displayName": "Web (standalone)",
+  "base": "./",
+  "orientation": "any",
+  "sdk": null,
+  "ads": false,
+  "purchases": false,
+  "auth": false,
+  "cloudSaves": false,
+  "maxBundleBytes": null,
+  "notes": "Built-in production adapter. Versioned progress is stored in localStorage by SaveService; no third-party SDK, ads, purchases or network calls."
+}

@@ -1,5 +1,5 @@
-import test from "node:test";
-import { think } from "../src/game/ai/bots.js";
+import { test } from "vitest";
+import { think } from "../src/features/battle/ai/bots";
 import assert from "node:assert/strict";
 import {
   freshProfile,
@@ -7,13 +7,13 @@ import {
   restore,
   settle,
   saveKit,
-} from "../src/game/progression/career.js";
-import { loadout } from "../src/data/data.js";
+} from "../src/features/career/career";
+import { loadout } from "../src/data/data";
 import {
   hardware,
   equipGear,
   equipmentStats,
-} from "../src/game/equipment/equipment.js";
+} from "../src/features/arsenal/equipment";
 import {
   weapons,
   playable,
@@ -21,8 +21,8 @@ import {
   group,
   rack,
   model,
-} from "../src/game/equipment/arsenal.js";
-import { ballistics, scatter } from "../src/game/combat/ballistics.js";
+} from "../src/features/arsenal/arsenal";
+import { ballistics, scatter } from "../src/features/battle/combat/ballistics";
 import {
   freshEffects,
   stack,
@@ -30,13 +30,13 @@ import {
   tickEffects,
   onHit,
   element,
-} from "../src/game/combat/status.js";
+} from "../src/features/battle/combat/status";
 import {
   objectiveXP,
   tierOf,
   experience,
-} from "../src/game/progression/experience.js";
-import { createMatch } from "../src/game/match/match.js";
+} from "../src/features/career/experience";
+import { createMatch } from "../src/features/battle/match/match";
 import {
   rules,
   ELIM,
@@ -44,18 +44,18 @@ import {
   CRYSTAL3,
   SIEGE,
   ARTIFACT,
-} from "../src/game/modes/domination.js";
-import { levels, getLevel } from "../src/data/levels.js";
+} from "../src/features/battle/modes/domination";
+import { levels, getLevel } from "../src/features/arena/config";
 import {
   createObjective,
   objectiveStep,
   strikeCrate,
-} from "../src/game/modes/objectives.js";
+} from "../src/features/battle/modes/objectives";
 const dt = 1 / 180;
 function play(mode, level = "ridge", difficulty = 0) {
   const p = freshProfile();
   p.difficulty = difficulty;
-  return createMatch(0, undefined, p.kit, spec(p), mode, level);
+  return createMatch(0, undefined, p.kit, spec(p), mode, level, undefined, undefined, { random: Math.random, now: Date.now });
 }
 test("every gear row can be installed, saved and removed with finite stats", () => {
   const counts = {};
@@ -67,7 +67,7 @@ test("every gear row can be installed, saved and removed with finite stats", () 
     if (g.socket === "dAmmo") p.kit.deviceId = g.role;
     p.kit = loadout(equipGear(p.kit, id));
     saveKit(p, 0);
-    p = restore(p);
+    p = restore(p, Date.now());
     assert.equal(p.kit.gear[g.socket], id);
     assert.deepEqual(p.kit, p.presets[0].kit);
     const b = spec(p);
@@ -123,7 +123,7 @@ test("all five weapon slots stay distinct when switching families and restoring"
       assert.equal(arm(p.kit, w.TypeId, dest), true);
       const slots = rack(p.kit);
       assert.equal(new Set(slots).size, 5);
-      assert.deepEqual(slots, rack(restore(p).kit));
+      assert.deepEqual(slots, rack(restore(p, Date.now()).kit));
       assert.equal(
         model(
           p.kit,
@@ -160,7 +160,7 @@ test("changing kit at base preserves the fractions of health and shield", () => 
     ...spec(p),
     presets: [{ number: 1, kit: q.kit, bonus: spec(q) }],
   };
-  const m = createMatch(0, undefined, p.kit, b),
+  const m = createMatch(0, undefined, p.kit, b, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     a = m.state.p;
   a.hp = a.max / 2;
   a.armor = a.cap / 2;
@@ -226,7 +226,7 @@ test("ten status types cap at 20, evict the oldest and expire", () => {
 test("Z and X use learned levels, block reactivation and recover separately", () => {
   const p = freshProfile();
   p.training[0] = [1, 2, 0, 1, 1, 0, 0, 0, 0];
-  const m = createMatch(0, undefined, p.kit, spec(p));
+  const m = createMatch(0, undefined, p.kit, spec(p), undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   const a = m.state.p;
   for (let i = 0; i < 2; i++) m.step(dt, { K: { KeyZ: true, KeyX: true } });
   assert.equal(stacks(a, "precision"), 2);
@@ -297,9 +297,9 @@ test("three squads give the green team its own score, results and save history",
     [0, 0, 1, 1, 2, 2],
   );
   s.score.splice(0, 3, 7, 3, 8);
-  const r = settle(p, { ...s, mode: 3 });
+  const r = settle(p, { ...s, mode: 3 }, Date.now());
   assert.equal(r.wins + r.draws, 0);
-  assert.deepEqual(restore(p).history[0].score, [7, 3, 8]);
+  assert.deepEqual(restore(p, Date.now()).history[0].score, [7, 3, 8]);
 });
 test("elimination uses one life, resets on the next round and ends at three wins", () => {
   const m = play(ELIM);
@@ -378,10 +378,10 @@ test("siege runs five waves with four droids, a boss telegraph and a victory", (
 const level = getLevel("ridge");
 const dummy = (pos, r = 0) => ({ x: pos.x, y: pos.y, r, level });
 test("D-49 large crystal replaces a small one, expires and credits nearby escorts", () => {
-  const o = createObjective(CRYSTAL3, level),
+  const o = createObjective(CRYSTAL3, level, Math.random),
     score = [0, 0, 0];
   const update = (players, t = dt) =>
-    objectiveStep(o, players, score, t, () => {});
+    objectiveStep(o, players, score, t, () => {}, Math.random);
   const [s, l] = o.crates;
   for (const z of [s, l])
     strikeCrate(o, z.x, z.y - 23, z.max, 0, () => {}, level);
@@ -403,12 +403,12 @@ test("D-49 large crystal replaces a small one, expires and credits nearby escort
   assert.ok(l.ready > 69);
 });
 test("D-49 guard presence stops a raid, owner or timer can return a stolen crystal", () => {
-  const o = createObjective(CRYSTAL3, level),
+  const o = createObjective(CRYSTAL3, level, Math.random),
     score = [0, 20, 0];
   const a = dummy(o.bases[1]),
     d = dummy(o.bases[1], 1);
   const update = (players, t = dt) =>
-    objectiveStep(o, players, score, t, () => {});
+    objectiveStep(o, players, score, t, () => {}, Math.random);
   update([a, d]);
   assert.equal(score[1], 20);
   update([a]);
@@ -426,20 +426,20 @@ test("D-49 guard presence stops a raid, owner or timer can return a stolen cryst
   assert.equal(o.loot.length, 0);
 });
 test("D-50 artifact changes marks after five seconds, tracks guards twice a second", () => {
-  const o = createObjective(ARTIFACT, level),
+  const o = createObjective(ARTIFACT, level, Math.random),
     score = [0, 0],
     mark = o.mark;
   const a = dummy(mark),
     b = dummy(mark);
-  for (let i = 0; i < 1080; i++) objectiveStep(o, [a, b], score, dt, () => {});
+  for (let i = 0; i < 1080; i++) objectiveStep(o, [a, b], score, dt, () => {}, Math.random);
   assert.equal(a.carryArtifact, 1);
   assert.equal(b.guardArtifact, 12);
   assert.equal(score[0], 1);
   a.dead = 3;
-  objectiveStep(o, [a], score, dt, () => {});
-  objectiveStep(o, [], score, 4.99, () => {});
+  objectiveStep(o, [a], score, dt, () => {}, Math.random);
+  objectiveStep(o, [], score, 4.99, () => {}, Math.random);
   assert.equal(o.mark, mark);
-  objectiveStep(o, [], score, 0.01, () => {});
+  objectiveStep(o, [], score, 0.01, () => {}, Math.random);
   assert.notEqual(o.mark, mark);
 });
 test("tier, chain, objective and boss rewards are applied once", () => {
@@ -471,18 +471,18 @@ test("tier, chain, objective and boss rewards are applied once", () => {
 });
 
 test("a medic finishes the last fraction of a shield even across a decision tick", () => {
-  const { p, P } = createMatch().state;
+  const { p, P } = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }).state;
   const medic = P[2];
   Object.assign(medic, { x: p.x + 60, y: p.y, patient: p, ai: 0 });
   p.armor = p.cap - 0.2136;
-  const action = think(medic, P, 200);
+  const action = think(medic, P, 200, Math.random);
   assert.equal(medic.patient, p);
   assert.equal(action.s, true);
   p.armor = p.cap;
-  think(medic, P, 199.99);
+  think(medic, P, 199.99, Math.random);
   assert.equal(medic.patient, null);
   p.armor = p.cap - 0.2136;
   medic.ai = 0;
-  think(medic, P, 199);
+  think(medic, P, 199, Math.random);
   assert.equal(medic.patient, null);
 });

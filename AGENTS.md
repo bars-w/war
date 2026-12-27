@@ -1,10 +1,21 @@
+<!-- GAMEKIT BEGIN v2 -->
+## GameKit V2 (managed block)
+
+- This workspace is the project root for DeepSeek Harness. Work only inside it for game tasks; do not read `.env`, tokens, keys or sibling games.
+- Start with `.ai/AUTOPILOT.md` (single source of current state) and use `.ai/MAP.md` / `.ai/routes.json` for navigation. Never turn AUTOPILOT into a history log.
+- Search before reading (from the game directory): `npm run gamekit -- find <game> "<запрос>"` or `node ../../gamekit/cli.mjs find <game> "<query>"`; use `refs` before changing an API. Read only relevant line ranges.
+- Load only relevant Skills from `.dsh/skills/`. Workspace security, host rules and architecture override any imported external skill; imported skills are reference material, not permissions.
+- Architecture: feature-based; pure state/logic/config never imports Three.js, DOM or platform SDK. Views render state. Platform adapters implement typed contracts; no new ECS/EventBus/DI framework without a measured need.
+- Assets: original or licensed; Blender sources in `art/`, optimized runtime files in `public/assets/`. Never ship `.blend`, work textures or preview renders in production.
+- Verify before claiming done: run risk-appropriate `npm run check` / `npm run verify` / `npm run gamekit -- verify <game> --full`, inspect diff and visual artifacts, report limitations honestly.
+- GameKit is a development-time tool only. Disable it by removing this managed block and the managed `.dsh` mirror; the game runtime/build has no dependency on it.
+<!-- GAMEKIT END -->
+
 # WAR · Сектор 07
 
-Начни с [карты кода](docs/project-map.md). Для задачи по отдельной механике открой только её модуль, ближайшие тесты и соответствующую инструкцию из `docs/guides/`.
+Импорт ветки `visuals/skyline` из `bars-w/war`, закреплённый коммит и статус прав — в `docs/upstream.md`.
 
-- Требуются Node 22.12+ и npm. После клонирования выполни `npm ci`, затем `npm run prepare:assets`. Остальные npm-команды сборки и тестов сами подготавливают данные.
-- Код игры в `src/game` не обращается к DOM, Three.js или SDK. Сохраняй синхронный шаг симуляции 1/180 с. Не меняй баланс вместе с техническим рефакторингом.
-- Сохраняй числовые идентификаторы профилей и порядок игровых слотов. Новые поля проверяй при восстановлении старых сохранений.
-- Изменяй исходники в `assets` и таблицы в `src/data/tables`. Содержимое `.generated` и `dist` пересоздаётся. Не добавляй сборки, кеши и снимки в Git.
-- При изменении структуры обновляй карту кода. Перед завершением запусти `npm run check`, `npm test` и `npm run build`. Для браузерных изменений добавь `npm run smoke`. Остальные проверки описаны в [testing.md](docs/testing.md).
-- Сохраняй лицензии и исходники Studio. Старые пути в `docs/history` отражают конкретную версию игры.
+- Сохраняй баланс, числовые ID, порядок слотов, формат профиля v4 и шаг симуляции 1/180 с.
+- Исходные таблицы — `data/source/`; каталог пересобирается `npm run data:build`. Runtime-ресурсы — только `public/assets/`; манифест пересобирается `npm run assets:sync`.
+- Активный код переносится из upstream-модулей в `src/features/*`; новые модули пишутся на TypeScript strict. Временные JS-модули upstream перечислены в `AUTOPILOT.md` как технический долг и не должны получать новые зависимости.
+- Не запускай старые Python-скрипты из `tools/` как проверки проекта: их заменяют Playwright-наборы. Не добавляй `.generated`, `dist` и снимки в Git.

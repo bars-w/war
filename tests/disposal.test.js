@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   Texture,
@@ -8,7 +8,7 @@ import {
   BoxGeometry,
   MeshBasicMaterial,
 } from "three";
-import { disposeRoom } from "../src/render/engine/dispose.js";
+import { disposeRoom } from "../src/render/engine/dispose";
 test("arena changes release owned GPU objects once and preserve shared geometry and textures", () => {
   const scene = new Group(),
     shared = new Texture(),

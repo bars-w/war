@@ -1,0 +1,691 @@
+import { familyNames } from '../../features/arsenal/arsenal';
+import { bindModes, formatMode } from './modes';
+import { bindInventory } from '../inventory/dialogs';
+import { bindTransfer } from '../settings/transfer';
+import { metaViews } from './meta-ui';
+import { accountRank, heroRank, crateCount, daily, weekly } from '../../features/career/meta';
+import { training } from './training';
+import { reports } from './reports';
+import { must as $, meter, button, input } from '../components/dom';
+import { cast, slots, weaponItem } from '../../features/roster/cast';
+import { studioImage } from '../../resources/images';
+import { keyFor, timeLabel } from '../../features/battle/modes/trial';
+import { preview } from '../components/previews';
+import { awards } from '../../features/career/decorations';
+import { difficulties } from '../../features/battle/modes/rounds';
+import { hardware } from '../../features/arsenal/equipment';
+import { bindAudio } from '../../audio/audio';
+import { model, modelName, rack } from '../../features/arsenal/arsenal';
+import { schools, points as classPoints } from '../../features/roster/schools';
+import { getLevel } from '../../features/arena/config';
+import { info, stations, wrists } from '../../data/data';
+import { spec, weaponDamage } from '../../features/career/career';
+import { icon } from '../components/icons';
+import { rules } from '../../features/battle/modes/domination';
+import { FREE, roles, roleInfo, allowed } from '../../features/roster/classes';
+import { required } from '../../features/battle/match/model';
+import type { GameMode, MatchState, TrialRun } from '../../features/battle/match/model';
+import type { HangarActions, HangarDeps, HangarUI, ShopState } from '../components/ui.types';
+
+const portrait: readonly string[] = slots.map(studioImage);
+const pages: readonly string[] = [
+  'hangar',
+  'train',
+  'store',
+  'jobs',
+  'armory',
+  'loot',
+  'season',
+  'collection',
+];
+const controls: readonly (readonly [string, string])[] = [
+  ['A / D', 'Движение'],
+  ['ЛКМ', 'Огонь или удар'],
+  ['W / Пробел', 'Прыжок и манёвр'],
+  ['ПКМ / F', 'Наручное устройство'],
+  ['S / C', 'Присесть и пройти под вентиляцией'],
+  ['G', 'Установить устройство'],
+  ['M', 'Удерживать для карты'],
+  ['R', 'Перезарядить'],
+  ['1–5', 'Сменить оружие'],
+  ['[ / ]', 'Предыдущее / следующее'],
+  ['Z / X', 'Форсаж / восстановление'],
+  ['B', 'Комплект у базы'],
+  ['1–3', 'Выбор точки после гибели'],
+  ['Колесо', 'Масштаб'],
+  ['M + ЛКМ', 'Выбрать точку на карте'],
+  ['H', 'Скрыть интерфейс'],
+  ['E', 'Пополнение на базе'],
+  ['Home / End', 'Дальше / ближе'],
+  ['Tab', 'Счёт и классы команд'],
+  ['Q', 'Приказ в режиме «Захват»'],
+  ['Esc', 'Пауза'],
+  ['V', 'Звук вкл. / выкл.'],
+];
+const hints: string =
+  '<div class="bindings">' +
+  controls.map(([k, a]) => '<div><kbd>' + k + '</kbd>' + a + '</div>').join('') +
+  '</div>';
+export function hangar({ play, leave, resume, audio, platform, career, onPreview }: HangarDeps): HangarUI {
+  let tab = 0;
+  let slot = 1;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let dialog = '';
+  const panel = $('body');
+  const shopState: ShopState = { category: 0, tryDye: null };
+  const actions: HangarActions = {
+    career,
+    get slot() {
+      return slot;
+    },
+    panel,
+    pop,
+    syncStorage,
+    refresh,
+    close,
+    switchTab,
+    toast,
+    portrait,
+    play,
+    shopState,
+    showReport: (r) => reports(actions).report(r, false),
+    previewDye(id) {
+      switchTab(0);
+      shopState.tryDye = id;
+      refresh();
+    },
+  };
+  const meta = metaViews(actions);
+
+  const inspect = (): void => {
+    const active = $('base').classList.toggle('inspecting');
+    $('inspect').innerHTML = icon(active ? 'left' : 'aim') + (active ? 'Вернуться' : 'Осмотр');
+    $('inspect').setAttribute('aria-expanded', String(active));
+    if (!active) {
+      const first = $('framing').firstElementChild;
+      if (first instanceof HTMLElement) first.click();
+    }
+  };
+  $('inspect').onclick = inspect;
+  $('inspect').innerHTML = icon('aim') + 'Осмотр';
+  function syncStorage(): void {
+    $('storage').textContent = career.saved
+      ? 'Прогресс сохраняется в этом браузере. Для переноса скачайте профиль.'
+      : 'Хранилище браузера недоступно. Скачайте профиль перед выходом.';
+  }
+  function toast(msg: string): void {
+    $('toast').textContent = msg;
+    $('toast').hidden = false;
+    clearTimeout(timeout);
+    timeout = setTimeout(() => ($('toast').hidden = true), 2600);
+  }
+  function blurActive(): void {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+  function close(): void {
+    $('base').hidden = false;
+    $('base').inert = false;
+    $('overlay').hidden = true;
+    $('options').hidden = true;
+    dialog = '';
+    panel.replaceChildren();
+    blurActive();
+  }
+  function pop(type: string, title: string, html = ''): void {
+    dialog = type;
+    $('backDialog').hidden = true;
+    $('backDialog').onclick = null;
+    $('box').dataset.screen = type;
+    $('base').inert = true;
+    $('toast').hidden = true;
+    $('overlay').hidden = false;
+    $('options').hidden = type !== 'settings';
+    $('modalTitle').textContent = title;
+    panel.innerHTML = html;
+    $('box').scrollTop = 0;
+    $('close').onclick = type === 'pause' ? resume : close;
+    blurActive();
+  }
+  function hide(): void {
+    close();
+    $('menu').hidden = true;
+    $('toast').hidden = true;
+  }
+  function switchTab(n: number): void {
+    if ($('base').classList.contains('inspecting')) inspect();
+    tab = n;
+    shopState.tryDye = null;
+    pages.forEach((name, i) => {
+      $(name).hidden = i !== n;
+      required($('nav').children[i], 'navigation button').classList.toggle('on', i === n);
+    });
+    $('viewer').hidden = n !== 0;
+    $('inspect').hidden = n !== 0;
+    $('turntable').hidden = n > 1;
+    $('base').className = required(pages[tab], 'page name');
+    refresh();
+  }
+  function setSlot(n: number): void {
+    slot = n;
+    refresh();
+  }
+  for (const [i] of pages.entries()) {
+    const item = $('nav').children[i];
+    if (item instanceof HTMLElement) item.onclick = () => switchTab(i);
+  }
+  $('brand').onclick = () => switchTab(0);
+  $('dyePreview').onclick = () => switchTab(2);
+  $('level').onclick = () => switchTab(1);
+  $('wallet').onclick = () => switchTab(2);
+  $('settings').innerHTML = icon('settings');
+  function settings(): void {
+    pop('settings', 'Настройки');
+    panel.append(button('showHelp', icon('key') + 'Как играть и управление', () => guide(true)));
+  }
+  function guide(fromSettings = false): void {
+    const p = career.view;
+    const rule = rules[p.gameType],
+      h = p.hero;
+    const heroInfo = required(info[h], 'hero info');
+    pop(
+      'help',
+      'Как играть',
+      '<div id="briefHelp"><section><b>' +
+        heroInfo[0] +
+        '\u3000·\u3000' +
+        roleInfo(p.role).name +
+        '</b><p>' +
+        heroInfo[2] +
+        '</p><p>Смена класса и бойца слева. Для замены оружия нажмите его изображение справа.</p></section>' +
+        '<section><b>' +
+        rule.name +
+        '\u3000·\u3000' +
+        getLevel(p.levelId).name +
+        '</b><p>' +
+        rule.detail +
+        '</p><p>Режим и карта внизу ангара. Для старта нажмите «В бой» или Enter.</p></section></div>' +
+        '<h3>Управление в бою</h3>' +
+        hints,
+    );
+    if (fromSettings) backTo(settings);
+  }
+  $('settings').onclick = settings;
+  $('help').innerHTML = icon('key') + 'Как играть';
+  $('help').onclick = () => guide();
+  const unbindAudio = bindAudio(platform.storage);
+  const selected = (): number => required(rack(career.view.kit)[slot - 1], 'selected weapon family');
+  function backTo(fn: () => void): void {
+    $('backDialog').hidden = false;
+    $('backDialog').onclick = fn;
+  }
+  bindInventory(actions, {
+    selected,
+    selectSlot: (n) => {
+      slot = n;
+    },
+    backTo,
+  });
+  const trialReport = bindModes(actions);
+  $('medals').onclick = () => {
+    const list = awards(career.view);
+    pop('awards', 'Достижения', '<div id="awardTabs"></div><div id="badges"></div>');
+    const show = (classList: boolean): void => {
+      $('badges').replaceChildren();
+      for (const row of list.filter((row) => 'classId' in row === classList)) {
+        const li = document.createElement('section');
+        li.className = row.earned ? 'earned' : '';
+        li.innerHTML =
+          icon(row.icon) +
+          '<div><b>' +
+          row.title +
+          '</b><small>' +
+          row.text +
+          '</small>' +
+          meter(Math.min(row.value, row.goal), row.goal) +
+          '</div><em>' +
+          (row.earned
+            ? 'Получено'
+            : row.value.toLocaleString('ru') +
+              ' / ' +
+              row.goal.toLocaleString('ru') +
+              ('unit' in row ? row.unit : '')) +
+          '</em>';
+        $('badges').append(li);
+      }
+      for (const [j, el] of [...$('awardTabs').children].entries())
+        el.setAttribute('aria-pressed', String(j === Number(classList)));
+    };
+    for (const [i, name] of ['В бою', 'По классам'].entries())
+      $('awardTabs').append(button('aw' + i, name, () => show(!!i)));
+    $('awardTabs').insertAdjacentHTML(
+      'beforeend',
+      '<b>Получено\u3000' + list.filter((x) => x.earned).length + ' / ' + list.length + '</b>',
+    );
+    show(false);
+  };
+  $('go').onclick = () => play();
+  $('sound').onclick = audio;
+  bindTransfer({
+    platform,
+    toast,
+    panel,
+    pop,
+    close,
+    profile: () => career.view,
+    preview: (raw) => career.inspectProfile(raw),
+    replace(raw) {
+      if (!career.replaceProfile(raw)) return false;
+      slot = 1;
+      close();
+      switchTab(0);
+      return true;
+    },
+  });
+  function iconNode(id: string): HTMLSpanElement {
+    const el = document.createElement('span');
+    el.innerHTML = icon(id);
+    return el;
+  }
+  $('roleChange').onclick = () => {
+    const p = career.view;
+    const heroInfo = required(info[p.hero], 'hero info');
+    pop(
+      'roles',
+      'Боевой класс',
+      '<p>' +
+        heroInfo[0] +
+        '\u3000 /\u3000 Класс задаёт гаджеты, школы и доступные семейства всех трёх основных оружейных слотов. Пистолет и ближний бой доступны всем.</p><div id="roleGrid"></div>',
+    );
+    for (const id of roles.keys()) {
+      const r = roleInfo(id),
+        locked = !allowed(p.hero, id);
+      const equipment = (r.schools ?? []).map((i) => required(schools[i], 'school')[0]).join(' · ');
+      const gear =
+        required(wrists[id], 'wrist gadget') + '\u3000·\u3000' + required(stations[id], 'station gadget');
+      const card = button(
+        'role' + id,
+        '<span class="roleTitle">' +
+          icon(r.icon) +
+          r.name +
+          (locked ? icon('lock') : id === p.role ? icon('check') : '') +
+          '</span><b>' +
+          equipment +
+          '</b><span>' +
+          gear +
+          '</span><small>' +
+          r.weapons.map((w) => familyNames[w] ?? '').join(' · ') +
+          '<br>' +
+          (locked ? 'Недоступно для бойца «' + heroInfo[0] + '»' : r.perk) +
+          '</small>',
+        () => {
+          const result = career.setRole(id);
+          if (!result.ok) return;
+          slot = 1;
+          refresh();
+          close();
+          if (result.kitChanged) toast('Комплект адаптирован к классу');
+        },
+      );
+      card.style.setProperty('--tint', r.tint);
+      card.setAttribute('aria-pressed', String(id === p.role));
+      card.disabled = locked;
+      $('roleGrid').append(card);
+    }
+    const currentRole = required($('roleGrid').querySelector('[aria-pressed=true]'), 'active role');
+    if (currentRole instanceof HTMLElement) currentRole.focus({ preventScroll: true });
+  };
+  for (const [i, [name, trait]] of info.entries()) {
+    const btn = button(
+      'hero' + i,
+      '<img alt="" src="' + (portrait[i] ?? '') + '"><b>' + name + '</b>',
+      () => {
+        const result = career.setHero(i);
+        if (!result.ok) return;
+        if (result.adapted) toast('Выбран штурмовик • Комплект адаптирован к бойцу');
+        refresh();
+      },
+    );
+    btn.title = trait;
+    btn.style.order = String(required([0, 3, 1, 2][i], 'hero order'));
+    $('kit').append(btn);
+  }
+  try {
+    cast.skin = platform.storage.getItem('sector07.skin') === 'named';
+  } catch {
+    /* local files may have no persistent storage */
+  }
+  const basicToggle = input('basic');
+  basicToggle.onchange = () => {
+    cast.skin = basicToggle.checked;
+    try {
+      platform.storage.setItem('sector07.skin', cast.skin ? 'named' : 'base');
+    } catch {
+      /* Storage may be unavailable; the skin still applies for this session. */
+    }
+    refresh();
+  };
+  for (const [j, el] of [...$('sidearms').children].entries()) {
+    if (!(el instanceof HTMLElement)) continue;
+    el.title = 'Выбрать слот ' + (j + 1);
+    el.onclick = () => {
+      setSlot(j + 1);
+      meta.armory(j + 1);
+    };
+  }
+  $('arsenal').onclick = () => meta.armory(slot);
+  $('presets').prepend(iconNode('slots'));
+  $('presets').onclick = presets;
+  function presets(): void {
+    const p = career.view;
+    pop('kits', 'Комплекты', '<p>Комплект можно надеть только бойцом, которому доступен его класс.</p>');
+    p.presets.forEach((entry, i) => {
+      const row = document.createElement('div');
+      row.className = 'preset row';
+      const k = entry?.kit;
+      const presetTitle = k && entry ? roleInfo(entry.role).name : 'Пустой слот';
+      row.innerHTML =
+        '<div><b>0' +
+        (i + 1) +
+        '\u3000 ' +
+        presetTitle +
+        '</b><small>' +
+        (k ? [modelName(k, k.main), k.wrist, k.device].join(' · ') : 'Сохраните текущее снаряжение') +
+        '</small></div>';
+      row.append(
+        button('save' + i, k ? 'Обновить' : 'Сохранить', () => {
+          career.savePreset(i);
+          syncStorage();
+          presets();
+          toast('Комплект сохранён');
+        }),
+      );
+      const use = button(
+        'apply' + i,
+        'Надеть',
+        () => {
+          if (!career.applyPreset(i)) {
+            toast('Этот класс недоступен выбранному бойцу');
+            return;
+          }
+          slot = 1;
+          refresh();
+          close();
+        },
+        'primary',
+      );
+      use.disabled = !entry || !k || !allowed(p.hero, entry.role);
+      row.append(use);
+      panel.append(row);
+    });
+  }
+  function refresh(): void {
+    const p = career.view;
+    syncStorage();
+    $('dyePreview').hidden = shopState.tryDye === null;
+    if (shopState.tryDye !== null) $('dyePreview').textContent = 'Примерка · Вернуться в магазин';
+    queueMicrotask(onPreview);
+    const level = getLevel(p.levelId),
+      rule = rules[p.gameType];
+    $('rules').innerHTML =
+      icon('map') + '<span><small>Карта</small><b>' + level.name + '</b></span>' + icon('down');
+    $('modePicker').innerHTML =
+      icon(rule.icon) + '<span><small>Режим боя</small><b>' + rule.name + '</b></span>' + icon('down');
+    const goals: Readonly<Record<GameMode, string>> = {
+      team: 'Наберите больше устранений',
+      duel: 'Устраните соперника больше раз',
+      team3: 'Наберите больше устранений',
+      domination: 'Займите точки и наберите 1 000 очков',
+      crystal: 'Доставьте кристаллы на 100 очков',
+      crystal3: 'Доставьте кристаллы на 100 очков',
+      artifact: 'Удерживайте артефакт до 100 очков',
+      survival: 'Отбейте 5 волн и уничтожьте «Колосс»',
+      annihilation: 'Выиграйте 3 раунда без возрождений',
+    };
+    $('briefing').innerHTML =
+      '<b>' +
+      formatMode(p.gameType) +
+      '\u3000·\u3000' +
+      (p.gameType === 'survival' ? difficulties[p.difficulty] : 'С ботами') +
+      '</b><span>' +
+      goals[p.gameType] +
+      '</span>';
+    $('editName').innerHTML = '<span></span>' + icon('pencil');
+    const callsignSlot = $('editName').firstElementChild;
+    if (callsignSlot) callsignSlot.textContent = p.callsign || 'Позывной';
+    $('learnNow').innerHTML =
+      icon('bolt') +
+      'Навыки бойца' +
+      (career.available() + (p.role === FREE ? 0 : classPoints(p, p.role)) ? '\u3000·\u3000Есть очки' : '') +
+      icon('next');
+    const h = p.hero,
+      r = accountRank(p),
+      s = spec(p);
+    const heroInfo = required(info[h], 'hero info');
+    $('level').innerHTML =
+      '<b>' +
+      r.level +
+      '</b><div>' +
+      (r.level === 60 ? 'Макс. уровень' : r.current + ' / ' + r.need + ' опыта') +
+      meter(r.current, r.need) +
+      '</div>';
+    $('wallet').innerHTML =
+      '<span class="wallet-unit">К <b>' +
+      p.credits +
+      '</b></span><span class="wallet-unit teal">Т <b>' +
+      p.meta.components +
+      '</b></span><span class="wallet-unit gem">◆ <b>' +
+      p.meta.crystals +
+      '</b></span>';
+    $('crateBadge').textContent = String(crateCount(p) || '');
+    const skillPoints = career.available() + (p.role === FREE ? 0 : classPoints(p, p.role));
+    $('skillBadge').textContent = String(skillPoints || '');
+    const claimable = (
+      [
+        ['daily', daily],
+        ['weekly', weekly],
+      ] as const
+    ).reduce(
+      (n, [type, defs]) =>
+        n + defs.filter((d, i) => !p.meta[type].claimed[i] && (p.meta[type].progress[i] ?? 0) >= d[3]).length,
+      0,
+    );
+    $('claimBadge').textContent = String(claimable || '');
+    basicToggle.checked = cast.skin;
+    $('title').textContent = heroInfo[0];
+    $('title').dataset.level = 'УР. ' + heroRank(p).level;
+    $('title').setAttribute('aria-label', heroInfo[0] + ', уровень ' + heroRank(p).level);
+    $('trait').innerHTML =
+      icon(required(['jet', 'leap', 'dart', 'shield'][h], 'trait icon')) +
+      required(['Механические крылья', 'Двойной прыжок', 'Рывок', 'Антигравитация'][h], 'hero trait');
+    $('tip').textContent = heroInfo[2];
+    const role = roleInfo(p.role);
+    $('roleChange').style.setProperty('--tint', role.tint);
+    $('roleChange').innerHTML =
+      icon(role.icon) +
+      '<span><small>Класс</small><b>' +
+      role.name +
+      '</b></span><span>' +
+      role.perk +
+      '</span>' +
+      icon('next');
+    const w = selected();
+    rack(p.kit).forEach((weapon, j) => {
+      const btn = required($('sidearms').children[j], 'sidearm button');
+      if (!(btn instanceof HTMLElement)) return;
+      const name = modelName(p.kit, weapon);
+      const gun = model(p.kit, weapon);
+      const roleLabels: readonly string[] = ['Основное', 'Пистолет', 'Ближний бой', 'Запасное', 'Запасное'];
+      btn.innerHTML =
+        '<i>' +
+        (j + 1) +
+        '</i><small>' +
+        (roleLabels[j] ?? '') +
+        "</small><img alt=''><b></b>" +
+        icon('next');
+      required(btn.querySelector<HTMLImageElement>('img'), 'sidearm image').src = preview(weapon, gun);
+      required(btn.querySelector('b'), 'sidearm name').textContent = name;
+      btn.title = 'Сменить оружие · ' + name;
+      const item = required(weaponItem(weapon, gun), 'weapon catalog item');
+      btn.title += ' • ' + item.id + ' «' + item.title + '»' + (cast.skin ? ' • ' + item.skin : '');
+      btn.setAttribute('aria-label', 'Сменить оружие в слоте ' + (j + 1) + ' · ' + name);
+    });
+    for (const [key, g, id] of [
+      ['wristId', 'wrist', 'ПКМ'],
+      ['deviceId', 'device', 'G'],
+    ] as const) {
+      const btn = $(key);
+      const gearId = p.kit.gear[g];
+      const item = gearId === undefined ? undefined : hardware.get(gearId);
+      const role = required(roles[p.kit[key]], 'role');
+      btn.innerHTML =
+        icon(role.icon) +
+        '<span><small>' +
+        id +
+        '\u3000' +
+        (g === 'wrist' ? 'Наручное' : 'Установка') +
+        '</small><b></b></span>' +
+        icon('next');
+      required(btn.querySelector('b'), 'gadget name').textContent = item?.name ?? p.kit[g];
+      btn.title = item?.name ?? p.kit[g];
+    }
+    $('locker').innerHTML = icon('armor') + 'Броня и импланты' + icon('next');
+    const stats: readonly (readonly [string, string | number, string])[] = [
+      ['Здоровье', s.max, 'heart'],
+      ['Щит', s.cap, 'shield'],
+      [
+        w === 5 ? 'Заряд щита' : 'Урон',
+        Math.abs(weaponDamage(h, w, s)).toLocaleString('ru', {
+          maximumFractionDigits: 1,
+        }),
+        'aim',
+      ],
+      ['Скорость', s.pace, 'speed'],
+    ];
+    $('stats').innerHTML = stats
+      .map(([n, val, id]) => '<div><small>' + n + '</small><strong>' + icon(id) + val + '</strong></div>')
+      .join('');
+    [$('kit'), $('sidearms')].forEach((list, k) =>
+      [...list.children].forEach((el, i) => {
+        const yes = i === (k ? slot - 1 : h);
+        el.classList.toggle('on', yes);
+        el.setAttribute('aria-pressed', String(yes));
+      }),
+    );
+    if (tab === 1) training(actions);
+    meta.draw(tab);
+  }
+  function pause(trial: TrialRun | null): void {
+    const p = career.view;
+    $('menu').hidden = false;
+    $('base').hidden = true;
+    pop(
+      'pause',
+      trial ? 'Забег на паузе' : 'Пауза',
+      trial
+        ? `<p>Пройдите точки по порядку. Текущее время\u3000<b>${timeLabel(Math.round(trial.elapsed * 1000))}</b></p>
+      <div class="guide"><kbd>A / D</kbd> Бег\u3000<kbd>Пробел</kbd> Прыжок\u3000<kbd>S</kbd> Пригнуться</div><p>Удерживайте M для просмотра карты. Нажмите T во время забега, чтобы начать заново.</p>`
+        : hints +
+            '<p>' +
+            rules[p.gameType].detail +
+            '</p>' +
+            '<p class="guide">При выходе до конца матча награды не начисляются.</p>',
+    );
+    panel.append(
+      button('resume', 'Продолжить', resume, 'primary'),
+      button('leave', trial ? 'В ангар' : 'Выйти из матча', leave),
+    );
+  }
+  // A mouse click should not consume the next Enter shortcut.
+  const blurClickedControl = (event: MouseEvent): void => {
+    if (event.detail <= 0) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const focusable = target.closest('button,input[type=checkbox]');
+    if (focusable instanceof HTMLElement) focusable.blur();
+  };
+  document.addEventListener('click', blurClickedControl);
+  syncStorage();
+  switchTab(0);
+  if (!career.saved) toast('Хранилище недоступно. Сохраните профиль через настройки.');
+  return {
+    hide,
+    pause,
+    lobby() {
+      close();
+      $('menu').hidden = false;
+      switchTab(0);
+    },
+    get trialBest() {
+      const p = career.view;
+      return p.trials[keyFor(getLevel(p.levelId), p.hero)];
+    },
+    finish(state: MatchState): void {
+      if (state.trial) {
+        trialReport(state);
+        return;
+      }
+      const result = career.settleMatch(state);
+      if (!result) {
+        close();
+        $('menu').hidden = false;
+        switchTab(0);
+        return;
+      }
+      $('menu').hidden = false;
+      switchTab(0);
+      reports(actions).report(result, true);
+      if (!career.saved) toast('Скачайте профиль в настройках, чтобы не потерять прогресс');
+    },
+    setMute(mute: boolean): void {
+      $('sound').textContent = mute ? 'Звук выключен' : 'Звук включён';
+    },
+    get hero() {
+      return career.view.hero;
+    },
+    get levelId() {
+      return career.view.levelId;
+    },
+    get gameType() {
+      return career.view.gameType;
+    },
+    get history() {
+      return career.view.history;
+    },
+    get kit() {
+      return career.view.kit;
+    },
+    get bonus() {
+      return career.bonus();
+    },
+    get options() {
+      const p = career.view;
+      const bonus = spec(p);
+      if (shopState.tryDye !== null) bonus.style = shopState.tryDye;
+      return {
+        ...p.kit,
+        center: tab === 0,
+        shopping: tab === 1,
+        previewSlot: slot,
+        bonus,
+        reloadFactor: bonus.reloadFactor * (slot === 1 ? bonus.mainReload : 1),
+      };
+    },
+    key(code: string): void {
+      if (dialog) {
+        if (code === 'Escape') {
+          if ($('backDialog').hidden) close();
+          else $('backDialog').click();
+        }
+        return;
+      }
+      if (code === 'Escape') switchTab(0);
+      if (code === 'Enter') play();
+      if (/^Digit[12345]$/.test(code) && tab === 0) setSlot(Number(code.at(-1)));
+    },
+    dispose(): void {
+      clearTimeout(timeout);
+      document.removeEventListener('click', blurClickedControl);
+      unbindAudio();
+    },
+  };
+}

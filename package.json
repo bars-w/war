@@ -1,38 +1,50 @@
 {
-  "name": "dock3d",
+  "name": "war",
   "version": "14.1.0",
-  "description": "Сектор 07 • Небесный рубеж",
-  "scripts": {
-    "prepare:assets": "node tools/prepare.js",
-    "dev": "npm run prepare:assets && vite --mode web",
-    "build": "npm run build:web",
-    "build:web": "npm run prepare:assets && vite build --mode web",
-    "build:android": "npm run prepare:assets && vite build --mode android",
-    "build:web-test": "npm run prepare:assets && vite build --mode web-test",
-    "test": "npm run prepare:assets && node --test tests/*.test.js",
-    "check": "npm run prepare:assets && tsc -p jsconfig.json && node tools/check.js",
-    "smoke": "python3 tools/smoke.py && python3 tools/studio-smoke.py && python3 tools/layout.py && python3 tools/loading.py && python3 tools/meta-smoke.py",
-    "matches": "node tools/convert.js && node tools/matches.js",
-    "portraits": "npm run prepare:assets && python3 tools/studio-icons.py",
-    "analyze": "npm run build && node tools/analyze.js",
-    "format": "prettier --write \"src/**/*.{js,mjs,css}\" \"tests/**/*.js\" \"tools/*.js\" \"config/**/*.js\" vite.config.js",
-    "clean": "node -e \"for(const dir of ['.generated','dist'])require('node:fs').rmSync(dir,{recursive:true,force:true})\""
-  },
-  "keywords": [],
-  "author": "",
-  "type": "module",
-  "dependencies": {
-    "three": "^0.177.0"
-  },
   "private": true,
+  "type": "module",
+  "description": "WAR · Сектор 07 — Небесный рубеж. Одиночная боевая игра с ботами, адаптированная под архитектуру GameKit V2.",
+  "license": "UNLICENSED",
   "engines": {
     "node": ">=22.12.0"
   },
-  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "node scripts/preview-server.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test --project=chromium",
+    "test:e2e:all": "npm run build && playwright test",
+    "test:platforms": "vitest run tests/platforms",
+    "test:visual": "npm run build && node scripts/visual.mjs",
+    "assets:sync": "node scripts/assets-sync.mjs",
+    "assets:check": "node scripts/assets-check.mjs",
+    "data:build": "node scripts/build-catalog.mjs",
+    "data:check": "node scripts/build-catalog.mjs --check",
+    "arch:check": "depcruise src --config .dependency-cruiser.cjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run arch:check && npm run data:check && npm run assets:check",
+    "verify": "npm run check && npm run test:e2e",
+    "verify:full": "npm run verify && npm run test:platforms",
+    "gamekit": "node ../../gamekit/cli.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
   "devDependencies": {
-    "esbuild": "^0.28.2",
-    "prettier": "^3.10.3",
-    "typescript": "^5.9.3",
-    "vite": "^7.3.8"
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/three": "0.188.0",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   }
 }

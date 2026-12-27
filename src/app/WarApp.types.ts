@@ -1,0 +1,140 @@
+import type { ResourceProgress } from '../assets/ResourceManager';
+import type { MovementState } from '../audio/audio';
+import type { PlayOptions } from '../audio/audio.types';
+import type { GameLoopOptions } from '../core/GameLoop';
+import type { BattleServices, BattleSetup, BattleSystem } from '../features/battle/battle.system';
+import type { MatchState } from '../features/battle/match/model';
+import type { CareerStorage, CareerStore, CareerStoreOptions } from '../features/career/career.store';
+import type { CommandState, InputCommands } from '../input/commands';
+import type { HangarDeps, HangarPlatform, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
+import type { drawHUD as DrawHUD } from '../ui/hud/hud';
+import type { ViewCombat, ViewDraw } from './GameView.types';
+
+export type WarUnsubscribe = () => void;
+export type WarAudioScene = 'lobby' | 'pause' | 'match';
+
+/** Audio facade injected by boot; production uses the existing audio module. */
+export interface WarAudio {
+  enable(): void;
+  snd(name: string, options?: PlayOptions): void;
+  toggleMute(): boolean;
+  audioScene(scene: WarAudioScene): void;
+  movement(p: MovementState, phase?: number | null): void;
+  /** Optional final teardown supplied by the browser audio facade. */
+  dispose?(): void;
+}
+
+/** Legacy-shaped typed platform surface consumed by the app and hangar UI. */
+export interface WarPlatform {
+  init(): Promise<void>;
+  ready(): void;
+  readonly storage: CareerStorage;
+  readonly lifecycle: {
+    onPause(handler: () => void): WarUnsubscribe;
+  };
+  readonly fullscreen: HangarPlatform['fullscreen'];
+}
+
+/** DOM-bound loading panel operations from `src/app/loading.ts`. */
+export interface WarLoading {
+  show(message: string): void;
+  update(progress: ResourceProgress): void;
+  hide(): void;
+  failure(error: unknown, again: () => void, back?: (() => void) | null): void;
+}
+
+/** Resource group loader used for hangar previews and match assets. */
+export interface WarResources {
+  loadGroup(
+    group: string,
+    ids: Iterable<string>,
+    notify?: (progress: ResourceProgress) => void,
+  ): Promise<void>;
+  /** Final teardown: dispose retained templates and any still-pending results. */
+  disposeAll?(): void;
+}
+
+export type WarHudPainter = (context: CanvasRenderingContext2D) => void;
+
+/**
+ * DOM shell owned by the browser entry point. Keeps element ids, canvas/2D
+ * context and browser listeners out of WarApp; every subscription returns an
+ * unsubscribe so WarApp.dispose() can release what the app registered.
+ */
+export interface WarDom {
+  readonly documentHidden: boolean;
+  readonly goDisabled: boolean;
+  isRailPreviewSelected(): boolean;
+  setGoDisabled(disabled: boolean): void;
+  showTip(message: string): void;
+  /** true mirrors `document.body.dataset.loading = 'preview'`; false deletes it. */
+  setBodyLoading(loading: boolean): void;
+  clearHud(): void;
+  /** Runs the supplied HUD painter with the canvas 2D context from boot. */
+  paintHud(painter: WarHudPainter): void;
+  onPosesClick(listener: () => void): WarUnsubscribe;
+  onContextLost(listener: () => void): WarUnsubscribe;
+  onContextRestored(listener: () => void): WarUnsubscribe;
+  /** Idempotent: removes resize listener and any preview loading marker. */
+  dispose(): void;
+}
+
+export interface WarInputHost {
+  readonly toggle: (code: string) => void;
+  readonly sound: () => void;
+  readonly playing: () => boolean;
+  readonly state: () => CommandState;
+}
+
+/** Input commands plus ownership of the global handlers installed by controls(). */
+export interface WarInputBinding {
+  readonly commands: InputCommands;
+  dispose(): void;
+}
+
+export type CreateWarInput = (host: WarInputHost) => WarInputBinding;
+
+export interface WarLoop {
+  start(): void;
+  stop(): void;
+}
+
+export type CreateWarLoop = (options: GameLoopOptions) => WarLoop;
+export type CreateWarView = () => ViewDraw;
+
+/** Lazy `./combat` module: combat visuals, HUD painter and battle dependencies. */
+export interface WarCombatModule extends ViewCombat {
+  readonly drawHUD: typeof DrawHUD;
+}
+
+export type LoadWarCombat = () => Promise<WarCombatModule>;
+export type CreateWarBattle = (setup: BattleSetup, services: BattleServices) => BattleSystem;
+export type CreateWarCareer = (storage: CareerStorage, options: CareerStoreOptions) => CareerStore;
+export type CreateWarHangar = (deps: HangarDeps) => HangarUI;
+export type MatchAssetsFn = (snapshot: Readonly<MatchState>) => string[];
+export type HangarAssetsFn = (hero: number, options: HangarViewOptions, rail: boolean) => string[];
+
+/**
+ * Explicit collaborators of WarApp. main.ts supplies the browser-backed
+ * implementations; tests can substitute deterministic in-memory fakes.
+ */
+export interface WarAppDeps {
+  readonly platform: WarPlatform;
+  readonly audio: WarAudio;
+  readonly loading: WarLoading;
+  readonly resources: WarResources;
+  readonly dom: WarDom;
+  readonly createInput: CreateWarInput;
+  readonly createLoop: CreateWarLoop;
+  readonly createView: CreateWarView;
+  readonly loadCombat: LoadWarCombat;
+  readonly createBattle: CreateWarBattle;
+  readonly createCareer: CreateWarCareer;
+  readonly createHangar: CreateWarHangar;
+  readonly matchAssets: MatchAssetsFn;
+  readonly hangarAssets: HangarAssetsFn;
+  readonly installFonts: () => void;
+  readonly now: () => number;
+  readonly randomSeed: () => number;
+  readonly reload: () => void;
+}

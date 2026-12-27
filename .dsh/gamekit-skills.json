@@ -1,0 +1,179 @@
+{
+  "managedBy": "gamekit-v2",
+  "canonical": "gamekit/skills",
+  "digest": "5095c99f73ba0e9fc688f9d7321b78640d70d5484e899d033c49681cf0ab55ec",
+  "skills": [
+    {
+      "name": "blender-core",
+      "digest": "767cad3adac950358aead084a41a1b5dc00953358b087b41fd42cc94f6403815"
+    },
+    {
+      "name": "blender-export-pipelines",
+      "digest": "3e4d15d3f5be1285f8618aace5887da016a4926578cd0491e8e334ec8f14d2c2"
+    },
+    {
+      "name": "blender-game-art",
+      "digest": "34833a77d4beff59677d49a7878b552c559418e97f4e1764e654a195ac7c4c7d"
+    },
+    {
+      "name": "blender-game-optimization",
+      "digest": "2f45b2bee712ce61d29c11ddf2763d94fceaf733d91036377e0a5b51c9eebaf7"
+    },
+    {
+      "name": "blender-hardsurface-modeling",
+      "digest": "bfecd7bc96453fd80b1499c929a628842c3d6995f4687b4be66d39f56a0d172c"
+    },
+    {
+      "name": "blender-stylized-npr",
+      "digest": "630e34e06a495523ca891ff496f844f1941716dddd43c07096cbf122be843725"
+    },
+    {
+      "name": "develop-web-game",
+      "digest": "9af2898402a39ba3523d94e2a43072cdf186a8759d34135c2e821a0ec635a038"
+    },
+    {
+      "name": "environment-art",
+      "digest": "09d2ca1ab917e2e45d4d38aa7c3922cafadd4b31357ed5383eeca97d1ffa4e9f"
+    },
+    {
+      "name": "frontend-design",
+      "digest": "cfc7a3cc05806d43151c4f8513a7a916d62e05393cdfd1304d5e442f2f1757db"
+    },
+    {
+      "name": "game-animation",
+      "digest": "850ca2d1c50a4befbcf94b56e162459ef3e4211905dfb2ffd4d9af3960c1b847"
+    },
+    {
+      "name": "game-architecture",
+      "digest": "74f436044a9590deb09b1ead7f178898e8127cfefbd5711ddbd9999fb9d29310"
+    },
+    {
+      "name": "game-art-direction",
+      "digest": "efa872c45b4eb7b46b78d147326400838cf4e466f39958a6a95875de3b21ef37"
+    },
+    {
+      "name": "game-asset-pipeline",
+      "digest": "9489f73e38c027504fee3da1c83677cd3fc4e54cdd2532b457aeb49cf23e2772"
+    },
+    {
+      "name": "game-browser-qa",
+      "digest": "683e7612b91121943aa8fb903eb5a9c1f110a862593cb4012d44585b9f12af1d"
+    },
+    {
+      "name": "game-camera",
+      "digest": "cc61cd52eaaced0e403aaaa30d8c00244db9c46afc0fb0cf75a6c8f57bea0977"
+    },
+    {
+      "name": "game-change-review",
+      "digest": "f42a5a81daa95f357183cd696b4391089cebc5ba2b07e5bb89e3e3bc98bfcb84"
+    },
+    {
+      "name": "game-code-navigation",
+      "digest": "cd32ef0f1d02a6e8dbd57df12654bbafcbf8ba5ae4ac4536a9aa719b32496ede"
+    },
+    {
+      "name": "game-device-adaptation",
+      "digest": "694e530ebd8b6cba531b449cf6e6da28ae58d3a090973f76628494dbd603821b"
+    },
+    {
+      "name": "game-materials-texturing",
+      "digest": "91f80605072e4a76ac85f990018649c818ef1b744088782f314009534ab00b83"
+    },
+    {
+      "name": "game-performance",
+      "digest": "dee1b025b93938a824697d6f588fcf1bc4674613eeb5721c4bffc3215095c3a3"
+    },
+    {
+      "name": "game-platform-integration",
+      "digest": "89532cbe859178abed030ca222d59704031a1dab61ca260260c5d48c2b728e1f"
+    },
+    {
+      "name": "game-regression-guard",
+      "digest": "e1cfbedbb28fe2fa536cdca9641b6adadbd27634b4d47c8cb5c498f6087f5aff"
+    },
+    {
+      "name": "game-ui-design",
+      "digest": "f9513676adbd5002c9d6dda3ba43973cb0ef60bfa1de9da9bd02baaf9863024b"
+    },
+    {
+      "name": "game-vfx-and-feel",
+      "digest": "dba239472a8f3ebc64fd619403f2816b2eb8b332ed1f591e5eab66db6dc425cf"
+    },
+    {
+      "name": "gameplay-engineering",
+      "digest": "bbefa52276bf8352e9cb3ac4388de6237f00a9a01d63ab8e502c14170070c8a9"
+    },
+    {
+      "name": "lighting-and-lookdev",
+      "digest": "77fab6e6e540b2838e29b51d207d76c3b0f8d2f6a89487ddd66d8d6ceacc61d6"
+    },
+    {
+      "name": "systematic-debugging",
+      "digest": "894c730cf0b6bf43c5b3173d815e1964cf7f4080748d3b1fa6e15620012e08ab"
+    },
+    {
+      "name": "test-driven-development",
+      "digest": "d6c431e81d7678de4bf0a23692650f2e47d316f399e009626599f5fc8c8bd8ea"
+    },
+    {
+      "name": "threejs-animation",
+      "digest": "e5ab37cf5d73f8dc5d0fa1d5a1ba801e9b898f02db194d403af58ff678941ec9"
+    },
+    {
+      "name": "threejs-fundamentals",
+      "digest": "a2cbd355fef9cf21a1905a87d5f9302041b7ed445641a1072a2ab1abf8f53ae9"
+    },
+    {
+      "name": "threejs-geometry",
+      "digest": "e0a319091f315902ee7dfad1b48d6eca8e1385c33d09376a422cdb09aa691f14"
+    },
+    {
+      "name": "threejs-interaction",
+      "digest": "e7d807747dd262776e9b20a5389fb075f5875a97d60029e31beb66a1f25af4fe"
+    },
+    {
+      "name": "threejs-lighting",
+      "digest": "e1350d236391acd0820a51bb4944cde891b4ea65b5e0cce257af3a52592a3c94"
+    },
+    {
+      "name": "threejs-loaders",
+      "digest": "cc1a2717750ce0fd4eba7f21419bb5a8d9474374cb41a67a09563291fe30031d"
+    },
+    {
+      "name": "threejs-materials",
+      "digest": "4da5521e53471cfb7ab3caba2962db53ddc7d10d18d70a2a754ef5cbeed6b441"
+    },
+    {
+      "name": "threejs-performance",
+      "digest": "7d6f813cd5bc58e59e82a2ce7302e12442e3dc92c9e3e193c21d123e2b80ba64"
+    },
+    {
+      "name": "threejs-postprocessing",
+      "digest": "5eac4c4e52c11067fe02bd836296962cb0959694f257d66988674dfb7f6027bb"
+    },
+    {
+      "name": "threejs-shaders",
+      "digest": "34b5365c93ed95cf61cc0571b3ddbee78361d1f7603560b473231959e76471cf"
+    },
+    {
+      "name": "threejs-textures",
+      "digest": "b22789c23ff4f465d1baf988f83623ef3ece06bb0729731287414aadac8d5c65"
+    },
+    {
+      "name": "verification-before-completion",
+      "digest": "21feeadbf547fbc0c1face988a68a3c0cc19fd271b3fffdb059762b3218c01db"
+    },
+    {
+      "name": "visual-quality-review",
+      "digest": "129129f642cbdcbb3f90f90fd39d98f0c711128eefa5f42c7f83da21da8f9af4"
+    },
+    {
+      "name": "webapp-testing",
+      "digest": "6d9f7f85acd5923babf20f33ed05dd0f9240e6ca2190c0a7e80f0b83b2c6c6b3"
+    },
+    {
+      "name": "writing-plans",
+      "digest": "42af58a6c71a15ecc69f786db7c6131ebc1d02859b3194c3006e9622e06fd715"
+    }
+  ]
+}

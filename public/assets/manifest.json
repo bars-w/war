@@ -1,0 +1,537 @@
+{
+  "models/AP-18": {
+    "path": "assets/models/AP-18.glb.gz",
+    "size": 19908,
+    "hash": "13803da1ffbcdb4002b73e855aa246b1e142da8384cebb0063ad30b7bb0091aa"
+  },
+  "models/AP-18_Skin": {
+    "path": "assets/models/AP-18_Skin.glb.gz",
+    "size": 19914,
+    "hash": "4305f18e610871676343bdaa8d9894eb8b464aef5a32404fdab3bb8856006839"
+  },
+  "models/Aira_Distance": {
+    "path": "assets/models/Aira_Distance.glb.gz",
+    "size": 1240869,
+    "hash": "d25ce860d9b3a382ed07f630fb341aff7d2d261bed3a3ef0f97d99babb249da0"
+  },
+  "models/Aira_Lite": {
+    "path": "assets/models/Aira_Lite.glb.gz",
+    "size": 3131201,
+    "hash": "a4081ff67b659a0e5a7e5252640984d4460968e4fd94c136e62844b271bd7198"
+  },
+  "models/D-4": {
+    "path": "assets/models/D-4.glb.gz",
+    "size": 56628,
+    "hash": "ff6876dae329b991661e49aff77d5225c635eae843fde3f858594ad77843c296"
+  },
+  "models/FTL-6": {
+    "path": "assets/models/FTL-6.glb.gz",
+    "size": 33530,
+    "hash": "94e65ffd13c0090859aeb31a2407589a3b35b0da84b8e9b266636d43424521a2"
+  },
+  "models/FTL-6_Skin": {
+    "path": "assets/models/FTL-6_Skin.glb.gz",
+    "size": 33532,
+    "hash": "fa3caf5f2c18422a24c4fb428232da580006bab54fe939b5c82c295d6208c5d0"
+  },
+  "models/GPM-30": {
+    "path": "assets/models/GPM-30.glb.gz",
+    "size": 41980,
+    "hash": "27f2314be5d3bd1b989bc2e8fc592b87331aa0bfbdc71e523d66ba26cc356d07"
+  },
+  "models/GPM-30_Skin": {
+    "path": "assets/models/GPM-30_Skin.glb.gz",
+    "size": 41939,
+    "hash": "bf4371d414b54d2001fd8e92dcce18a60d9508e47f58b848376dd53c15805f7d"
+  },
+  "models/K-1": {
+    "path": "assets/models/K-1.glb.gz",
+    "size": 11387,
+    "hash": "0e08cdeb7ac5635c6a14f17ee727ca891a77873588cc11e6d22895d44f18dadd"
+  },
+  "models/K-1_Skin": {
+    "path": "assets/models/K-1_Skin.glb.gz",
+    "size": 11372,
+    "hash": "66306994e4f2fc878ba9ea8f13adc0998465bd7a2499cd88489e67b114295d91"
+  },
+  "models/KAGE-9": {
+    "path": "assets/models/KAGE-9.glb.gz",
+    "size": 196535,
+    "hash": "a46beb75eecbac48d1da69251d360acc77ef90766f20d1474b211df0c430febb"
+  },
+  "models/KAGE-9_Skin": {
+    "path": "assets/models/KAGE-9_Skin.glb.gz",
+    "size": 196391,
+    "hash": "735c3233f3e6b1c7bb2d94d0fe75350c4df626b8150d63b19345fb723e03b13f"
+  },
+  "models/KSR-4": {
+    "path": "assets/models/KSR-4.glb.gz",
+    "size": 35118,
+    "hash": "1d552341a1c74409c1f9e6e9a0d8a6730bfc8dca62770209b586eda26bf743d8"
+  },
+  "models/KSR-4_Skin": {
+    "path": "assets/models/KSR-4_Skin.glb.gz",
+    "size": 35115,
+    "hash": "2f3c0f03423c95d2cd8dbf7e9c7da5448280e014a0959ea66fa2e506111a1f15"
+  },
+  "models/LP-4": {
+    "path": "assets/models/LP-4.glb.gz",
+    "size": 26300,
+    "hash": "94f1a5491accde30f181397598ff812344c397b1de45d1b6ebafd34d709ad1d1"
+  },
+  "models/LP-4_Skin": {
+    "path": "assets/models/LP-4_Skin.glb.gz",
+    "size": 26281,
+    "hash": "7ca23348f7b3a9b2c9e269f46994cad9c355729de7a71a4902dee9a091559402"
+  },
+  "models/M-3": {
+    "path": "assets/models/M-3.glb.gz",
+    "size": 19159,
+    "hash": "56dccdc2af30766faa4630d614e67e09592a2e3a937cd67cd051ba9a4fb2d0a0"
+  },
+  "models/MAR-12": {
+    "path": "assets/models/MAR-12.glb.gz",
+    "size": 40261,
+    "hash": "853da6c98b060f94727cc83c52e2e3499ff64f4d90c90569e62c94121eae1836"
+  },
+  "models/MAR-12_Skin": {
+    "path": "assets/models/MAR-12_Skin.glb.gz",
+    "size": 40250,
+    "hash": "ad1d7fdf40e8a3adea75544ecc0532b8025f6c58c176ce06b99488ac23f2dfa9"
+  },
+  "models/N-2": {
+    "path": "assets/models/N-2.glb.gz",
+    "size": 20624,
+    "hash": "b8542569614fd2be90766e70f1f5470fb5a668bf35b9ba46cf762ae95f837324"
+  },
+  "models/Noel_Distance": {
+    "path": "assets/models/Noel_Distance.glb.gz",
+    "size": 2278424,
+    "hash": "a0ba73aa0766931262054e5c2e13d7771d9baeac116830a54bb32bcfa5515337"
+  },
+  "models/Noel_Lite": {
+    "path": "assets/models/Noel_Lite.glb.gz",
+    "size": 4826325,
+    "hash": "7bb5cc28b7134354800a2723cd3cd648290c8a232b64730f9d05989d4c5cfda0"
+  },
+  "models/ORION-SR": {
+    "path": "assets/models/ORION-SR.glb.gz",
+    "size": 263475,
+    "hash": "53d710f730f731e1fef845d937b26a3d45850a0d9de26ce2fc7d86042c3748a3"
+  },
+  "models/ORION-SR_Skin": {
+    "path": "assets/models/ORION-SR_Skin.glb.gz",
+    "size": 263462,
+    "hash": "df6db5ad4f0b436d0c03aabc58400d2c565344026143e52140e525343253da7f"
+  },
+  "models/OSA-9": {
+    "path": "assets/models/OSA-9.glb.gz",
+    "size": 244087,
+    "hash": "f65c83ac98f94e7cbac5c33dfeb3d4998e166bc7025fb72722e9029172e40ab4"
+  },
+  "models/OSA-9_Skin": {
+    "path": "assets/models/OSA-9_Skin.glb.gz",
+    "size": 244056,
+    "hash": "89b7f0d7a594475363a069c46e2a9c6221d2fb2516713a3abcf4d385dad41b5f"
+  },
+  "models/PD-9": {
+    "path": "assets/models/PD-9.glb.gz",
+    "size": 19611,
+    "hash": "635c2a31bc149b6f33239bc39f320b26aa5a90017eb762a1f4d8713e1af8b816"
+  },
+  "models/PD-9_Skin": {
+    "path": "assets/models/PD-9_Skin.glb.gz",
+    "size": 19629,
+    "hash": "6646101901c26ed2796fed7767c5021d29e8951fc5746ebb3c864d4f1ff28718"
+  },
+  "models/R-6": {
+    "path": "assets/models/R-6.glb.gz",
+    "size": 21570,
+    "hash": "a5eaf8102e5935c7d27a985e25c3a4e763ba83de98caf9394ff094cf7c848f9a"
+  },
+  "models/R-6_Skin": {
+    "path": "assets/models/R-6_Skin.glb.gz",
+    "size": 21547,
+    "hash": "010d4a6b7c85e4e610ddf20b2c352ba368a91106e77e00139876f07e0496b373"
+  },
+  "models/RKT-5": {
+    "path": "assets/models/RKT-5.glb.gz",
+    "size": 20955,
+    "hash": "9a4a52d3bb81fd609e5cebc4810c1e1d03d89c10301f0e69d7d26bc9ca3d44e6"
+  },
+  "models/RKT-5_Skin": {
+    "path": "assets/models/RKT-5_Skin.glb.gz",
+    "size": 20953,
+    "hash": "189701b832174627ddc550f4bb12884053887d4bcdb2e9ad1dba587b4ff4b657"
+  },
+  "models/Ren_Distance": {
+    "path": "assets/models/Ren_Distance.glb.gz",
+    "size": 1570988,
+    "hash": "d65c187f0a830b6440ead060b61f899a306b9ce35e8a8bdcd6d1d92ba0c146e2"
+  },
+  "models/Ren_Lite": {
+    "path": "assets/models/Ren_Lite.glb.gz",
+    "size": 3279813,
+    "hash": "97c322ca8b9b14b4839028fc7c6ee128121b4f84c26bccfc9ab0957bd0c98a83"
+  },
+  "models/S-2": {
+    "path": "assets/models/S-2.glb.gz",
+    "size": 16251,
+    "hash": "ee6781a23ca9b7bb167b2294b57b60c284876f1ca6046250a99f55e1f4147adb"
+  },
+  "models/S-2_Skin": {
+    "path": "assets/models/S-2_Skin.glb.gz",
+    "size": 16243,
+    "hash": "6dcc1761b31f0ae2d0f001632f4a4dd2fdee9e3f1e1a8b90f5785ef56d9fd7d4"
+  },
+  "models/S-5": {
+    "path": "assets/models/S-5.glb.gz",
+    "size": 22032,
+    "hash": "2c0b694060dc6d149533a8e6162f6534fc82e608e5f85374f9aa8fa8c1cef0eb"
+  },
+  "models/Selin_Distance": {
+    "path": "assets/models/Selin_Distance.glb.gz",
+    "size": 2363556,
+    "hash": "78c15b92e2ae4014ce877fab738e4ec5c8dd7f4169dd5fc7b600003ad3904661"
+  },
+  "models/Selin_Lite": {
+    "path": "assets/models/Selin_Lite.glb.gz",
+    "size": 5165299,
+    "hash": "ece8f6cadf80e3e1ac34aabf4576e3cae629ff8c9fb9e1610a77e66def0bb48f"
+  },
+  "models/T-1": {
+    "path": "assets/models/T-1.glb.gz",
+    "size": 22931,
+    "hash": "2797e334bd6f3922ae04faeaa7a6b3d34f30daed48f2ba2b9431fa675917d9f6"
+  },
+  "models/T-3": {
+    "path": "assets/models/T-3.glb.gz",
+    "size": 18059,
+    "hash": "43acd6bc70ebd811fd0f6f63076c5994ed5997e966f0662b12bab54123467d0b"
+  },
+  "models/T-3_Skin": {
+    "path": "assets/models/T-3_Skin.glb.gz",
+    "size": 18069,
+    "hash": "e8eea70519679dc7f98c34671f97106fd4717485f0e118dd3efc070da3955496"
+  },
+  "models/TS-5": {
+    "path": "assets/models/TS-5.glb.gz",
+    "size": 62323,
+    "hash": "1e5e3078170538ac7aeb28ffbed22c63511cd99a90b4cebe6d4fa82e3797b09a"
+  },
+  "models/TS-5_Skin": {
+    "path": "assets/models/TS-5_Skin.glb.gz",
+    "size": 62331,
+    "hash": "e566da07dc71f53734e3344565f2b38496d8a9794af1e11bdf29631a1747eb6e"
+  },
+  "models/VLR-7": {
+    "path": "assets/models/VLR-7.glb.gz",
+    "size": 145108,
+    "hash": "629f500831a8b44bdce41f2abc4e9f79dcc6f73d4217294c7678fbaeb5dc1408"
+  },
+  "models/VLR-7_Skin": {
+    "path": "assets/models/VLR-7_Skin.glb.gz",
+    "size": 180157,
+    "hash": "db5f84f564e02491e67a465a9f3f208d61aeb728839856b4ce5e8cf05e99e962"
+  },
+  "models/WD-3": {
+    "path": "assets/models/WD-3.glb.gz",
+    "size": 12231,
+    "hash": "7c5bfa18b51b8ca9fceb811b9038e176a61aaf0f4c51a91f4f301eb9d34ad0c6"
+  },
+  "models/WF-4": {
+    "path": "assets/models/WF-4.glb.gz",
+    "size": 12001,
+    "hash": "fd9691926f42fbcb0ade79cb519ef33762e7d6e635eb7ce19324cf640d571d96"
+  },
+  "models/WH-6": {
+    "path": "assets/models/WH-6.glb.gz",
+    "size": 13279,
+    "hash": "73c813f0f656206730f60542cf870e4b035ee018c2a6468c17cf9a2c3bf90f28"
+  },
+  "models/WR-2": {
+    "path": "assets/models/WR-2.glb.gz",
+    "size": 12832,
+    "hash": "9544be607a101e8703b526c1b7b5458a0ee85d986c8532f3403d702bd0b62577"
+  },
+  "models/WS-5": {
+    "path": "assets/models/WS-5.glb.gz",
+    "size": 48204,
+    "hash": "3bc258300fdad90532fe8cc7932c66a5f204cf010ca094813c681162b6c06b2a"
+  },
+  "icons/AP-18": {
+    "path": "assets/icons/AP-18.png",
+    "size": 7565,
+    "hash": "c16c82a156131a7f4a76018428eefbfad1fff536caa9544eadfba5347cc2ee7c"
+  },
+  "icons/AP-18_Skin": {
+    "path": "assets/icons/AP-18_Skin.png",
+    "size": 7645,
+    "hash": "4c6ae785b02e3c07b459b78534d295a489e04d31d07473201b4204d524411599"
+  },
+  "icons/Aira": {
+    "path": "assets/icons/Aira.png",
+    "size": 174969,
+    "hash": "07895feaf54aa8a1de32312699591acb07b3e2a7e6922a592e1887fc9c5b79fe"
+  },
+  "icons/FTL-6": {
+    "path": "assets/icons/FTL-6.png",
+    "size": 17856,
+    "hash": "1a4e0b4347b59cffd9eee0d90e65b50f7bf137c81759754405b91639763c770f"
+  },
+  "icons/FTL-6_Skin": {
+    "path": "assets/icons/FTL-6_Skin.png",
+    "size": 17637,
+    "hash": "eb2880f9e8addd4c77e6f70350bdc65d97b61fa17235592a5cfbe3f46316c58f"
+  },
+  "icons/GPM-30": {
+    "path": "assets/icons/GPM-30.png",
+    "size": 15690,
+    "hash": "f92fab05367df24c8faeb6cc9548a4e77953001d6a30f875fbdbed74e5fcc414"
+  },
+  "icons/GPM-30_Skin": {
+    "path": "assets/icons/GPM-30_Skin.png",
+    "size": 15717,
+    "hash": "be844569ed86c68448e69cac77b0f2ce18c0d794d7d36ef3b76eac73c5e87858"
+  },
+  "icons/K-1": {
+    "path": "assets/icons/K-1.png",
+    "size": 12762,
+    "hash": "11e5d6021ddac7132c83a6491e78a8acfac3748a539125c4788baf199bbd20f7"
+  },
+  "icons/K-1_Skin": {
+    "path": "assets/icons/K-1_Skin.png",
+    "size": 12674,
+    "hash": "fe7b7cfef4fe67de16a1a91a4cd25ef88dee90156568b66c71276bb10bc82cbe"
+  },
+  "icons/KAGE-9": {
+    "path": "assets/icons/KAGE-9.png",
+    "size": 12906,
+    "hash": "5147d34935f45abbde9449a721e9fa8038ac47b337dca1ef9a7a625d263e7706"
+  },
+  "icons/KAGE-9_Skin": {
+    "path": "assets/icons/KAGE-9_Skin.png",
+    "size": 13277,
+    "hash": "5ccb71a4cf29c8f7bc3c65be6bb90282f2ae78075ab50aa1c5c9e0bd15fdb198"
+  },
+  "icons/KSR-4": {
+    "path": "assets/icons/KSR-4.png",
+    "size": 9488,
+    "hash": "2d46d23d6f37541f67c1b1a5e96da3e20a6deb7f8e8a9fd0cc983597da914d84"
+  },
+  "icons/KSR-4_Skin": {
+    "path": "assets/icons/KSR-4_Skin.png",
+    "size": 9314,
+    "hash": "3882a733fa0ef0aeffcc391b28c69eba7ed7e2c7e2a28c13e7acddd3f20d2964"
+  },
+  "icons/LP-4": {
+    "path": "assets/icons/LP-4.png",
+    "size": 9387,
+    "hash": "d6b701f69e7545fb150bc3c305c9cfc2785b34529f131cec65e0ddb0820dbb1b"
+  },
+  "icons/LP-4_Skin": {
+    "path": "assets/icons/LP-4_Skin.png",
+    "size": 9228,
+    "hash": "19ee738a59bab561577fbf599aff7704cfccd15dc03539a78c46ef4580e0f34a"
+  },
+  "icons/MAR-12": {
+    "path": "assets/icons/MAR-12.png",
+    "size": 11406,
+    "hash": "75c1d45662d6853ff49664ccc6b0dcdbee5e78cadece45f25a771b30f5ef8c91"
+  },
+  "icons/MAR-12_Skin": {
+    "path": "assets/icons/MAR-12_Skin.png",
+    "size": 11324,
+    "hash": "9cb667b705a965370ef01feabf7366c5b64993c95becd08cfe6e882285d81779"
+  },
+  "icons/Noel": {
+    "path": "assets/icons/Noel.png",
+    "size": 176856,
+    "hash": "256b9cfa0b7830c3ba88bb80f1e0868c18994d6c6ae6ff131c3715893c241d6f"
+  },
+  "icons/ORION-SR": {
+    "path": "assets/icons/ORION-SR.png",
+    "size": 17209,
+    "hash": "b8d65a644bc9502b148ca27f17989e8e4545c768729018157444515417d1c551"
+  },
+  "icons/ORION-SR_Skin": {
+    "path": "assets/icons/ORION-SR_Skin.png",
+    "size": 16954,
+    "hash": "a97a443f66f01ef17dcf518ae5c86748a6e2ac22dfff14516b7e56894e22ad02"
+  },
+  "icons/OSA-9": {
+    "path": "assets/icons/OSA-9.png",
+    "size": 10750,
+    "hash": "2d3771a000035fd36dbe78a26e76a2b5a636518758ef6afb2ea464edf3947b9e"
+  },
+  "icons/OSA-9_Skin": {
+    "path": "assets/icons/OSA-9_Skin.png",
+    "size": 10793,
+    "hash": "c436484cc4539abe99ef8098d40eaecbeab2c042050ae583a7732b960dd56945"
+  },
+  "icons/PD-9": {
+    "path": "assets/icons/PD-9.png",
+    "size": 8217,
+    "hash": "d1db07742e4824c2b6034cf21882b7463fb21a258c7baab8d09780898c02cffd"
+  },
+  "icons/PD-9_Skin": {
+    "path": "assets/icons/PD-9_Skin.png",
+    "size": 8298,
+    "hash": "2b29854c4530dae72151455d80af74ee6523d603f74fd119b112ed5d6868f7c4"
+  },
+  "icons/R-6": {
+    "path": "assets/icons/R-6.png",
+    "size": 9400,
+    "hash": "1d1951994bdbb5dac0d9f53a1d8e0376e7070040b33676641c20d97a260fd162"
+  },
+  "icons/R-6_Skin": {
+    "path": "assets/icons/R-6_Skin.png",
+    "size": 9500,
+    "hash": "0248aaed9c425b12044bb4427247b7443396731db72f72177195a9757bff6886"
+  },
+  "icons/RKT-5": {
+    "path": "assets/icons/RKT-5.png",
+    "size": 18400,
+    "hash": "c97e7a18cf1eb01b6d677dbf9fc72f77fe6ab98e71d99445c3ca74d28594d29f"
+  },
+  "icons/RKT-5_Skin": {
+    "path": "assets/icons/RKT-5_Skin.png",
+    "size": 15922,
+    "hash": "8feb9b4ed76ac9ecbc6c69d7e6ee452000a5c2ac195ee9bf3989df76bd5ae78d"
+  },
+  "icons/Ren": {
+    "path": "assets/icons/Ren.png",
+    "size": 172232,
+    "hash": "00a622f024f20e19c103669bcb08487102090858511616184e0ef6bd89e3e514"
+  },
+  "icons/S-2": {
+    "path": "assets/icons/S-2.png",
+    "size": 9390,
+    "hash": "a8d8129d321afb855262d7b3834f5c9b6d15c13e44d949957e6986507910b059"
+  },
+  "icons/S-2_Skin": {
+    "path": "assets/icons/S-2_Skin.png",
+    "size": 9342,
+    "hash": "d6a8ad755f6ddb1a15459c0f7d71221b6c0b9e0141b0b80c7e795539e19ea555"
+  },
+  "icons/Selin": {
+    "path": "assets/icons/Selin.png",
+    "size": 195617,
+    "hash": "16a0473fdcea60d894199ca29c248dd68610b3b9c5aa63c450dce750d0fe05af"
+  },
+  "icons/T-3": {
+    "path": "assets/icons/T-3.png",
+    "size": 10207,
+    "hash": "d6e125c78757b87637d943ee915455dc58eac7cd8b935445d9c56ce653cfc434"
+  },
+  "icons/T-3_Skin": {
+    "path": "assets/icons/T-3_Skin.png",
+    "size": 10202,
+    "hash": "58d86067a27b3abda2fc48b5202f837cf6ddfe90c9beaa829563cdbc4d5b56f2"
+  },
+  "icons/TS-5": {
+    "path": "assets/icons/TS-5.png",
+    "size": 10402,
+    "hash": "b57bc3d217753023fead3d1df602e93d65e1d33b6b923ab2cc16aa25a85712bc"
+  },
+  "icons/TS-5_Skin": {
+    "path": "assets/icons/TS-5_Skin.png",
+    "size": 10291,
+    "hash": "2a6097594cd0eb4d74c2de863b9a86fb805623bd79bd6c55bb4bbf6d20303561"
+  },
+  "icons/VLR-7": {
+    "path": "assets/icons/VLR-7.png",
+    "size": 16900,
+    "hash": "985b6d5bdab7984d3f6c7a695d203cffcbdf59d3b92d28b256babfbeede6a6a0"
+  },
+  "icons/VLR-7_Skin": {
+    "path": "assets/icons/VLR-7_Skin.png",
+    "size": 16908,
+    "hash": "1a4bfade3dc16dd8ac555d64ca79499be7c64f9c8a72608ad25724fadffbb75b"
+  },
+  "textures/armor": {
+    "path": "assets/textures/armor.png",
+    "size": 3433067,
+    "hash": "1d07a5204c64a14534eca74bcb77bffb09804cf8d0f49a0abf7ddd7b877d6937"
+  },
+  "textures/hangar": {
+    "path": "assets/textures/hangar.png",
+    "size": 2521581,
+    "hash": "a79b117dc15d37b311e99a0162d16bfee56ba284ace80b1c4bc2a89d228f6be5"
+  },
+  "textures/panels": {
+    "path": "assets/textures/panels.jpg",
+    "size": 706731,
+    "hash": "bbb4daa2f554b54f0e173afea0843b8438d3ee03b80aba22199cbbd076c231f2"
+  },
+  "textures/rooms": {
+    "path": "assets/textures/rooms.jpg",
+    "size": 922090,
+    "hash": "c094fe0ba5597562613b32bc6d54690a7140dc3606b85cdd28d0ed9480cc5e92"
+  },
+  "textures/station": {
+    "path": "assets/textures/station.jpg",
+    "size": 923752,
+    "hash": "cc170a7a3fd747d42f253db3387941e5e682269d006d866c5b49aedd959c5efe"
+  },
+  "textures/summit": {
+    "path": "assets/textures/summit.jpg",
+    "size": 471075,
+    "hash": "0aff151e13aa67cca9f084df9cc2ca62f42764ee80ee81fb95b32de2e6a577b1"
+  },
+  "textures/trim": {
+    "path": "assets/textures/trim.png",
+    "size": 3397919,
+    "hash": "940ef418ee07f186f0c064dd59c42c569dcf31f8b052a38bf7e64c30ebd9bede"
+  },
+  "maps/map-ridge": {
+    "path": "assets/maps/map-ridge.jpg",
+    "size": 301470,
+    "hash": "defa569142a7e9130a8c166f1b759669d7412b71f3a3bcc87b6496e5b2462c7a"
+  },
+  "fonts/OpenSans-CondBold": {
+    "path": "assets/fonts/OpenSans-CondBold.ttf",
+    "size": 264372,
+    "hash": "a859a438018739aee16c306586d91a453c208ee500c827d9e9aa063155c8a6e8"
+  },
+  "fonts/OpenSans-ExtraBoldItalic": {
+    "path": "assets/fonts/OpenSans-ExtraBoldItalic.ttf",
+    "size": 101220,
+    "hash": "90d3bda88671abe27854a384435bf86f232703346e1e66440d4b269d3313cffb"
+  },
+  "audio/aurora": {
+    "path": "assets/audio/aurora.mp3",
+    "size": 3034872,
+    "hash": "16371241cec3b3af376262530262f493c9d44ed734cec27b7b75e53247aed713"
+  },
+  "audio/azimuth": {
+    "path": "assets/audio/azimuth.mp3",
+    "size": 3537065,
+    "hash": "64ca872bac44d2261eb29be83a394a3ad34df29bfcb770e1ffa280c7246e0592"
+  },
+  "audio/foley": {
+    "path": "assets/audio/foley.mp3",
+    "size": 684613,
+    "hash": "47d903d646034bd1745492f86921cca0280b7b96745656b0702afbe2b5719194"
+  },
+  "audio/furnace": {
+    "path": "assets/audio/furnace.mp3",
+    "size": 3702170,
+    "hash": "09d586cb62dc2a6b13de36e5b752b944d09b3b05810f696d06a88580d76b7ac0"
+  },
+  "audio/lanterns": {
+    "path": "assets/audio/lanterns.mp3",
+    "size": 3110981,
+    "hash": "c531f449a401c3b69794be01809c9da49e736e5ad4ae1c8733e179e0f807cc55"
+  },
+  "audio/parallax": {
+    "path": "assets/audio/parallax.mp3",
+    "size": 3577447,
+    "hash": "0cd4bdbaa11e22c51e267f228ca50160d1b32b8f685867fef2a9949c8517c03f"
+  },
+  "audio/slipstream": {
+    "path": "assets/audio/slipstream.mp3",
+    "size": 3370767,
+    "hash": "7420551a2b816a6a9280924a38fa55094540b23f6fbf9c2dfeb59d21fd4a78b1"
+  }
+}

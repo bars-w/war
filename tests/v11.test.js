@@ -1,15 +1,15 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createMatch } from "../src/game/match/match.js";
-import { getLevel, levels } from "../src/data/levels.js";
-import { freshProfile, spec, restore } from "../src/game/progression/career.js";
-import { move } from "../src/game/physics/physics.js";
-import { floorY } from "../src/data/data.js";
-import { bodyHeight } from "../src/game/physics/solids.js";
-import { DOMINATION } from "../src/game/modes/domination.js";
+import { createMatch } from "../src/features/battle/match/match";
+import { getLevel, levels } from "../src/features/arena/config";
+import { freshProfile, spec, restore } from "../src/features/career/career";
+import { move } from "../src/features/battle/physics/physics";
+import { floorY } from "../src/data/data";
+import { bodyHeight } from "../src/features/battle/physics/solids";
+import { DOMINATION } from "../src/features/battle/modes/domination";
 
 const state = (map, h = 0) =>
-  createMatch(h, undefined, undefined, undefined, DOMINATION, map).state;
+  createMatch(h, undefined, undefined, undefined, DOMINATION, map, undefined, undefined, { random: Math.random, now: Date.now }).state;
 const dt = 1 / 180;
 function jump(p, dir) {
   let peak = p.y;
@@ -48,7 +48,7 @@ test("Ridge replaces retired arenas and distributes objectives vertically", () =
   );
   assert.ok(points[0].y < points[1].y && points[1].y < points[2].y);
   assert.equal(
-    restore({ ...freshProfile(), levelId: "polar" }).levelId,
+    restore({ ...freshProfile(), levelId: "polar" }, Date.now()).levelId,
     "ridge",
   );
 });
@@ -94,7 +94,7 @@ test("Combat helmets default to on, preserve progress, and never change stats", 
   const before = spec(p);
   p.kit.basic = false;
   assert.deepEqual(spec(p), before);
-  assert.equal(restore(p).kit.basic, false);
+  assert.equal(restore(p, Date.now()).kit.basic, false);
   const s = createMatch(
     0,
     undefined,
@@ -102,7 +102,7 @@ test("Combat helmets default to on, preserve progress, and never change stats", 
     spec(p),
     DOMINATION,
     "polar",
-  ).state;
+  undefined, undefined, { random: Math.random, now: Date.now }).state;
   assert.equal(s.p.basic, false);
   assert.ok(s.P.slice(1).every((bot) => bot.basic));
 });

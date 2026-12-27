@@ -1,13 +1,13 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createMatch } from "../src/game/match/match.js";
+import { createMatch } from "../src/features/battle/match/match";
 import {
   loadout,
   guns,
   mainWeapons,
   wrists,
   stations,
-} from "../src/data/data.js";
+} from "../src/data/data";
 const tick = (m, command = {}, n = 1) => {
   while (n--) m.step(1 / 180, command);
 };
@@ -16,7 +16,7 @@ function match(id, h = 0) {
     main: [0, 1, 6, 3, 5][id],
     wristId: id,
     deviceId: id,
-  });
+  }, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   for (const a of m.state.P.slice(1)) a.dead = 3.35;
   m.state.p.inv = 0;
   return m;
@@ -27,7 +27,7 @@ test("all 800 combinations support the same three weapon slots and independent d
     for (const main of mainWeapons)
       for (let wristId = 0; wristId < 5; wristId++)
         for (let deviceId = 0; deviceId < 5; deviceId++) {
-          const m = createMatch(h, undefined, { main, wristId, deviceId });
+          const m = createMatch(h, undefined, { main, wristId, deviceId }, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
           const p = m.state.p;
           for (const a of m.state.P.slice(1)) a.dead = 3.35;
           assert.equal(p.h, h);

@@ -1,8 +1,8 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createMatch } from "../src/game/match/match.js";
-import { floorY, floors } from "../src/data/data.js";
-import { block } from "../src/game/physics/physics.js";
+import { createMatch } from "../src/features/battle/match/match";
+import { floorY, floors } from "../src/data/data";
+import { block } from "../src/features/battle/physics/physics";
 function advance(m, n, cmd = {}) {
   for (let i = 0; i < n; i++) m.step(1 / 180, cmd);
 }
@@ -13,7 +13,7 @@ test("slopes and cover", () => {
 });
 test("classes", () => {
   for (let h = 0; h < 4; h++) {
-    let m = createMatch(h);
+    let m = createMatch(h, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
     m.step(1 / 180, { jump: true });
     advance(m, 45);
     m.step(1 / 180, { jump: true, K: { Space: true, KeyD: true } });
@@ -25,7 +25,7 @@ test("classes", () => {
   }
 });
 test("fire, swap, reload, cooldown", () => {
-  let m = createMatch(),
+  let m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     p = m.state.p;
   advance(m, 1, { fire: true, shield: true });
   assert.equal(p.ammo[0], 34);
@@ -46,8 +46,8 @@ test("fire, swap, reload, cooldown", () => {
   assert.equal(p.ammo[4], 10);
 });
 test("match isolation, finite coordinates, end and restart", () => {
-  let m = createMatch(),
-    fresh = createMatch();
+  let m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
+    fresh = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   for (let i = 0; i < 43210; i++) {
     m.step(1 / 180);
     if (i % 180 === 0)
@@ -59,10 +59,10 @@ test("match isolation, finite coordinates, end and restart", () => {
   assert.deepEqual(fresh.state.score, [0, 0]);
   assert.equal(fresh.state.t, 240);
 });
-import { hitHeight, lineOfFire } from "../src/game/physics/physics.js";
-import { follow } from "../src/game/physics/camera.js";
+import { hitHeight, lineOfFire } from "../src/features/battle/physics/physics";
+import { follow } from "../src/features/battle/physics/camera";
 test("a kneeling shooter has a lower weapon and hit volume", () => {
-  let m = createMatch(),
+  let m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now }),
     p = m.state.p;
   const head = hitHeight(p),
     bore = lineOfFire(p);
@@ -95,7 +95,7 @@ test("Zoom respects both edges and keeps the player on screen", () => {
   }
 });
 test("explosion particles and ejected cases expire", () => {
-  const m = createMatch();
+  const m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   advance(m, 1, { shield: true, fire: true });
   assert.ok(m.state.events.some((e) => e.type === "case"));
   advance(m, 100);

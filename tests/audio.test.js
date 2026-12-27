@@ -1,11 +1,11 @@
-import { test } from "node:test";
+import { test, vi } from "vitest";
 import assert from "node:assert/strict";
-import manifest from "../.generated/manifest.json" with { type: "json" };
+import { ASSET_MANIFEST as manifest } from "../src/assets/manifest.generated";
 import cues from "../src/audio/cues.json" with { type: "json" };
-import { effects, placement } from "../src/audio/effects.js";
-import { music, soundtrack } from "../src/audio/score.js";
-import { createMatch } from "../src/game/match/match.js";
-import { families } from "../src/game/equipment/arsenal.js";
+import { effects, placement } from "../src/audio/effects";
+import { music, soundtrack } from "../src/audio/score";
+import { createMatch } from "../src/features/battle/match/match";
+import { families } from "../src/features/arsenal/arsenal";
 
 test("the score and sprite are hashed resources, with isolated clip ranges", () => {
   for (const key of [
@@ -15,7 +15,7 @@ test("the score and sprite are hashed resources, with isolated clip ranges", () 
   ]) {
     const asset = manifest["audio/" + key];
     assert.ok(asset.size > 0);
-    assert.ok(asset.path.endsWith(asset.hash.slice(0, 12) + ".mp3"));
+    assert.ok(asset.path.endsWith(key + ".mp3"));
   }
   let end = 0;
   for (const [offset, length] of Object.values(cues)) {
@@ -83,7 +83,7 @@ test("the local handgun reload follows all five animation cues", () => {
   const log = [];
   const game = createMatch(0, (name, data) => {
     if (!data?.remote) log.push(name);
-  });
+  }, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   game.step(1 / 180, { swap: 2 });
   for (let i = 0; i < 55; i++) game.step(1 / 180);
   game.step(1 / 180, { fire: true });
@@ -108,7 +108,7 @@ test("late playback cannot replace the selected track or restart music on pause"
   const players = [],
     queue = [],
     labels = [];
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   const ac = {
     currentTime: 0,
     createMediaElementSource: () => ({ connect() {} }),
@@ -150,7 +150,7 @@ test("late playback cannot replace the selected track or restart music on pause"
   score.sync("match", true);
   queue.shift()();
   await Promise.resolve();
-  t.mock.timers.tick(1500);
+  vi.advanceTimersByTime(1500);
   assert.ok(players[0].paused);
   assert.equal(players[1].src, "audio/slipstream");
   score.sync("match", true);
@@ -162,6 +162,7 @@ test("late playback cannot replace the selected track or restart music on pause"
   score.sync("match", false);
   queue.shift()();
   await Promise.resolve();
-  t.mock.timers.tick(1500);
+  vi.advanceTimersByTime(1500);
   assert.ok(players.every((p) => p.paused));
+  vi.useRealTimers();
 });

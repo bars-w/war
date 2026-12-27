@@ -1,19 +1,19 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { ResourceManager } from "../src/core/resources.js";
-import { decodeModel } from "../src/resources/assets.js";
+import { ResourceManager } from "../src/assets/ResourceManager";
+import { decodeModel } from "../src/resources/assets";
 import {
   hangarAssets,
   matchAssets,
   mapAssets,
-} from "../src/resources/groups.js";
-import { levels } from "../src/data/levels.js";
-import { createMatch } from "../src/game/match/match.js";
-import { rules } from "../src/game/modes/domination.js";
-import { freshProfile, spec } from "../src/game/progression/career.js";
-import manifest from "../.generated/manifest.json" with { type: "json" };
-import mock from "../src/platforms/test.js";
+} from "../src/resources/groups";
+import { levels } from "../src/features/arena/config";
+import { createMatch } from "../src/features/battle/match/match";
+import { rules } from "../src/features/battle/modes/domination";
+import { freshProfile, spec } from "../src/features/career/career";
+import { ASSET_MANIFEST as manifest } from "../src/assets/manifest.generated";
+import { MemoryStorage } from "../src/platform/testing/TestPlatformAdapter";
 
 test("concurrent loads share requests and release only unreferenced assets", async () => {
   const loads = [],
@@ -100,7 +100,7 @@ test("all maps and modes have complete asset groups, including reserve preset", 
         bonus,
         type,
         level.id,
-      );
+      undefined, undefined, { random: Math.random, now: Date.now });
       const ids = matchAssets(game.state);
       assert.ok(
         ids.every((id) => manifest[id] && !id.endsWith("_Lite")),
@@ -115,9 +115,9 @@ test("all maps and modes have complete asset groups, including reserve preset", 
   }
   assert.ok(mapAssets(levels[0]).includes("textures/rooms"));
 });
-test("test platform works without browser storage or a vendor SDK", () => {
-  assert.equal(mock.storage.getItem("test"), null);
-  mock.storage.setItem("test", "saved");
-  assert.equal(mock.storage.getItem("test"), "saved");
-  assert.equal(mock.capabilities.ads, false);
+test("typed memory storage works without browser storage or a vendor SDK", async () => {
+  const storage = new MemoryStorage();
+  assert.equal(await storage.read("test"), null);
+  await storage.write("test", "saved");
+  assert.equal(await storage.read("test"), "saved");
 });

@@ -1,0 +1,26 @@
+node_modules
+dist
+coverage
+playwright-report
+test-results
+artifacts
+.gamekit
+.dsh
+.agents
+.ai
+.env
+.env.*
+public/assets
+art
+package-lock.json
+*.md
+# Legacy behavioral tests and generated data keep upstream formatting.
+tests/**/*.js
+src/assets/manifest.generated.ts
+src/features/catalog/catalog.generated.json
+src/audio/cues.json
+index.html
+src/**/*.css
+package-lock.json
+public/**
+docs/**

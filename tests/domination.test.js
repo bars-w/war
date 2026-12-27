@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   createControl,
@@ -6,16 +6,16 @@ import {
   updateControl,
   DOMINATION,
   TEAM,
-} from "../src/game/modes/domination.js";
-import { createMatch } from "../src/game/match/match.js";
+} from "../src/features/battle/modes/domination";
+import { createMatch } from "../src/features/battle/match/match";
 import {
   initial,
   restore,
   settle,
   claim,
   contractProgress,
-} from "../src/game/progression/career.js";
-import { floors, floorY } from "../src/data/data.js";
+} from "../src/features/career/career";
+import { floors, floorY } from "../src/data/data";
 const dt = 1 / 180;
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-8, x + " != " + y);
 function setup() {
@@ -37,7 +37,7 @@ function setup() {
   }
   return { c, z, players, score, add, tick, events };
 }
-const match = () => createMatch(0, undefined, undefined, undefined, DOMINATION);
+const match = () => createMatch(0, undefined, undefined, undefined, DOMINATION, undefined, undefined, undefined, { random: Math.random, now: Date.now });
 test("three independent capture areas follow their decks and reject other levels and dead players", () => {
   const { c } = setup();
   assert.deepEqual(
@@ -145,7 +145,7 @@ test("simultaneous captures score independently, including a draw at 1000", () =
 });
 test("an elimination continues team deathmatch at 15 but cannot score a domination point", () => {
   for (const type of [TEAM, DOMINATION]) {
-    const m = createMatch(0, undefined, undefined, undefined, type);
+    const m = createMatch(0, undefined, undefined, undefined, type, undefined, undefined, undefined, { random: Math.random, now: Date.now });
     const { p, P, B, score } = m.state;
     const target = P[3];
     score[0] = 14;
@@ -193,7 +193,7 @@ test("no control income for ten minutes leads to a draw at time zero", () => {
   for (let i = 0; i < 108001; i++) m.step(dt);
   assert.equal(m.state.mode, 3);
   assert.equal(m.state.t, 0);
-  assert.equal(settle(initial(), m.state).draws, 1);
+  assert.equal(settle(initial(), m.state, Date.now()).draws, 1);
 });
 test("orders cycle between three points and auto, survive respawn and leave the medic available", () => {
   const m = match(),
@@ -221,41 +221,41 @@ test("capture rewards, repeatable contract and 4-digit scores survive export wit
     m = match();
   p.gameType = DOMINATION;
   const result = { ...m.state, score: [1000, 963], mode: 3, captures: 5 };
-  const r = settle(p, result);
-  const base = settle(initial(), { ...result, captures: 0 });
+  const r = settle(p, result, Date.now());
+  const base = settle(initial(), { ...result, captures: 0 }, Date.now());
   assert.equal(r.xp, base.xp + 5 * 10);
   assert.equal(r.credits, base.credits + 5 * 24);
-  assert.equal(settle(p, result), null);
+  assert.equal(settle(p, result, Date.now()), null);
   assert.ok(claim(p, 6));
   assert.equal(claim(p, 6), false);
   assert.equal(contractProgress(p, 6).current, 1);
-  assert.deepEqual(restore(JSON.parse(JSON.stringify(p))), p);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(p)), Date.now()), p);
 });
 test("legacy profiles, previous match records and invalid mode IDs fall back to team deathmatch", () => {
   const p = initial();
-  const m = createMatch();
-  const report = settle(p, { ...m.state, mode: 3, score: [15, 13] });
+  const m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
+  const report = settle(p, { ...m.state, mode: 3, score: [15, 13] }, Date.now());
   delete report.gameType;
   delete report.captures;
   delete p.stats.captures;
   delete p.gameType;
   p.claimed.pop();
-  const restored = restore(p);
+  const restored = restore(p, Date.now());
   assert.equal(restored.gameType, TEAM);
   assert.equal(restored.stats.captures, 0);
   assert.equal(restored.history[0].gameType, TEAM);
   assert.equal(restored.history[0].captures, 0);
   assert.deepEqual(restored.history[0].score, [15, 13]);
   assert.equal(restored.claimed[6], 0);
-  assert.equal(restore({ ...p, gameType: "xyz" }).gameType, TEAM);
+  assert.equal(restore({ ...p, gameType: "xyz" }, Date.now()).gameType, TEAM);
   assert.equal(
-    createMatch(0, undefined, undefined, undefined, "xyz").state.control,
+    createMatch(0, undefined, undefined, undefined, "xyz", undefined, undefined, undefined, { random: Math.random, now: Date.now }).state.control,
     null,
   );
 });
 
 test("two quick Q presses reach B in one frame, ignore key repeat and clear on pause", async () => {
-  const { controls } = await import("../src/input/input.js");
+  const { controls } = await import("../src/input/input");
   const w = {};
   globalThis.window = w;
   try {

@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -11,15 +11,15 @@ import {
   baseIds,
   unit,
   group,
-} from "../src/game/equipment/arsenal.js";
+} from "../src/features/arsenal/arsenal";
 import {
   DOMINATION,
   TEAM,
   DUEL,
   CRYSTAL,
   ARTIFACT,
-} from "../src/game/modes/domination.js";
-import { getLevel } from "../src/data/levels.js";
+} from "../src/features/battle/modes/domination";
+import { getLevel } from "../src/features/arena/config";
 import {
   initial,
   freshProfile,
@@ -28,21 +28,21 @@ import {
   spec,
   settle,
   buy,
-} from "../src/game/progression/career.js";
+} from "../src/features/career/career";
 import {
   createObjective,
   objectiveStep,
   strikeCrate,
-} from "../src/game/modes/objectives.js";
-import { classLevel, learn, points } from "../src/game/characters/schools.js";
-import { afflict } from "../src/game/combat/status.js";
-import { experience } from "../src/game/progression/experience.js";
-import { createMatch } from "../src/game/match/match.js";
-import { ASSAULT, MEDIC, chooseRole } from "../src/game/characters/classes.js";
+} from "../src/features/battle/modes/objectives";
+import { classLevel, learn, points } from "../src/features/roster/schools";
+import { afflict } from "../src/features/battle/combat/status";
+import { experience } from "../src/features/career/experience";
+import { createMatch } from "../src/features/battle/match/match";
+import { ASSAULT, MEDIC, chooseRole } from "../src/features/roster/classes";
 const dt = 1 / 180;
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + " vs " + y);
 function drill(main = 0, mode = TEAM) {
-  const m = createMatch(0, undefined, { main }, undefined, mode);
+  const m = createMatch(0, undefined, { main }, undefined, mode, undefined, undefined, undefined, { random: Math.random, now: Date.now });
   for (const a of m.state.P.slice(1)) a.dead = 200;
   m.state.p.inv = 0;
   return m;
@@ -55,7 +55,7 @@ test("source tables and shipped data agree at every field, including service row
     ["original_items.tsv", "\t", items, 1984],
     ["original_weapon_stats.csv", ",", weapons, 387],
   ]) {
-    const [header, ...lines] = readFileSync("src/data/tables/" + name, "utf8")
+    const [header, ...lines] = readFileSync("data/source/" + name, "utf8")
       .replace(/\r?\n$/, "")
       .split(/\r?\n/);
     const fields = header.split(sep);
@@ -92,10 +92,10 @@ test("all 385 weapons equip, persist and fire in the real simulation", () => {
     const slot = weaponSlot(w);
     assert.ok(arm(p.kit, w.TypeId));
     saveKit(p, 0);
-    const saved = restore(JSON.parse(JSON.stringify(p)));
+    const saved = restore(JSON.parse(JSON.stringify(p)), Date.now());
     for (const kit of [saved.kit, saved.presets[0].kit])
       assert.equal(model(kit, slot).TypeId, w.TypeId);
-    const m = createMatch(0, undefined, saved.kit, spec(saved));
+    const m = createMatch(0, undefined, saved.kit, spec(saved), undefined, undefined, undefined, undefined, { random: Math.random, now: Date.now });
     const { p: a, P, B } = m.state;
     P.slice(1).forEach((b) => (b.dead = 9));
     if (slot === 4 || slot === 9) {
@@ -132,7 +132,7 @@ test("all 385 weapons equip, persist and fire in the real simulation", () => {
 test("old and malformed weapon IDs cannot change weapon slot or select service entries", () => {
   const p = initial();
   delete p.kit.models;
-  assert.deepEqual(restore(p).kit.models, baseIds);
+  assert.deepEqual(restore(p, Date.now()).kit.models, baseIds);
   p.kit.models = [
     999999,
     200000,
@@ -145,7 +145,7 @@ test("old and malformed weapon IDs cannot change weapon slot or select service e
     {},
     940045,
   ];
-  assert.deepEqual(restore(p).kit.models, baseIds);
+  assert.deepEqual(restore(p, Date.now()).kit.models, baseIds);
 });
 test("charger passes through opponents and gives only missing shield to an ally", () => {
   const m = drill(5),
@@ -277,7 +277,7 @@ test("class progression respects budget, school, weapon choice and migration", (
   near(spec(p).jumpFactor, 1.05);
   assert.equal(classLevel(1e6).level, 26);
   p.training[4].fill(3);
-  assert.equal(points(restore(p), 4), 0);
+  assert.equal(points(restore(p, Date.now()), 4), 0);
 });
 test("deathmatch, capture, duel, support and penalties use the audit weights", () => {
   const r = {
@@ -304,15 +304,15 @@ test("reuse protection with imported future IDs, and no duplicate rewards", () =
     Date.now = () => 9999999999999;
     m = createMatch(0, undefined, p.kit, spec(p), TEAM, "ridge", [
       { id: 9999999999999 },
-    ]);
+    ], undefined, { random: Math.random, now: Date.now });
   } finally {
     Date.now = real;
   }
   assert.ok(m.state.id > 9999999999999);
   const result = { ...m.state, kills: 2, mode: 3 };
-  assert.equal(settle(p, result).xp, 140);
+  assert.equal(settle(p, result, Date.now()).xp, 140);
   assert.equal(p.classXP[0], 140);
-  assert.equal(settle(p, result), null);
+  assert.equal(settle(p, result, Date.now()), null);
 });
 test("burn and bleeding each cap at 20 stacks and expire", () => {
   const m = drill(),
@@ -332,13 +332,13 @@ for (const map of ["ridge"])
     map + " crystal pickups, cooldown, stealing, dropping and artifact reset",
     () => {
       const lvl = getLevel(map),
-        obj = createObjective(CRYSTAL, lvl),
+        obj = createObjective(CRYSTAL, lvl, Math.random),
         a = { name: "A", r: 0, level: lvl },
         score = [0, 10];
       const visit = (o, spot, t = 0.01) => {
         a.x = spot.x;
         a.y = spot.y;
-        return objectiveStep(o, [a], score, t, () => {});
+        return objectiveStep(o, [a], score, t, () => {}, Math.random);
       };
       assert.equal(obj.loot.length, 0);
       function open(i) {
@@ -368,7 +368,7 @@ for (const map of ["ridge"])
       assert.equal(score[1], 10);
       a.dead = 0;
       score.fill(0);
-      const relic = createObjective(ARTIFACT, lvl);
+      const relic = createObjective(ARTIFACT, lvl, Math.random);
       visit(relic, relic.loot[0], 6);
       assert.equal(score[0], 1);
       a.dead = 1;
