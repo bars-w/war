@@ -1,3 +1,4 @@
+import { heroRank } from "../../game/progression/meta.js";
 import { $, button } from "../components/dom.js";
 import {
   schools,
@@ -112,6 +113,7 @@ export function training({
     tree.innerHTML =
       '<div class="row"><h2>Навыки</h2><button class="link" id="backHero">' +
       info[h][0] +
+      (p.meta ? " · Ур. " + heroRank(p).level : "") +
       '　↗</button></div><div class="row intro"><p>Свободных очков　<em>' +
       points +
       '</em>　 /　 По одному за уровень</p><button id="refund">Сбросить бесплатно</button></div>';

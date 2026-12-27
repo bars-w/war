@@ -1,3 +1,4 @@
+import { gearPrice } from "../../game/progression/meta.js";
 import { icon } from "../components/icons.js";
 import { preview } from "../components/previews.js";
 import { spec } from "../../game/progression/career.js";
@@ -289,9 +290,23 @@ export function library(
         detail.append(
           el("small", "Заменит  ·  " + hardware.get(installed).name),
         );
-      const btn = el("button", active ? "Снять" : "Установить", "primary");
+      const owned = !profile?.meta || profile.meta.gearOwned.includes(row.ID);
+      const price = gearPrice(row.ID);
+      const btn = el(
+        "button",
+        active
+          ? "Снять"
+          : owned
+            ? "Установить"
+            : "Купить и установить · К " + price,
+        "primary",
+      );
       btn.id = "equip";
-      btn.disabled = !active && (!chargeOk || compatible?.length === 0);
+      btn.disabled =
+        !active &&
+        (!chargeOk ||
+          compatible?.length === 0 ||
+          (!owned && profile.credits < price));
       btn.onclick = () => onEquip(row.ID, null);
       detail.append(btn);
     } else
@@ -361,6 +376,7 @@ export function library(
     shown = rows
       .filter(
         (i) =>
+          (!profile?.meta || !!hardware.get(i.ID)) &&
           (!linked ||
             (hardware.get(i.ID)?.socket === socket &&
               fitsCharge(hardware.get(i.ID), kit))) &&

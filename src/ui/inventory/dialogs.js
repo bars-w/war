@@ -1,3 +1,4 @@
+import { acquireGear, equipVariant } from "../../game/progression/meta.js";
 import { $, button } from "../components/dom.js";
 import {
   slotNames,
@@ -35,6 +36,10 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
         if (w == null) {
           const g = hardware.get(id),
             removed = state.p.kit.gear[g.socket] === id;
+          if (state.p.meta && !removed && !acquireGear(state.p, id)) {
+            toast("Недостаточно кредитов");
+            return;
+          }
           state.p.kit = loadout(equipGear(state.p.kit, id));
           const unlocked = !checkGear(state.p);
           complete();
@@ -44,7 +49,12 @@ export function bindInventory(state, { selected, selectSlot, backTo }) {
               g.name,
           );
         } else {
-          if (!arm(state.p.kit, id, dest)) return;
+          if (
+            !(state.p.meta
+              ? equipVariant(state.p, id, dest)
+              : arm(state.p.kit, id, dest))
+          )
+            return;
           selectSlot(dest);
           complete();
           toast("Слот " + dest + "　·　" + modelName(state.p.kit, w));

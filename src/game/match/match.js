@@ -83,7 +83,10 @@ export function createMatch(
   const round = rounds(gameType, bonus?.difficulty);
   const teams = rules[gameType].teams ?? 2;
   const duel = gameType === DUEL;
-  let heads = 0;
+  let heads = 0,
+    activeSeconds = 0,
+    activity = 0;
+  const weaponUse = {};
   function announce(txt, r) {
     feed.unshift({ txt, r, l: 3.6 });
     feed.length = min(4, feed.length);
@@ -331,6 +334,7 @@ export function createMatch(
       speed = gun.BulletSpeed * unit,
       pl = a === p;
     const rocket = wrist || w === 6;
+    if (pl && !wrist) weaponUse[gun.TypeId] = (weaponUse[gun.TypeId] ?? 0) + 1;
 
     if (!wrist && a.bonus) {
       power *= a.bonus.weaponFactor;
@@ -375,6 +379,7 @@ export function createMatch(
           x: a.x,
           y: a.y - 32,
           tech: gun.Technology,
+          fixedVariant: gun.fixedVariant,
           n: power,
         });
         victim.u +=
@@ -439,6 +444,7 @@ export function createMatch(
         l: wrist ? 1.45 : gun.Range / gun.BulletSpeed,
         n: power / (!rocket && w === 2 ? 8 : 1),
         tech: wrist ? null : gun.Technology,
+        fixedVariant: !wrist && gun.fixedVariant,
         rocket,
         weapon: wrist ? 6 : w,
         wrist,
@@ -547,6 +553,12 @@ export function createMatch(
         down = K.KeyS,
         dx = view.X + mx / view.zoom - a.x,
         dy = view.Y + my / view.zoom - a.y + lineOfFire(a);
+      if (pl && !trial) {
+        if (dir || j || press || s || q || K.KeyG || K.KeyF || swap)
+          activity = 4;
+        if (activity > 0) activeSeconds += d;
+        activity = Math.max(0, activity - d);
+      }
       if (pl && swap) {
         const slots = rack(a);
         let w =
@@ -782,6 +794,8 @@ export function createMatch(
         mark,
         feed,
         shots,
+        activeSeconds,
+        weaponUse: { ...weaponUse },
         hits,
         mode,
       };

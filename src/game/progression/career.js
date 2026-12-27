@@ -1,10 +1,23 @@
+import {
+  accountRank,
+  heroRank,
+  enableMeta,
+  rewardMatch,
+  sanitizeKit,
+} from "./meta.js";
 import { readTrials } from "../modes/trial.js";
 import { model } from "../equipment/arsenal.js";
 import { equipmentStats } from "../equipment/equipment.js";
 import { experience, tierOf } from "./experience.js";
 import { learn, trainingStats } from "../characters/schools.js";
 import { getLevel } from "../../data/levels.js";
-import { loadout, vitality, protection, pace, damageScale } from "../../data/data.js";
+import {
+  loadout,
+  vitality,
+  protection,
+  pace,
+  damageScale,
+} from "../../data/data.js";
 import {
   FREE,
   allowed,
@@ -218,7 +231,10 @@ export function rank(xp) {
   return { level, current: level === 16 ? need : xp, need };
 }
 export function available(p, h = p.hero) {
-  return rank(p.xp).level - p.skills[h].reduce((s, n) => s + n, 0);
+  return (
+    (p.meta ? heroRank(p, h) : rank(p.xp)).level -
+    p.skills[h].reduce((s, n) => s + n, 0)
+  );
 }
 export function train(p, id, h = p.hero) {
   const skill = p.skills[h];
@@ -246,16 +262,19 @@ export function toggleItem(p, id) {
   }
   return true;
 }
+export const crystalPrice = (id) => ({ 12: 50, 13: 75 })[id] ?? null;
 export function buy(p, id) {
   const item = catalog[id];
+  const crystal = p.meta ? crystalPrice(id) : null;
   if (
     !item ||
     !Number.isInteger(id) ||
     p.owned.includes(id) ||
-    p.credits < item[2]
+    (crystal ? p.meta.crystals < crystal : p.credits < item[2])
   )
     return false;
-  p.credits -= item[2];
+  if (crystal) p.meta.crystals -= crystal;
+  else p.credits -= item[2];
   p.owned.push(id);
   toggleItem(p, id);
   return true;
@@ -281,14 +300,15 @@ export function settle(p, state) {
     state.mode !== 3 ||
     !Number.isInteger(state.id) ||
     state.id <= 0 ||
-    p.history.some((r) => r.id === state.id)
+    p.history.some((r) => r.id === state.id) ||
+    (p.meta && state.id <= p.meta.latestMatch)
   )
     return null;
   const { score, kills, shots, hits, damage, heads, builds, deaths } = state;
   const rival = Math.max(...score.slice(1));
   const wins = +(score[0] > rival),
     draws = +(score[0] === rival);
-  const before = rank(p.xp).level;
+  const before = (p.meta ? accountRank(p) : rank(p.xp)).level;
   const gameType = normalizeMode(state.gameType);
   const results = {
     ...Object.fromEntries(additional.map((k) => [k, num(state.p[k])])),
@@ -312,24 +332,30 @@ export function settle(p, state) {
     carried: Math.floor(state.p.carried ?? 0),
     delivered: state.p.delivered ?? 0,
   };
-  for (const k of stats) p.stats[k] += results[k];
-  const xp = experience(gameType, results, tierOf(before));
+  const legacyXP = experience(gameType, results, tierOf(Math.min(16, before)));
+  const meta = p.meta
+    ? rewardMatch(p, state, { ...results, hero: state.p.h }, legacyXP)
+    : null;
+  if (!meta || meta.eligible) for (const k of stats) p.stats[k] += results[k];
+  const xp = meta ? meta.xp : legacyXP;
   if (roles[state.p.role]) p.classXP[state.p.role] += xp;
   p.xp += xp;
-  const level = rank(p.xp).level,
-    bonus = (level - before) * 150;
-  const credits =
-    140 +
-    90 * wins +
-    45 * draws +
-    20 * kills +
-    24 * results.captures +
-    Math.floor(damage / 60) +
-    Math.floor(results.support / 40) +
-    bonus;
+  const level = (p.meta ? accountRank(p) : rank(p.xp)).level,
+    bonus = p.meta ? 0 : (level - before) * 150;
+  const credits = meta
+    ? meta.credits
+    : 140 +
+      90 * wins +
+      45 * draws +
+      20 * kills +
+      24 * results.captures +
+      Math.floor(damage / 60) +
+      Math.floor(results.support / 40) +
+      bonus;
   p.credits += credits;
   const report = {
     ...results,
+    ...(meta ? { meta } : {}),
     difficulty: p.difficulty,
     gameType,
     levelId: state.level?.id ?? getLevel().id,
@@ -441,6 +467,7 @@ export function useKit(p, i) {
   else if (p.role === FREE) p.custom = { ...p.kit };
   p.role = next;
   p.kit = { ...kit };
+  if (p.meta) sanitizeKit(p);
   p.equipped = [...p.presets[i].equipped];
   return true;
 }
@@ -484,6 +511,7 @@ export function restore(raw) {
     return tmp.equipped;
   }
   p.equipped = filter(raw.equipped);
+  if (raw.meta?.version === 1) enableMeta(p, raw.meta);
   for (let h = 0; h < 4; h++)
     for (let i = 0; i < perks.length; i++)
       for (let n = 0; n < num(raw.skills[h]?.[i], 3); n++) train(p, i, h);
@@ -507,7 +535,8 @@ export function restore(raw) {
       const limit = rules[gameType].limit ?? 1e6;
       const obj = {
         gameType,
-        levelId: getLevel(entry.levelId).id === entry.levelId ? entry.levelId : null,
+        levelId:
+          getLevel(entry.levelId).id === entry.levelId ? entry.levelId : null,
         difficulty: [0, 1, 2].includes(entry.difficulty) ? entry.difficulty : 1,
         score: Array.from({ length: rules[gameType].teams ?? 2 }, (_, i) =>
           num(entry.score[i], limit),
@@ -519,7 +548,27 @@ export function restore(raw) {
       for (const k of [...stats, "credits", "xp", "level", "before", "bonus"])
         obj[k] = num(entry[k]);
       if (gameType === TEAM) obj.captures = 0;
+      if (entry.meta)
+        obj.meta = {
+          xp: num(entry.meta.xp),
+          credits: num(entry.meta.credits),
+          seasonXP: num(entry.meta.seasonXP),
+          activeSeconds: num(entry.meta.activeSeconds, 900),
+          eligible: entry.meta.eligible === true,
+          masteryXP: num(entry.meta.masteryXP),
+        };
       p.history.push(obj);
     }
+  if (p.meta) {
+    for (const kit of [p.kit, p.custom, ...p.presets.map((x) => x?.kit)].filter(
+      Boolean,
+    ))
+      sanitizeKit(p, kit);
+    p.meta.latestMatch = Math.max(
+      p.meta.latestMatch,
+      ...p.history.map((r) => r.id),
+      0,
+    );
+  }
   return p;
 }

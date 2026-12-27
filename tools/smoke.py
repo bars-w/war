@@ -95,28 +95,24 @@ try:
         click("#leave")
         assert page.locator("#go").is_visible()
         click("#sidearms button:nth-child(2)")
-        assert page.locator("#family").input_value()=="4"
-        click("#close")
+        assert page.locator("#weaponFamily").input_value()=="4"
+        assert page.locator(".weapon-card").count()==4
+        click("#brand")
         click("#sidearms button:nth-child(4)")
-        page.locator("#findItem").fill("260000")
-        modal()
+        page.select_option("#weaponFamily","3")
         shot("compare")
-        click("#equip")
-        assert "пулемёт" in page.inner_text("#sidearms button:nth-child(4)").lower()
+        click('[data-equip="299130"]')
+        click("#brand")
+        assert "MAR" in page.inner_text("#sidearms button:nth-child(4)") or "MG-08" in page.inner_text("#sidearms button:nth-child(4)")
         click("#arsenal")
-        assert page.inner_text("#found")=="385 из 1984"
-        page.select_option("#group",label="Все предметы")
-        assert page.inner_text("#found")=="1984 из 1984"
-        click("#close")
+        assert page.locator(".weapon-card").count()==4
+        click("#brand")
         click("#locker")
-        for item in ["140001","120016","130006","150001","180001","190001","510000"]:
-            socket=item[:2] if item=="510000" else item[:3]
-            click("#socket-s"+socket)
-            page.locator("#findItem").fill(item)
-            if item=="140001":
-                shot("armor")
-            click("#equip")
-        assert "Кобра" in page.inner_text("#worn")
+        click("#socket-s140")
+        page.locator("#findItem").fill("140001")
+        shot("armor")
+        click("#equip")
+        assert "Купить" not in page.inner_text("#worn")
         shot("locker")
         modal()
         click("#socket-s50")
@@ -149,17 +145,21 @@ try:
         click("#brand")
         click("#nav button:nth-child(3)")
         draw()
-        page.locator("#item1").focus()
-        assert "Щит" in page.inner_text(".fitTip")
-        page.locator("#item0").hover()
-        assert "Здоровье" in page.inner_text(".fitTip")
-        page.locator("#item1").blur()
-        assert "Здоровье" in page.inner_text(".fitTip")
-        assert page.evaluate("""() => document.querySelector(".fitTip").getBoundingClientRect().bottom
-            <= document.querySelector("#rotate").getBoundingClientRect().top""")
+        assert page.locator(".shop-card").count()==4
+        click('[data-shop="1"]')
+        assert page.locator(".shop-card").count()==6
+        click('[data-shop="0"]')
+        assert "◆" in page.locator('[data-buy="12"]').inner_text()
         shot("shop")
         click("#nav button:nth-child(4)")
         shot("jobs")
+        click("#nav button:nth-child(6)")
+        assert page.locator("#openCrate").is_disabled()
+        shot("loot")
+        click("#nav button:nth-child(7)")
+        assert page.locator(".tier-card").count()==5
+        click("#nav button:nth-child(8)")
+        assert page.locator(".collection-card").count()==6
         click("#brand")
         click("#settings")
         modal()
@@ -193,7 +193,7 @@ try:
         shot("maps")
         modal()
         click("#map-ridge")
-        profile='JSON.parse(localStorage.getItem("sector07.career.v13"))'
+        profile='JSON.parse(localStorage.getItem("sector07.career.v14"))'
         before=page.evaluate(profile)
         page.reload()
         page.wait_for_selector("#preparing",state="detached")

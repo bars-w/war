@@ -44,7 +44,14 @@ export function afflict(a, b, tech) {
   }
 }
 export function onHit(a, b, impact) {
-  if (!impact.tech || impact.dot || impact.poison || impact.device) return;
+  if (
+    impact.fixedVariant ||
+    !impact.tech ||
+    impact.dot ||
+    impact.poison ||
+    impact.device
+  )
+    return;
   // Local trigger: accumulate actual shot strength so pellets don't apply eight full stacks.
   a.exposure +=
     Math.min(1, Math.abs(impact.n ?? 20) / 65) * (1 + (b.bonus?.proc ?? 0));

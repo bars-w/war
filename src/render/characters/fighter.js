@@ -66,6 +66,33 @@ function tint(scene, team, style) {
 function armament(item, spec) {
   const asset = instance(weaponKey(item));
   const { nodes: n, sample } = sampler(asset);
+  const tone =
+    spec.fixedVariant &&
+    spec.subclass !== "melee" &&
+    { chemical: 0x59d79a, energy: 0x947cff, fire: 0xff6a23 }[spec.Technology];
+  if (tone) {
+    const copies = new Map();
+    asset.scene.traverse((o) => {
+      const source = o.material;
+      if (
+        !o.isMesh ||
+        !source?.color ||
+        !["lacquer", "trim", "glint"].includes(source.name)
+      )
+        return;
+      if (!copies.has(source)) {
+        const mat = source.clone();
+        mat.color.lerp(new T.Color(tone), 0.63);
+        if (mat.emissive) {
+          mat.emissive.set(tone);
+          mat.emissiveIntensity = 0.16;
+        }
+        mat.userData.personal = true;
+        copies.set(source, mat);
+      }
+      o.material = copies.get(source);
+    });
+  }
   const magazine = n.Magazine || n.ZNT_Magazine || n.Canister;
   const bolt = n.Bolt || n.ZNT_Bolt || n.Slide;
   const trigger = n.Trigger || n.ZNT_Trigger;

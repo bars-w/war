@@ -1,7 +1,16 @@
 import { bindModes, formatMode } from "./modes.js";
 import { bindInventory } from "../inventory/dialogs.js";
 import { bindTransfer } from "../settings/transfer.js";
-import { market } from "../shop/market.js";
+import { metaViews } from "./meta-ui.js";
+import {
+  enableMeta,
+  accountRank,
+  heroRank,
+  crateCount,
+  rotate,
+  daily,
+  weekly,
+} from "../../game/progression/meta.js";
 import { training } from "./training.js";
 import { reports } from "./reports.js";
 import { $, cost, meter, button } from "../components/dom.js";
@@ -46,8 +55,17 @@ import {
 } from "../../game/characters/classes.js";
 
 const portrait = slots.map(studioImage);
-const key = "sector07.career.v13";
-const pages = ["hangar", "train", "store", "jobs"];
+const key = "sector07.career.v14";
+const pages = [
+  "hangar",
+  "train",
+  "store",
+  "jobs",
+  "armory",
+  "loot",
+  "season",
+  "collection",
+];
 const controls = [
   ["A / D", "Движение"],
   ["ЛКМ", "Огонь или удар"],
@@ -107,7 +125,14 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     portrait,
     play,
     shopState,
+    showReport: (r) => reports(actions).report(r, false),
+    previewDye(id) {
+      switchTab(0);
+      shopState.tryDye = id;
+      refresh();
+    },
   };
+  const meta = metaViews(actions);
 
   const inspect = () => {
     const active = $("base").classList.toggle("inspecting");
@@ -121,6 +146,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
   try {
     const old =
       platform.storage.getItem(key) ??
+      platform.storage.getItem("sector07.career.v13") ??
       platform.storage.getItem("sector07.career.v12") ??
       platform.storage.getItem("sector07.career.v11") ??
       platform.storage.getItem("sector07.career.v10") ??
@@ -138,6 +164,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     p.levelId = "ridge";
     saved = false;
   }
+  if (!p.meta) enableMeta(p);
   function persist() {
     try {
       platform.storage.setItem(key, JSON.stringify(p));
@@ -192,9 +219,9 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
       $(name).hidden = i !== n;
       $("nav").children[i].classList.toggle("on", i === n);
     });
-    $("viewer").hidden = n === 3;
+    $("viewer").hidden = n !== 0;
     $("inspect").hidden = n !== 0;
-    $("turntable").hidden = n === 3;
+    $("turntable").hidden = n > 1;
     $("base").className = pages[tab];
     refresh();
   }
@@ -205,6 +232,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
   for (const [i, name] of pages.entries())
     $("nav").children[i].onclick = () => switchTab(i);
   $("brand").onclick = () => switchTab(0);
+  $("dyePreview").onclick = () => switchTab(2);
   $("level").onclick = () => switchTab(1);
   $("wallet").onclick = () => switchTab(2);
   $("settings").innerHTML = icon("settings");
@@ -316,6 +344,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     profile: () => p,
     replace(next) {
       p = next;
+      if (!p.meta) enableMeta(p);
       slot = 1;
       persist();
       close();
@@ -411,9 +440,10 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     el.title = "Выбрать слот " + (j + 1);
     el.onclick = () => {
       setSlot(j + 1);
-      showLibrary({ weaponOnly: true });
+      meta.armory(j + 1);
     };
   }
+  $("arsenal").onclick = () => meta.armory(slot);
   $("presets").prepend(iconNode("slots"));
   $("presets").onclick = presets;
   function presets() {
@@ -464,6 +494,10 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
     });
   }
   function refresh() {
+    rotate(p);
+    $("dyePreview").hidden = shopState.tryDye === null;
+    if (shopState.tryDye !== null)
+      $("dyePreview").textContent = "Примерка · Вернуться в магазин";
     queueMicrotask(onPreview);
     const level = getLevel(p.levelId),
       rule = rules[p.gameType];
@@ -508,24 +542,48 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
         : "") +
       icon("next");
     const h = p.hero,
-      r = rank(p.xp),
+      r = accountRank(p),
       s = spec(p);
     $("level").innerHTML =
       "<b>" +
       r.level +
       "</b><div>" +
-      (r.level === 16
+      (r.level === 60
         ? "Макс. уровень"
         : r.current + " / " + r.need + " опыта") +
       meter(r.current, r.need) +
       "</div>";
-    $("wallet").innerHTML = cost(p.credits);
+    $("wallet").innerHTML =
+      '<span class="wallet-unit">К <b>' +
+      p.credits +
+      '</b></span><span class="wallet-unit teal">Т <b>' +
+      p.meta.components +
+      '</b></span><span class="wallet-unit gem">◆ <b>' +
+      p.meta.crystals +
+      "</b></span>";
+    $("crateBadge").textContent = crateCount(p) || "";
     $("skillBadge").textContent =
       available(p) + (p.role === FREE ? 0 : classPoints(p, p.role)) || "";
     $("claimBadge").textContent =
-      contracts.filter((_, i) => contractProgress(p, i).ready).length || "";
+      [
+        ["daily", daily],
+        ["weekly", weekly],
+      ].reduce(
+        (n, [type, defs]) =>
+          n +
+          defs.filter(
+            (d, i) =>
+              !p.meta[type].claimed[i] && p.meta[type].progress[i] >= d[3],
+          ).length,
+        0,
+      ) || "";
     $("basic").checked = cast.skin;
     $("title").textContent = info[h][0];
+    $("title").dataset.level = "УР. " + heroRank(p).level;
+    $("title").setAttribute(
+      "aria-label",
+      info[h][0] + ", уровень " + heroRank(p).level,
+    );
     $("trait").innerHTML =
       icon(["jet", "leap", "dart", "shield"][h]) +
       ["Механические крылья", "Двойной прыжок", "Рывок", "Антигравитация"][h];
@@ -616,8 +674,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
       }),
     );
     if (tab === 1) training(actions);
-    if (tab === 2) market(actions);
-    if (tab === 3) reports(actions).jobs();
+    meta.draw(tab);
   }
   function pause(trial) {
     $("menu").hidden = false;
@@ -707,7 +764,7 @@ export function hangar({ play, leave, resume, audio, platform, onPreview }) {
       return {
         ...p.kit,
         center: tab === 0,
-        shopping: tab === 1 || tab === 2,
+        shopping: tab === 1,
         previewSlot: slot,
         bonus,
         reloadFactor: bonus.reloadFactor * (slot === 1 ? bonus.mainReload : 1),

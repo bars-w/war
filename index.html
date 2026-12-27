@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Сектор 07 • Небесный рубеж • Ателье 02</title>
+  <title>Сектор 07 • Небесный рубеж • Карьера</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/ui/hangar/menu.css">
   <link rel="stylesheet" href="./src/ui/hangar/hangar.css">
+  <link rel="stylesheet" href="./src/ui/hangar/meta.css">
 </head>
 <body>
 <div id="preparing" role="status"><strong>СЕКТОР <em>07</em></strong><span>Загрузка моделей</span><progress max="1" value="0"></progress><button hidden id="retry">Повторить</button><button hidden id="cancelLoad">В ангар</button></div>
@@ -19,12 +20,14 @@
       <button id="brand" title="В ангар"><svg viewBox="0 0 42 38" fill="currentColor"><path d="M1 3H40L33 11H13L24 25L19 32ZM19 15H31L25 22ZM11 21L20 34H10L1 21Z"/></svg>СЕКТОР<em>07</em></button>
       <nav id="nav">
        <button class="on">Ангар</button><button>Навыки<i id="skillBadge"></i></button><button>Магазин</button><button>Контракты<i id="claimBadge"></i></button>
-      <button id="medals">Достижения</button></nav>
+      <button>Арсенал</button><button>Добыча<i id="crateBadge"></i></button><button>Сезон</button><button>Коллекция</button></nav>
+      <button id="medals" title="Достижения" aria-label="Достижения">★</button>
       <button id="wallet" title="Кредиты • Открыть магазин"></button>
       <button id="level" title="Уровень профиля и опыт"></button>
       <button id="help" title="Как играть и управление" aria-label="Как играть и управление"></button><button id="settings" title="Настройки" aria-label="Настройки"></button>
     </header>
     <article id="hangar">
+      <button id="dyePreview" hidden>Вернуться в магазин</button>
       <section id="roster">
         <div class="sectionTop"><h3>Мой боец</h3><button id="editName" title="Изменить позывной"></button></div>
         <div id="kit" aria-label="Выбор бойца"></div>
@@ -43,8 +46,12 @@
       </section>
     </article>
     <article id="train" hidden></article>
-    <article id="store" hidden></article>
-    <article id="jobs" hidden></article>
+    <article class="meta-page" id="store" hidden></article>
+    <article class="meta-page" id="jobs" hidden></article>
+    <article class="meta-page" id="armory" hidden></article>
+    <article class="meta-page" id="loot" hidden></article>
+    <article class="meta-page" id="season" hidden></article>
+    <article class="meta-page" id="collection" hidden></article>
     <div id="viewer">
       <button id="inspect">Осмотр</button><div id="poses"><button class="on">Стойка</button><button>Бег</button><button>Стрельба</button><button>Перезарядка</button><button>Прыжок</button><button hidden>Стена</button></div>
       <div id="framing" role="group" aria-label="Ракурс бойца"><button aria-pressed="true">Обзор</button><button aria-pressed="false">Портрет</button><button aria-pressed="false">В полный рост</button></div>

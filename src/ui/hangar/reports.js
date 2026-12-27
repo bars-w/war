@@ -145,7 +145,9 @@ export function reports({
         (r.level > r.before
           ? "Новый уровень " +
             r.level +
-            "　 /　 Очки навыков +" +
+            (r.meta
+              ? "　 /　 Новый уровень аккаунта "
+              : "　 /　 Очки навыков +") +
             (r.level - r.before) +
             "　 /　 В награду включено " +
             r.bonus +
@@ -167,6 +169,20 @@ export function reports({
         (r.carried ? "　•　Владение " + r.carried + " с" : "") +
         "</p>",
     );
+    if (r.meta) {
+      panel.insertAdjacentHTML(
+        "beforeend",
+        r.meta.eligible
+          ? '<div class="meta-report"><div><b>+' +
+              r.meta.seasonXP +
+              "</b><small>XP сезона</small></div><div><b>+" +
+              fmt(r.meta.activeSeconds / 60) +
+              "</b><small>Активных минут добычи</small></div><div><b>+" +
+              r.meta.masteryXP +
+              "</b><small>XP мастерства</small></div></div>"
+          : '<p class="guide">Нет награды: дуэль, недостаточно активного времени или боевого вклада.</p>',
+      );
+    }
     if (fresh) {
       panel.append(
         button("rematch", "Ещё бой", play, "primary"),

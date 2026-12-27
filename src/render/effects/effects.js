@@ -196,23 +196,32 @@ export function effects(scene) {
           mist.draw(x, y - 38 * k * k, 11, 47, 45, ang, 0x79746e, k);
           continue;
         }
-        const tint = b.tracer
-          ? [0x88faff, 0xffb33a, 0x76ffb5, 0xbb85ff, 0xec7632][b.tracer % 10]
-          : b.poison
-            ? 0xcb61ff
-            : b.weapon === 5
-              ? 0x47ffc1
-              : b.rocket
-                ? 0xff963a
-                : b.tech === "chemical"
-                  ? 0x9bfd6c
-                  : b.tech === "plasma"
-                    ? 0xe898ff
-                    : b.a.r === 2
-                      ? 0x59ffa4
-                      : b.a.r
-                        ? 0xff4933
-                        : 0x50caff;
+        const tint =
+          b.tech === "fire"
+            ? 0xff6327
+            : b.tech === "energy"
+              ? 0x9d8aff
+              : b.tech === "chemical"
+                ? 0x9bfd6c
+                : b.tracer
+                  ? [0x88faff, 0xffb33a, 0x76ffb5, 0xbb85ff, 0xec7632][
+                      b.tracer % 10
+                    ]
+                  : b.poison
+                    ? 0xcb61ff
+                    : b.weapon === 5
+                      ? 0x47ffc1
+                      : b.rocket
+                        ? 0xff963a
+                        : b.tech === "chemical"
+                          ? 0x9bfd6c
+                          : b.tech === "plasma"
+                            ? 0xe898ff
+                            : b.a.r === 2
+                              ? 0x59ffa4
+                              : b.a.r
+                                ? 0xff4933
+                                : 0x50caff;
         solids.draw(
           x,
           y,
@@ -222,6 +231,10 @@ export function effects(scene) {
           ang,
           b.rocket ? 0xffd385 : 0xfff8d8,
         );
+        if (b.tech === "fire") {
+          shine.draw(x, y, 11, len * 3.1, 21, ang, 0xff5d19, 0.8);
+          mist.draw(x, y, 10, len * 1.6, 13, ang, 0xff9a32, 0.65);
+        }
         shine.draw(x, y, 12, len * 2.35, b.rocket ? 29 : 9, ang, tint, 0.98);
         shine.draw(
           b.x,

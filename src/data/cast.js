@@ -5,6 +5,7 @@ export const slots = ["Selin", "Noel", "Aira", "Ren"];
 export const names = slots.map((slot) => heroes[slot]);
 export const cast = { skin: false };
 export function weaponItem(family, spec) {
+  if (Number.isInteger(spec.visualIndex)) return catalog[spec.visualIndex];
   const kind = spec.BulletDescription;
   if (family === 9) {
     if (kind.includes("Hammer")) return catalog[15];

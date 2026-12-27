@@ -1,6 +1,6 @@
 {
   "name": "dock3d",
-  "version": "13.0.0",
+  "version": "14.0.0",
   "description": "Сектор 07 • Небесный рубеж",
   "scripts": {
     "prepare:assets": "node tools/prepare.js",
@@ -11,7 +11,7 @@
     "build:web-test": "npm run prepare:assets && vite build --mode web-test",
     "test": "npm run prepare:assets && node --test tests/*.test.js",
     "check": "npm run prepare:assets && tsc -p jsconfig.json && node tools/check.js",
-    "smoke": "python3 tools/smoke.py && python3 tools/studio-smoke.py && python3 tools/layout.py && python3 tools/loading.py",
+    "smoke": "python3 tools/smoke.py && python3 tools/studio-smoke.py && python3 tools/layout.py && python3 tools/loading.py && python3 tools/meta-smoke.py",
     "matches": "node tools/convert.js && node tools/matches.js",
     "portraits": "npm run prepare:assets && python3 tools/studio-icons.py",
     "analyze": "npm run build && node tools/analyze.js",

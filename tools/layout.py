@@ -39,7 +39,7 @@ with sync_playwright() as pw:
             if($('#roleChange').scrollWidth>$('#roleChange').clientWidth+1)errors.push('role'+hero);
           }
           if($('#go').disabled)errors.push('WebGL');
-          for(const s of ['#trial','#settings','#help','#medals','#locker','#modePicker','#rules','#roleChange','#presets','#wristId','#deviceId','#arsenal']){
+          for(const s of ['#trial','#settings','#help','#medals','#locker','#modePicker','#rules','#roleChange','#presets','#wristId','#deviceId']){
             click(s);check(s);
             if(s==='#rules'){
                const cards=document.querySelectorAll('#maps button');
@@ -59,6 +59,16 @@ with sync_playwright() as pw:
             if(id===2 && !$('#schools').innerText.includes('Контузия'))errors.push('stun');
             click('#close');click('#brand');
           }
+          for(let i=0;i<8;i++){
+            click('#nav button:nth-child('+(i+1)+')');
+            const board=$('#base > article:not([hidden])'), r=board.getBoundingClientRect();
+            if(board.scrollHeight>board.clientHeight+1||board.scrollWidth>board.clientWidth+1)errors.push('scroll: '+board.id);
+            for(const e of board.querySelectorAll('button,h2,h3,.meta-card')){
+              const b=e.getBoundingClientRect();
+              if(b.width && (b.bottom>r.bottom+2||b.top<r.top-2||b.right>r.right+2||b.left<r.left-2))errors.push('outside: '+board.id+' '+e.textContent.slice(0,20));
+            }
+          }
+          click('#brand');
           return errors
         }""")
         print(w,h,found,flush=True)

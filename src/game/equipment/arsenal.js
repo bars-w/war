@@ -1,3 +1,4 @@
+import { installVariants } from "./variants.js";
 import { modifyGun } from "./equipment.js";
 import { items, weapons, itemIndex, familyNames } from "../../data/items.js";
 export { items, weapons, itemIndex, familyNames };
@@ -18,6 +19,7 @@ export const families = [
   "melee",
 ];
 export const byId = new Map(weapons.map((w) => [w.TypeId, w]));
+installVariants(byId, itemIndex, baseIds);
 export const weaponSlot = (w) => families.indexOf(w.subclass);
 export const playable = (id) =>
   Number.isInteger(id) && id >= 200000 && id < 300000 && byId.has(id);
