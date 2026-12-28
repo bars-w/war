@@ -36,7 +36,7 @@ describe('Android platform adapter bootstrap', () => {
     expect('getOnlineLaunchParams' in adapter).toBe(false);
   });
 
-  it('preloads all 17 keys through Preferences before becoming ready', async () => {
+  it('preloads all 18 keys through Preferences before becoming ready', async () => {
     const { adapter, preferences, logger } = setup({
       'sector07.career.v14': '{"version":4,"credits":7}',
       'sector07.skin': 'named',

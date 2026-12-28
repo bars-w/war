@@ -46,6 +46,9 @@ export const AUDIO_CHANNEL_KEYS = ['sector09.music', 'sector09.sfx', 'sector09.c
 /** Own-server guest recovery credential (never an access token). */
 export const ONLINE_RECOVERY_STORAGE_KEY = 'sector07.online.recovery.v1';
 
+/** Explicit, user-chosen ad/analytics consent decision for the Android build. */
+export const ADS_CONSENT_STORAGE_KEY = 'sector07.ads.consent.v1';
+
 /** Every logical key served by the synchronous facade, in preload order (no duplicates). */
 export const ANDROID_SYNC_STORAGE_KEYS: readonly string[] = Object.freeze([
   CAREER_PROFILE_KEY,
@@ -57,6 +60,7 @@ export const ANDROID_SYNC_STORAGE_KEYS: readonly string[] = Object.freeze([
   SHAKE_STORAGE_KEY,
   ...AUDIO_CHANNEL_KEYS,
   ONLINE_RECOVERY_STORAGE_KEY,
+  ADS_CONSENT_STORAGE_KEY,
 ]);
 
 /** Logging sink; tests inject a spy instead of touching the console. */

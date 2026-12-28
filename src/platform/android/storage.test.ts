@@ -21,6 +21,7 @@ const EXPECTED_KEYS = [
   'sector09.sfx',
   'sector09.clicks',
   'sector07.online.recovery.v1',
+  'sector07.ads.consent.v1',
 ];
 
 function setup(initial: Record<string, string> = {}) {
@@ -35,9 +36,9 @@ afterEach(() => {
 });
 
 describe('AndroidSyncStorage keys and preload', () => {
-  it('preloads every app key in one pass, including the own-server guest recovery key', async () => {
+  it('preloads every app key in one pass, including guest recovery and ad-consent keys', async () => {
     expect(ANDROID_SYNC_STORAGE_KEYS).toEqual(EXPECTED_KEYS);
-    expect(ANDROID_SYNC_STORAGE_KEYS).toHaveLength(17);
+    expect(ANDROID_SYNC_STORAGE_KEYS).toHaveLength(18);
     expect(Object.isFrozen(ANDROID_SYNC_STORAGE_KEYS)).toBe(true);
 
     const { storage, preferences } = setup({

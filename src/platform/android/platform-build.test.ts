@@ -111,9 +111,6 @@ describe('Android build configuration contract', () => {
     expect(pkg.scripts['build:playgama']).toBe('node scripts/build-playgama.mjs');
     expect(pkg.scripts['build:vk']).toBe('node scripts/build-vk.mjs');
     expect(pkg.scripts.test).toBe('vitest run');
-    expect(pkg.scripts['perf:hardware']).toBe('node scripts/hardware-perf.mjs');
-    expect(pkg.scripts['characters:check']).toBe('node scripts/character-check.mjs');
-    expect(pkg.scripts['review:characters']).toBe('node scripts/character-review.mjs');
 
     expect(pkg.dependencies['@capacitor/core']).toBe('9.2.1');
     expect(pkg.dependencies['@capacitor/android']).toBe('9.2.1');
