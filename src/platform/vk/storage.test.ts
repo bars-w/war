@@ -111,6 +111,7 @@ describe('VK storage keys and envelopes', () => {
       'sector07.skin',
       'sector07.shake',
       ...AUDIO_CHANNEL_KEYS,
+      'sector07.online.recovery.v1',
     ]);
     expect([...CAREER_FALLBACK_KEYS]).toEqual([
       'sector07.career.v13',
@@ -122,7 +123,7 @@ describe('VK storage keys and envelopes', () => {
       'sector07.career.v4',
     ]);
     expect([...AUDIO_CHANNEL_KEYS]).toEqual(['sector09.music', 'sector09.sfx', 'sector09.clicks']);
-    expect(VK_SYNC_STORAGE_KEYS).toHaveLength(16);
+    expect(VK_SYNC_STORAGE_KEYS).toHaveLength(17);
     expect(new Set(VK_SYNC_STORAGE_KEYS).size).toBe(VK_SYNC_STORAGE_KEYS.length);
   });
 
@@ -167,7 +168,7 @@ describe('VK storage preload and synchronous cache', () => {
     expect(storage.getItem('not.preloaded')).toBeNull();
     expect(storage.status).toEqual({
       phase: 'ready',
-      preloadedKeys: 16,
+      preloadedKeys: 17,
       preloadedChunks: 0,
       preloadError: null,
       pendingWrites: 0,

@@ -261,6 +261,7 @@ describe('Playgama platform adapter bootstrap', () => {
       SKIN_STORAGE_KEY,
       SHAKE_STORAGE_KEY,
       ...AUDIO_CHANNEL_KEYS,
+      'sector07.online.recovery.v1',
     ]);
     expect([...CAREER_FALLBACK_KEYS]).toEqual([
       'sector07.career.v13',
@@ -272,7 +273,7 @@ describe('Playgama platform adapter bootstrap', () => {
       'sector07.career.v4',
     ]);
     expect([...AUDIO_CHANNEL_KEYS]).toEqual(['sector09.music', 'sector09.sfx', 'sector09.clicks']);
-    expect(PLAYGAMA_SYNC_STORAGE_KEYS).toHaveLength(16);
+    expect(PLAYGAMA_SYNC_STORAGE_KEYS).toHaveLength(17);
     expect(new Set(PLAYGAMA_SYNC_STORAGE_KEYS).size).toBe(PLAYGAMA_SYNC_STORAGE_KEYS.length);
     // The personal rating snapshot is loaded/saved asynchronously by its own Bridge adapter.
     expect(PLAYGAMA_SYNC_STORAGE_KEYS).not.toContain('sector07.playgamaRating.v1');
