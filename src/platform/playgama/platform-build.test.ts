@@ -1,0 +1,170 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const projectRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const webDist = resolve(projectRoot, 'dist/web');
+const playgamaDist = resolve(projectRoot, 'dist/playgama');
+const hasWebDist = existsSync(resolve(webDist, 'index.html'));
+const hasPlaygamaDist = existsSync(resolve(playgamaDist, 'index.html'));
+const TEXT_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readText(path: string): string {
+  return readFileSync(path, 'utf8');
+}
+
+function readJson(path: string): unknown {
+  return JSON.parse(readText(path)) as unknown;
+}
+
+function listFiles(directory: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const fullPath = resolve(directory, entry.name);
+    if (entry.isDirectory()) files.push(...listFiles(fullPath));
+    else if (statSync(fullPath).isFile()) files.push(fullPath);
+  }
+  return files;
+}
+
+function posix(path: string): string {
+  return path.replace(/\\/g, '/');
+}
+
+describe('Playgama build configuration contract', () => {
+  it('exposes only an added build:playgama script and keeps web build/test scripts intact', () => {
+    const pkg: unknown = readJson(resolve(projectRoot, 'package.json'));
+    expect(isRecord(pkg)).toBe(true);
+    if (!isRecord(pkg) || !isRecord(pkg.scripts) || !isRecord(pkg.dependencies)) {
+      throw new Error('package.json has an unexpected shape');
+    }
+    expect(pkg.scripts['build:playgama']).toBe('node scripts/build-playgama.mjs');
+    expect(pkg.scripts.build).toBe('vite build');
+    expect(pkg.scripts.test).toBe('vitest run');
+    expect(pkg.dependencies['@playgama/bridge']).toBe('2.5.3');
+  });
+
+  it('registers the official Vite plugin in self-contained local mode only for platformId playgama', () => {
+    const viteConfig = readText(resolve(projectRoot, 'vite.config.ts'));
+    expect(viteConfig).toContain("import playgamaBridge from '@playgama/bridge/vite';");
+    expect(viteConfig).toContain("const isPlaygama = platformId === 'playgama';");
+    expect(viteConfig).toMatch(
+      /if \(isPlaygama\) \{\s*platformPlugins\.push\(\s*playgamaBridge\(\{ mode: 'local' \}\),\s*playgamaConfigPlugin\(/,
+    );
+    expect(viteConfig).toContain('plugins: [moduleAuditPlugin, ...platformPlugins]');
+    expect(viteConfig).not.toContain("playgamaBridge({ mode: 'cdn' })");
+  });
+
+  it('commits only an empty-token config template with the required SaaS and leaderboard ids', () => {
+    const template = readJson(resolve(projectRoot, 'config/playgama-bridge-config.json'));
+    expect(isRecord(template)).toBe(true);
+    if (!isRecord(template) || !isRecord(template.saas) || !isRecord(template.saas.leaderboards)) {
+      throw new Error('Playgama Bridge config template has an unexpected shape');
+    }
+    expect(template.saas.publicToken).toBe('');
+    expect(template.saas.leaderboards.platforms).toEqual(['playgama', 'qa_tool']);
+    expect(template.leaderboards).toEqual([{ id: 'duel_rating_net' }]);
+
+    const platformConfig: unknown = readJson(resolve(projectRoot, 'config/platforms/playgama.json'));
+    expect(isRecord(platformConfig)).toBe(true);
+    if (!isRecord(platformConfig)) throw new Error('Platform config has an unexpected shape');
+    expect(platformConfig.id).toBe('playgama');
+  });
+
+  it('builds a release only with a token environment variable and never logs it from the script', () => {
+    const script = readText(resolve(projectRoot, 'scripts/build-playgama.mjs'));
+    expect(script).toContain("process.env.GAMEKIT_PLATFORM = 'playgama';");
+    expect(script).toContain('PLAYGAMA_SAAS_PUBLIC_TOKEN');
+    expect(script).toContain("args.includes('--release')");
+    expect(script).toMatch(/if \(release && token\.length === 0\)/);
+    expect(script).toMatch(/console\.error\([\s\S]*Refusing release build/);
+    expect(script).not.toMatch(/console\.(?:log|warn|error)\([^)]*\$\{token\}/);
+  });
+});
+
+describe('built artifacts', () => {
+  it.skipIf(!hasWebDist)('web artifact contains no Playgama runtime, config, adapter or SDK modules', () => {
+    const files = listFiles(webDist);
+    const relativeNames = files.map((file) => posix(relative(webDist, file)));
+    expect(relativeNames.filter((name) => /playgama/i.test(name))).toEqual([]);
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!TEXT_EXTENSIONS.has(extname(file).toLowerCase())) continue;
+      if (/playgama/i.test(readText(file))) offenders.push(posix(relative(webDist, file)));
+    }
+    expect(offenders).toEqual([]);
+
+    const modulesPath = resolve(webDist, '.vite/gamekit-modules.json');
+    if (existsSync(modulesPath)) {
+      const audit = readJson(modulesPath);
+      expect(isRecord(audit)).toBe(true);
+      if (!isRecord(audit) || !Array.isArray(audit.modules)) {
+        throw new Error('Web module audit has an unexpected shape');
+      }
+      expect(audit.platformId).toBe('web');
+      const modules = audit.modules.map((id) => posix(String(id)));
+      expect(modules.some((id) => id.includes('/platform/playgama/'))).toBe(false);
+      expect(modules.some((id) => id.includes('@playgama/bridge'))).toBe(false);
+      expect(modules.some((id) => id.endsWith('/src/platform/web/index.ts'))).toBe(true);
+    }
+  });
+
+  it.skipIf(!hasPlaygamaDist)(
+    'playgama artifact ships index.html, local Bridge runtime and generated config in its root',
+    () => {
+      const indexPath = resolve(playgamaDist, 'index.html');
+      const runtimePath = resolve(playgamaDist, 'playgama-bridge.js');
+      const configPath = resolve(playgamaDist, 'playgama-bridge-config.json');
+      expect(existsSync(indexPath)).toBe(true);
+      expect(existsSync(runtimePath)).toBe(true);
+      expect(existsSync(configPath)).toBe(true);
+      expect(statSync(runtimePath).size).toBeGreaterThan(100_000);
+      expect(existsSync(resolve(playgamaDist, 'licenses/PLAYGAMA-BRIDGE-LICENSE.txt'))).toBe(true);
+
+      const html = readText(indexPath);
+      expect(html).toMatch(/<script\b[^>]*\bsrc=["']\.\/playgama-bridge\.js["'][^>]*><\/script>/i);
+      expect(html).not.toMatch(/https?:\/\/bridge\.playgama\.com/i);
+      const scriptSources = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(
+        (match) => match[1] ?? '',
+      );
+      expect(scriptSources.length).toBeGreaterThan(0);
+      expect(scriptSources.every((source) => source.startsWith('./'))).toBe(true);
+      const runtimeIndex = html.search(/playgama-bridge\.js/i);
+      const moduleIndex = html.search(/<script\b[^>]*\btype=["']module["']/i);
+      expect(runtimeIndex).toBeGreaterThanOrEqual(0);
+      expect(moduleIndex).toBeGreaterThan(runtimeIndex);
+
+      const runtime = readText(runtimePath);
+      expect(runtime).toContain('PlaygamaBridge');
+      expect(runtime).toContain('game_ready');
+
+      const config = readJson(configPath);
+      expect(isRecord(config)).toBe(true);
+      if (!isRecord(config) || !isRecord(config.saas) || !isRecord(config.saas.leaderboards)) {
+        throw new Error('Generated Playgama Bridge config has an unexpected shape');
+      }
+      expect(typeof config.saas.publicToken).toBe('string');
+      expect(config.saas.leaderboards.platforms).toEqual(['playgama', 'qa_tool']);
+      expect(config.leaderboards).toEqual([{ id: 'duel_rating_net' }]);
+
+      const modulesPath = resolve(playgamaDist, '.vite/gamekit-modules.json');
+      if (existsSync(modulesPath)) {
+        const audit = readJson(modulesPath);
+        expect(isRecord(audit)).toBe(true);
+        if (!isRecord(audit) || !Array.isArray(audit.modules)) {
+          throw new Error('Playgama module audit has an unexpected shape');
+        }
+        expect(audit.platformId).toBe('playgama');
+        const modules = audit.modules.map((id) => posix(String(id)));
+        expect(modules.some((id) => id.endsWith('/src/platform/playgama/index.ts'))).toBe(true);
+        expect(modules.some((id) => id.includes('/platform/web/'))).toBe(false);
+      }
+    },
+  );
+});

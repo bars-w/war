@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import playgamaBridge from '@playgama/bridge/vite';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -9,6 +10,7 @@ import { defineConfig, type Plugin } from 'vite';
  */
 const projectRoot = import.meta.dirname;
 const platformId = process.env.GAMEKIT_PLATFORM ?? 'web';
+const isPlaygama = platformId === 'playgama';
 
 if (!/^[a-z][a-z0-9-]*$/.test(platformId)) {
   throw new Error(`Invalid platform id: ${platformId}`);
@@ -23,6 +25,64 @@ const platformConfig: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
 const outDir = process.env.GAMEKIT_OUT_DIR ?? resolve(projectRoot, 'dist', platformId);
 const testSurface = process.env.GAMEKIT_TEST === '1';
 const previewPort = Number(process.env.GAMEKIT_PORT ?? 4173);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Builds the Playgama Bridge config emitted next to index.html. The committed
+ * template has an empty token; it is filled only from the build environment.
+ * A release build refuses to continue without PLAYGAMA_SAAS_PUBLIC_TOKEN.
+ */
+function readPlaygamaBridgeConfig(): Record<string, unknown> {
+  const templatePath = resolve(projectRoot, 'config/playgama-bridge-config.json');
+  if (!existsSync(templatePath)) {
+    throw new Error(`Playgama Bridge config template not found: ${templatePath}`);
+  }
+  const parsed: unknown = JSON.parse(readFileSync(templatePath, 'utf8'));
+  if (!isRecord(parsed) || !isRecord(parsed.saas)) {
+    throw new Error(`Playgama Bridge config template is invalid: ${templatePath}`);
+  }
+  const token = process.env.PLAYGAMA_SAAS_PUBLIC_TOKEN?.trim() ?? '';
+  if (process.env.GAMEKIT_PLAYAGAMA_RELEASE === '1' && token.length === 0) {
+    throw new Error(
+      'Playgama release build requires PLAYGAMA_SAAS_PUBLIC_TOKEN (Bridge SaaS public token). Run npm run build:playgama -- --release with the token set.',
+    );
+  }
+  return {
+    ...parsed,
+    saas: { ...parsed.saas, publicToken: token },
+  };
+}
+
+/**
+ * Emits playgama-bridge-config.json at the root of the Playgama artifact and
+ * serves the same generated file in dev. Never enabled for other platforms.
+ */
+function playgamaConfigPlugin(config: Record<string, unknown>): Plugin {
+  const source = JSON.stringify(config, null, 2) + '\n';
+  return {
+    name: 'gamekit-playgama-config',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'playgama-bridge-config.json',
+        source,
+      });
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if ((request.url ?? '').split('?')[0] !== '/playgama-bridge-config.json') {
+          next();
+          return;
+        }
+        response.setHeader('Content-Type', 'application/json; charset=utf-8');
+        response.end(source);
+      });
+    },
+  };
+}
 
 /**
  * Rollup/Vite 8 `manifest.json` only lists chunks. The GameKit CLI also audits
@@ -45,10 +105,19 @@ const moduleAuditPlugin: Plugin = {
   },
 };
 
+/**
+ * Platform-only build plugins. Web keeps its exact plugin list and never ships
+ * Playgama runtime, config or SDK modules.
+ */
+const platformPlugins: Plugin[] = [];
+if (isPlaygama) {
+  platformPlugins.push(playgamaBridge({ mode: 'local' }), playgamaConfigPlugin(readPlaygamaBridgeConfig()));
+}
+
 export default defineConfig({
   root: projectRoot,
   base: './',
-  plugins: [moduleAuditPlugin],
+  plugins: [moduleAuditPlugin, ...platformPlugins],
   resolve: {
     alias: {
       '@platform': adapterPath,

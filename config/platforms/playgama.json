@@ -1,0 +1,14 @@
+{
+  "id": "playgama",
+  "integration": "production",
+  "displayName": "Playgama (Bridge 2.5.3, self-contained)",
+  "base": "./",
+  "orientation": "any",
+  "sdk": "@playgama/bridge@2.5.3 local runtime (no CDN)",
+  "ads": false,
+  "purchases": false,
+  "auth": false,
+  "cloudSaves": true,
+  "maxBundleBytes": null,
+  "notes": "Isolated Playgama artifact built by npm run build:playgama into dist/playgama. Bridge initializes before the game loads, all progress/settings go through Bridge Storage, game_ready is sent at the first playable frame. Ads, payments, multiplayer and EN localization are not wired in this slice. Fullscreen is not exposed by Bridge 2.5.3 and is reported unavailable."
+}

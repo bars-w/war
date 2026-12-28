@@ -1,0 +1,13 @@
+{
+  "saas": {
+    "publicToken": "",
+    "leaderboards": {
+      "platforms": ["playgama", "qa_tool"]
+    }
+  },
+  "leaderboards": [
+    {
+      "id": "duel_rating_net"
+    }
+  ]
+}

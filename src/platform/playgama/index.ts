@@ -1,0 +1,354 @@
+/**
+ * Playgama platform adapter for the isolated Playgama artifact.
+ *
+ * The official local runtime (`playgama-bridge.js`, copied by the official
+ * `@playgama/bridge/vite` plugin) must load before this module. The npm import
+ * is a typed proxy over `window.bridge`; no SDK code is fetched from a CDN.
+ *
+ * Boot contract used by WarApp:
+ * - `init()` awaits `bridge.initialize()` and only then preloads all storage
+ *   keys in one Bridge Storage read. Failures reject with an actionable error,
+ *   so WarApp shows its loading failure panel instead of a blank or a fake
+ *   fresh profile.
+ * - `ready()` reports `game_ready` to the host; WarApp calls it after the first
+ *   playable hangar frame is rendered.
+ *
+ * This slice covers init, language capture, storage, pause and an honest
+ * fullscreen limitation. Ads, payments, rating UI, multiplayer, audio-state
+ * reactions and English localization are intentionally not wired here.
+ */
+
+import officialBridge from '@playgama/bridge';
+import type {
+  WebPlatformCapabilities,
+  WebPlatformContract,
+  WebPlatformFullscreen,
+  WebPlatformLifecycle,
+} from '../contracts/web-platform';
+import { PLAYGAMA_SYNC_STORAGE_KEYS, PlaygamaSyncStorage, describePlaygamaError } from './storage';
+import type { PlaygamaBridgeStorage, PlaygamaLogger, PlaygamaStorageStatus } from './storage';
+
+/** Published pause event payload used by the adapter. */
+export interface PlaygamaPlatformEventsApi {
+  readonly language: string;
+  readonly id?: string;
+  readonly isPaused?: boolean;
+  readonly isAudioEnabled?: boolean;
+  sendMessage(message: string): unknown;
+  on(eventName: string, callback: (paused: boolean) => void): void;
+  off(eventName: string, callback: (paused: boolean) => void): void;
+}
+
+/**
+ * Structural Bridge surface used by this adapter. The official typed Bridge
+ * instance satisfies it; unit tests inject a fake with the same public shape.
+ */
+export interface PlaygamaBridgeLike {
+  readonly EVENT_NAME: { readonly PAUSE_STATE_CHANGED: string };
+  initialize(): Promise<void>;
+  readonly storage: PlaygamaBridgeStorage;
+  readonly platform: PlaygamaPlatformEventsApi;
+}
+
+/** Compile-time check that the real 2.5.3 instance still matches the adapter surface. */
+const officialBridgeForAdapter: PlaygamaBridgeLike = officialBridge;
+
+export type PlaygamaAdapterPhase = 'idle' | 'initializing' | 'ready' | 'failed';
+export type PlaygamaReadyState = 'idle' | 'pending' | 'sent' | 'failed';
+
+export interface PlaygamaAdapterStatus {
+  readonly phase: PlaygamaAdapterPhase;
+  readonly language: string | null;
+  readonly platformId: string | null;
+  readonly readyState: PlaygamaReadyState;
+  readonly readyError: string | null;
+}
+
+export class PlaygamaPlatformError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PlaygamaPlatformError';
+  }
+}
+
+export class PlaygamaFullscreenUnsupportedError extends PlaygamaPlatformError {
+  constructor() {
+    super('Playgama Bridge 2.5.3 exposes no fullscreen API; fullscreen is controlled by the host player');
+    this.name = 'PlaygamaFullscreenUnsupportedError';
+  }
+}
+
+export interface PlaygamaPlatformOptions {
+  /** Test seam. Omit in production to use the official `@playgama/bridge` export. */
+  readonly bridge?: PlaygamaBridgeLike | null;
+  readonly logger?: PlaygamaLogger;
+  /** Test seam for a subset of preloaded keys; defaults to every app key. */
+  readonly storageKeys?: readonly string[];
+}
+
+export class PlaygamaPlatformAdapter implements WebPlatformContract {
+  private readonly injectedBridge: PlaygamaBridgeLike | null | undefined;
+  private readonly logger: PlaygamaLogger;
+  private readonly storageKeys: readonly string[];
+  private phaseValue: PlaygamaAdapterPhase = 'idle';
+  private initialization: Promise<void> | null = null;
+  private platformRef: PlaygamaPlatformEventsApi | null = null;
+  private pauseEventName = '';
+  private storageRef: PlaygamaSyncStorage | null = null;
+  private languageValue: string | null = null;
+  private platformIdValue: string | null = null;
+  private readyStateValue: PlaygamaReadyState = 'idle';
+  private readyErrorValue: string | null = null;
+
+  constructor(options: PlaygamaPlatformOptions = {}) {
+    this.injectedBridge = options.bridge;
+    this.logger = options.logger ?? console;
+    this.storageKeys = Object.freeze([...(options.storageKeys ?? PLAYGAMA_SYNC_STORAGE_KEYS)]);
+  }
+
+  get status(): PlaygamaAdapterStatus {
+    return Object.freeze({
+      phase: this.phaseValue,
+      language: this.languageValue,
+      platformId: this.platformIdValue,
+      readyState: this.readyStateValue,
+      readyError: this.readyErrorValue,
+    });
+  }
+
+  /** Language reported by `bridge.platform.language` after initialization. */
+  get language(): string | null {
+    return this.languageValue;
+  }
+
+  /** Host platform id reported by Bridge (`playgama`, `qa_tool`, ...). */
+  get platformId(): string | null {
+    return this.platformIdValue;
+  }
+
+  get readyState(): PlaygamaReadyState {
+    return this.readyStateValue;
+  }
+
+  /**
+   * Resolves only after Bridge initialization AND the single batched storage
+   * preload succeeded. Concurrent calls share one initialization. A rejected
+   * initialization leaves the adapter unusable until a later explicit retry.
+   */
+  init(): Promise<void> {
+    if (this.phaseValue === 'ready') return Promise.resolve();
+    if (this.initialization) return this.initialization;
+    this.phaseValue = 'initializing';
+    const attempt = this.bootstrap().then(
+      () => {
+        this.phaseValue = 'ready';
+      },
+      (error: unknown) => {
+        this.phaseValue = 'failed';
+        this.initialization = null;
+        const wrapped =
+          error instanceof PlaygamaPlatformError
+            ? error
+            : new PlaygamaPlatformError(
+                `Playgama platform initialization failed: ${describePlaygamaError(error)}`,
+                { cause: error },
+              );
+        this.logger.error(`[playgama] ${wrapped.message}`);
+        throw wrapped;
+      },
+    );
+    this.initialization = attempt;
+    return attempt;
+  }
+
+  private async bootstrap(): Promise<void> {
+    const bridge = this.resolveBridge();
+    // No bridge.* API is touched before initialize() resolves. Accessing any
+    // property of the npm proxy without the local runtime throws, which is
+    // turned into an actionable load error below.
+    try {
+      await bridge.initialize();
+    } catch (error: unknown) {
+      throw new PlaygamaPlatformError(
+        'Playgama Bridge initialization failed. The local playgama-bridge.js must be loaded before the game and playgama-bridge-config.json must be served next to index.html (build with npm run build:playgama): ' +
+          describePlaygamaError(error),
+        { cause: error },
+      );
+    }
+
+    let storageApi: PlaygamaBridgeStorage;
+    let platformApi: PlaygamaPlatformEventsApi;
+    let pauseEventName: string;
+    let language: string;
+    let platformId: string;
+    try {
+      storageApi = bridge.storage;
+      platformApi = bridge.platform;
+      pauseEventName = bridge.EVENT_NAME.PAUSE_STATE_CHANGED;
+      language = platformApi.language;
+      platformId = typeof platformApi.id === 'string' ? platformApi.id : 'unknown';
+    } catch (error: unknown) {
+      throw new PlaygamaPlatformError(
+        `Playgama Bridge API is incomplete after initialization: ${describePlaygamaError(error)}`,
+        { cause: error },
+      );
+    }
+    if (!storageApi || typeof storageApi.get !== 'function' || typeof storageApi.set !== 'function') {
+      throw new PlaygamaPlatformError('Playgama Bridge Storage API is unavailable');
+    }
+    if (
+      !platformApi ||
+      typeof platformApi.sendMessage !== 'function' ||
+      typeof platformApi.on !== 'function' ||
+      typeof platformApi.off !== 'function'
+    ) {
+      throw new PlaygamaPlatformError('Playgama Bridge Platform lifecycle API is unavailable');
+    }
+    if (typeof pauseEventName !== 'string' || pauseEventName.length === 0) {
+      throw new PlaygamaPlatformError('Playgama Bridge pause event name is unavailable');
+    }
+
+    const storage = new PlaygamaSyncStorage(storageApi, this.storageKeys, this.logger);
+    try {
+      await storage.preload();
+    } catch (error: unknown) {
+      throw new PlaygamaPlatformError(
+        `Playgama storage is unavailable; refusing to start with an empty profile: ${describePlaygamaError(error)}`,
+        { cause: error },
+      );
+    }
+
+    this.platformRef = platformApi;
+    this.pauseEventName = pauseEventName;
+    this.storageRef = storage;
+    this.languageValue = typeof language === 'string' && language.length > 0 ? language : 'unknown';
+    this.platformIdValue = platformId;
+    this.readyStateValue = 'idle';
+    this.readyErrorValue = null;
+    this.logger.info(
+      `[playgama] Bridge initialized: platform=${platformId} language=${this.languageValue} preloadedKeys=${storage.status.preloadedKeys}`,
+    );
+  }
+
+  private resolveBridge(): PlaygamaBridgeLike {
+    const bridge = this.injectedBridge === undefined ? officialBridgeForAdapter : this.injectedBridge;
+    if (!bridge || (typeof bridge !== 'object' && typeof bridge !== 'function')) {
+      throw new PlaygamaPlatformError(
+        'Playgama Bridge runtime is unavailable. The local playgama-bridge.js must be loaded before the game (build with npm run build:playgama)',
+      );
+    }
+    return bridge;
+  }
+
+  /** Synchronous cache over Bridge Storage. Throws until `init()` succeeded. */
+  get storage(): PlaygamaSyncStorage {
+    if (!this.storageRef) {
+      throw new PlaygamaPlatformError('Playgama storage is unavailable before init() completes');
+    }
+    return this.storageRef;
+  }
+
+  /** Full status of the synchronous storage facade (including background write failures). */
+  get storageStatus(): PlaygamaStorageStatus {
+    if (!this.storageRef) {
+      throw new PlaygamaPlatformError('Playgama storage is unavailable before init() completes');
+    }
+    return this.storageRef.status;
+  }
+
+  /**
+   * Reports the first playable frame to the host. Safe before/after init:
+   * before init it only records an error and never touches Bridge. Repeated
+   * calls are sent once; a rejected send is logged, reported in `status`, and
+   * may be retried by another explicit `ready()` call.
+   */
+  ready(): void {
+    if (this.readyStateValue === 'sent' || this.readyStateValue === 'pending') return;
+    const platform = this.platformRef;
+    if (this.phaseValue !== 'ready' || !platform) {
+      this.readyStateValue = 'failed';
+      this.readyErrorValue = 'game_ready was not sent: init() has not completed';
+      this.logger.error(`[playgama] ${this.readyErrorValue}`);
+      return;
+    }
+    this.readyStateValue = 'pending';
+    this.readyErrorValue = null;
+    let result: unknown;
+    try {
+      result = platform.sendMessage('game_ready');
+    } catch (error: unknown) {
+      this.failReady(error);
+      return;
+    }
+    void Promise.resolve(result).then(
+      () => {
+        this.readyStateValue = 'sent';
+      },
+      (error: unknown) => {
+        this.failReady(error);
+      },
+    );
+  }
+
+  private failReady(error: unknown): void {
+    this.readyStateValue = 'failed';
+    this.readyErrorValue = describePlaygamaError(error);
+    this.logger.error(`[playgama] game_ready was not accepted: ${this.readyErrorValue}`);
+  }
+
+  readonly lifecycle: WebPlatformLifecycle = {
+    onPause: (handler: () => void): (() => void) => {
+      if (this.phaseValue !== 'ready' || !this.platformRef) {
+        throw new PlaygamaPlatformError('Playgama lifecycle.onPause() requires completed init()');
+      }
+      const platform = this.platformRef;
+      const eventName = this.pauseEventName;
+      const listener = (paused: boolean): void => {
+        if (paused === true) handler();
+      };
+      try {
+        platform.on(eventName, listener);
+      } catch (error: unknown) {
+        throw new PlaygamaPlatformError(
+          `Playgama pause subscription failed: ${describePlaygamaError(error)}`,
+          { cause: error },
+        );
+      }
+      let subscribed = true;
+      return () => {
+        if (!subscribed) return;
+        subscribed = false;
+        try {
+          platform.off(eventName, listener);
+        } catch (error: unknown) {
+          this.logger.error(`[playgama] pause unsubscribe failed: ${describePlaygamaError(error)}`);
+        }
+      };
+    },
+  };
+
+  /**
+   * Bridge 2.5.3 has no documented fullscreen method on PlatformModule (or any
+   * other module). Rejecting instead of silently pretending success lets the
+   * existing settings UI show its "fullscreen unavailable" toast. `onChange`
+   * is a documented no-op: it never reports an active state.
+   */
+  readonly fullscreen: WebPlatformFullscreen = {
+    toggle: (): Promise<void> => Promise.reject(new PlaygamaFullscreenUnsupportedError()),
+    onChange: (_handler: (active: boolean) => void): void => {},
+  };
+
+  readonly capabilities: WebPlatformCapabilities = {
+    get fullscreen(): boolean {
+      return false;
+    },
+  };
+}
+
+export function createPlatformAdapter(options: PlaygamaPlatformOptions = {}): PlaygamaPlatformAdapter {
+  return new PlaygamaPlatformAdapter(options);
+}
+
+/** Shared Playgama adapter instance selected by the build-time @platform alias. */
+export const platform: PlaygamaPlatformAdapter = createPlatformAdapter();
+export default platform;
