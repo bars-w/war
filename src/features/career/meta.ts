@@ -25,6 +25,9 @@ export const starters: number[] = variantIds
   .filter((id): id is number => id !== undefined);
 export const pools: number[] = variantIds.map((row, i) => (row.length > 1 ? i : -1)).filter((i) => i >= 0);
 export const allVariants: number[] = variantIds.flat();
+/** Retired crafting components are converted to credits once during migration. */
+export const COMPONENT_CREDIT_RATE = 10;
+const MAX_CREDITS = 1_000_000_000;
 const int = (v: unknown, max = 1e9): number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0;
 const unique = (list: unknown, allowed: readonly number[]): number[] =>
@@ -52,9 +55,10 @@ export const heroRank = (p: CareerProfileV4, h = p.hero): RankProgress =>
   span(p.meta.heroXP[h] ?? 0, 30, 180, 30);
 export const masteryRank = (xp: number): RankProgress => span(xp, 25, 120, 25);
 
-// One-time migration preserves credits, old skill purchases, owned weapon
-// variants, mastery and crystals. Retired equipment, contract, crate and season
-// fields from old saves are ignored and dropped from the normalized profile.
+// One-time migration preserves old skill purchases, owned weapon variants,
+// mastery and crystals. Legacy components become credits at COMPONENT_CREDIT_RATE;
+// retired equipment, contract, crate and season fields are dropped from the
+// normalized profile, so saving it again never repeats the conversion.
 export function enableMeta(p: PlayerProfileV4, raw: unknown, _now?: number): CareerProfileV4 {
   const old = isRecord(raw) && raw.version === 1 ? raw : null;
   const owned = [...new Set([...starters, ...unique(old?.owned, allVariants)])];
@@ -63,10 +67,10 @@ export function enableMeta(p: PlayerProfileV4, raw: unknown, _now?: number): Car
   );
   const mastery: Record<number, number> = {};
   for (const id of allVariants) mastery[id] = int(fieldAt(old?.mastery, id));
+  p.credits = Math.min(MAX_CREDITS, p.credits + int(old?.components) * COMPONENT_CREDIT_RATE);
   const meta: CareerMetaV1 = {
     version: 1,
     owned,
-    components: int(old?.components),
     crystals: int(old?.crystals),
     heroXP: Array.from({ length: 4 }, (_, i) =>
       old ? int(itemAt(old.heroXP, i)) : Math.max(p.xp, 180 * (p.skills[i]?.reduce((a, b) => a + b, 0) ?? 0)),
@@ -106,19 +110,22 @@ export function equipVariant(p: CareerProfileV4, id: number, slot: number): bool
   return arm(p.kit, id, slot);
 }
 
+/** Credits price for every non-starter variant; null for starter or unknown IDs. */
 export function craftCost(id: number): number | null {
   const family = variantIds.findIndex((row) => row.includes(id));
   if (family < 0) return null;
   const row = variantIds[family];
   if (!row) return null;
   const index = row.indexOf(id);
-  return index === 0 || (family !== 9 && index === 3) ? null : family === 9 ? 200 : 160;
+  if (index <= 0) return null;
+  if (family === 9) return 400 + index * 50;
+  return index === 1 ? 450 : index === 2 ? 500 : index === 3 ? 700 : null;
 }
 
 export function craft(p: CareerProfileV4, id: number): boolean {
   const cost = craftCost(id);
-  if (cost === null || p.meta.owned.includes(id) || p.meta.components < cost) return false;
-  p.meta.components -= cost;
+  if (cost === null || p.meta.owned.includes(id) || p.credits < cost) return false;
+  p.credits -= cost;
   p.meta.owned.push(id);
   return true;
 }

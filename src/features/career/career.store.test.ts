@@ -9,7 +9,7 @@ import {
   type CareerStoreStatus,
 } from './career.store';
 import { initial, rank } from './career';
-import { craftCost, pools, starters } from './meta';
+import { COMPONENT_CREDIT_RATE, craftCost, pools, starters } from './meta';
 import { rack } from '../arsenal/arsenal';
 import { variantIds } from '../arsenal/variants';
 import { getLevel } from '../arena/config';
@@ -88,11 +88,21 @@ function seedRaw(edit: (profile: CareerProfileV4) => void): string {
   return JSON.stringify(raw);
 }
 
-const RETIRED_META_KEYS = ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'] as const;
+const RETIRED_META_KEYS = [
+  'components',
+  'daily',
+  'weekly',
+  'season',
+  'seconds',
+  'pity',
+  'focus',
+  'lastDrop',
+] as const;
 
 /** Add retired A5 fields to an otherwise valid meta payload to emulate an old save. */
 function addLegacyMeta(meta: CareerProfileV4['meta']): void {
   Object.assign(meta as unknown as Record<string, unknown>, {
+    components: 160,
     seconds: 2160,
     focus: 0,
     pity: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -128,7 +138,6 @@ describe('CareerStore loading', () => {
     expect(view.role).toBe(0);
     expect(view.credits).toBe(600);
     expect(view.callsign).toBe('');
-    expect(view.meta.components).toBe(0);
     expect(view.meta.crystals).toBe(0);
     expect(view.meta.owned).toEqual(expect.arrayContaining([...starters]));
     for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
@@ -371,14 +380,14 @@ describe('CareerStore commands', () => {
     const shelf = rack(probe.view.kit);
     const family = pools.find((f) => f !== 9 && shelf.includes(f));
     if (family === undefined) throw new Error('no racked variant family');
-    const target = variantIds[family]?.[1];
+    const target = variantIds[family]?.[3];
     if (target === undefined) throw new Error('no craftable variant');
     const cost = craftCost(target);
     if (cost === null) throw new Error('variant is not craftable');
 
     const m = memory({
       [CAREER_PROFILE_KEY]: seedRaw((p) => {
-        p.meta.components = cost;
+        p.credits = cost;
       }),
     });
     const store = new CareerStore(m.storage, clock);
@@ -390,8 +399,10 @@ describe('CareerStore commands', () => {
     expect(m.writes()).toBe(writes);
 
     expect(store.craftVariant(target)).toBe(true);
-    expect(store.view.meta.components).toBe(0);
+    expect(store.view.credits).toBe(0);
     expect(store.view.meta.owned).toContain(target);
+    expect(Object.prototype.hasOwnProperty.call(store.view.meta, 'components')).toBe(false);
+    expect(saved(m).credits).toBe(0);
     expect(saved(m).meta.owned).toContain(target);
     expect(m.writes()).toBe(writes + 1);
 
@@ -413,16 +424,16 @@ describe('CareerStore meta, trial and settlement commands', () => {
       expect(name in store).toBe(false);
   });
 
-  it('new match rewards do not restore retired meta or mint crates, components or crystals', () => {
+  it('converts legacy components to credits once and new match rewards mint neither components nor crystals', () => {
     const raw = seedRaw((p) => {
-      p.meta.components = 160;
       p.meta.crystals = 50;
     });
     const legacy = JSON.parse(raw) as CareerProfileV4;
     addLegacyMeta(legacy.meta);
     const m = memory({ [CAREER_PROFILE_KEY]: JSON.stringify(legacy) });
     const store = new CareerStore(m.storage, clock);
-    expect(store.view.meta.components).toBe(160);
+    const convertedCredits = 600 + 160 * COMPONENT_CREDIT_RATE;
+    expect(store.view.credits).toBe(convertedCredits);
     expect(store.view.meta.crystals).toBe(50);
     for (const key of RETIRED_META_KEYS)
       expect(Object.prototype.hasOwnProperty.call(store.view.meta, key)).toBe(false);
@@ -461,13 +472,11 @@ describe('CareerStore meta, trial and settlement commands', () => {
     expect(Object.prototype.hasOwnProperty.call(report.meta, 'seasonXP')).toBe(false);
 
     const view = store.view;
-    expect(view.credits).toBe(600 + report.credits);
-    expect(view.meta.components).toBe(160);
+    expect(view.credits).toBe(convertedCredits + report.credits);
     expect(view.meta.crystals).toBe(50);
     expect(view.meta.heroXP[0]).toBe(report.xp);
     const persisted = saved(m);
-    expect(persisted.credits).toBe(600 + report.credits);
-    expect(persisted.meta.components).toBe(160);
+    expect(persisted.credits).toBe(convertedCredits + report.credits);
     expect(persisted.meta.crystals).toBe(50);
     for (const key of RETIRED_META_KEYS)
       expect(Object.prototype.hasOwnProperty.call(persisted.meta, key)).toBe(false);
@@ -518,7 +527,6 @@ describe('CareerStore meta, trial and settlement commands', () => {
       completed: ['first-watch'],
       seen: ['sector07:entry', 'first-watch:intro'],
     };
-    legacy.meta.components = 160;
     legacy.meta.crystals = 75;
     legacy.meta.heroXP[0] = 900;
     legacy.meta.owned.push(weapon);
@@ -533,6 +541,7 @@ describe('CareerStore meta, trial and settlement commands', () => {
     legacy.trials['ridge-0'] = splits;
     addLegacyMeta(legacy.meta);
     const raw = JSON.stringify(legacy);
+    expect(raw).toContain('"components"');
     expect(raw).toContain('"daily"');
     expect(raw).toContain('"season"');
     expect(raw).toContain('"lastDrop"');
@@ -540,15 +549,15 @@ describe('CareerStore meta, trial and settlement commands', () => {
     const m = memory({ [CAREER_PROFILE_KEY]: raw });
     const store = new CareerStore(m.storage, clock);
     const view = store.view;
+    const convertedCredits = 4321 + 160 * COMPONENT_CREDIT_RATE;
     expect(store.saved).toBe(true);
     expect(view.callsign).toBe('Ветеран');
-    expect(view.credits).toBe(4321);
+    expect(view.credits).toBe(convertedCredits);
     expect(view.xp).toBe(2450);
     expect(view.campaign.completed).toEqual(['first-watch']);
     expect(view.campaign.seen).toEqual(['sector07:entry', 'first-watch:intro']);
     expect(view.owned).toEqual([10]);
     expect(view.equipped).toEqual([10]);
-    expect(view.meta.components).toBe(160);
     expect(view.meta.crystals).toBe(75);
     expect(view.meta.heroXP[0]).toBe(900);
     expect(view.meta.owned).toContain(weapon);
@@ -563,12 +572,22 @@ describe('CareerStore meta, trial and settlement commands', () => {
     for (const key of RETIRED_META_KEYS)
       expect(Object.prototype.hasOwnProperty.call(view.meta, key)).toBe(false);
     const persisted = saved(m);
+    expect(persisted.credits).toBe(convertedCredits);
     expect(persisted.meta.owned).toContain(weapon);
     expect(persisted.meta.crystals).toBe(75);
     expect(persisted.campaign.completed).toEqual(['first-watch']);
     expect(persisted.trials['ridge-0']).toEqual(splits);
     for (const key of RETIRED_META_KEYS)
       expect(Object.prototype.hasOwnProperty.call(persisted.meta, key)).toBe(false);
+    const storedRaw = m.data.get(CAREER_PROFILE_KEY);
+    if (storedRaw === undefined) throw new Error('normalized profile was not saved');
+    expect(storedRaw).not.toContain('"components"');
+    // Reopening the normalized save must not convert or credit components a second time.
+    const reopened = new CareerStore(m.storage, clock);
+    expect(reopened.view.credits).toBe(convertedCredits);
+    expect(reopened.view.meta.crystals).toBe(75);
+    expect(Object.prototype.hasOwnProperty.call(reopened.view.meta, 'components')).toBe(false);
+    expect(m.data.get(CAREER_PROFILE_KEY)).toBe(storedRaw);
   });
   it('records a trial only when it is a new best', () => {
     const m = memory();

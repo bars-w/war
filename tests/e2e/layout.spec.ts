@@ -113,3 +113,44 @@ test('mode, rules and settings dialogs fit without hidden controls', async ({ pa
     await expect(page.locator('#base')).toBeVisible();
   }
 });
+
+test('collection tabs, armory, catalog and awards stay inside the desktop viewport', async ({ page }) => {
+  await ready(page);
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 1024, height: 768 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(150);
+    await page.locator('#nav button').nth(3).click();
+    for (const tab of ['catalog', 'armory', 'awards']) {
+      await page.locator(`[data-collection-tab="${tab}"]`).click();
+      const problems = await page.evaluate(() => {
+        const root = document.querySelector<HTMLElement>('#collection');
+        if (!root) return ['missing #collection'];
+        const result: string[] = [];
+        if (root.scrollWidth > root.clientWidth + 1 || root.scrollHeight > root.clientHeight + 1) {
+          result.push('collection overflow');
+        }
+        const outer = root.getBoundingClientRect();
+        for (const control of root.querySelectorAll<HTMLElement>('button, .meta-card')) {
+          if (!control.getClientRects().length) continue;
+          const box = control.getBoundingClientRect();
+          if (
+            box.left < outer.left - 2 ||
+            box.right > outer.right + 2 ||
+            box.top < outer.top - 2 ||
+            box.bottom > outer.bottom + 2
+          ) {
+            result.push(
+              `control outside: ${control.id || control.dataset.collectionTab || control.textContent?.trim().slice(0, 24) || control.tagName}`,
+            );
+          }
+        }
+        return result;
+      });
+      expect(problems, `${viewport.width}x${viewport.height} ${tab}`).toEqual([]);
+    }
+  }
+});

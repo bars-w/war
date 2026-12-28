@@ -67,11 +67,6 @@ header {
   font: 1.2cqw tech;
   color: #f6f7fb;
 }
-.wallet-unit.teal {
-  color: #7ef4bd;
-  border-color: #68cdad30;
-  background: #19332f;
-}
 .wallet-unit.gem {
   color: #b4a1ff;
   border-color: #9c85d630;
@@ -176,6 +171,39 @@ header #settings,
   overflow: hidden;
   padding: 0;
 }
+.collection-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1cqw;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.collection-tabs {
+  justify-content: flex-start;
+}
+#collection #awardTabs {
+  margin: 0;
+}
+#collection #awardTabs [aria-pressed="true"] {
+  border-color: #72e6d5;
+  background: #204247;
+  color: #b5fff0;
+  box-shadow: inset 0 -2px #70e7d4;
+}
+#collection #badges {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  align-content: start;
+}
+#collection #badges em {
+  margin-left: auto;
+  color: #9db6c6;
+  font-style: normal;
+  white-space: nowrap;
+}
 .meta-head {
   display: flex;
   align-items: center;
@@ -190,8 +218,7 @@ header #settings,
   color: #e6f4f8;
   text-transform: none;
 }
-.meta-head p,
-#jobs .meta-head p {
+.meta-head p {
   margin: 0.5cqw 0 0;
   font: 1.13cqw/1.35 Arial;
   color: var(--muted);
@@ -231,8 +258,7 @@ header #settings,
   white-space: nowrap;
   color: #cbe1ef;
 }
-.meta-toolbar button.on,
-.pool-grid button.on {
+.meta-toolbar button.on {
   border-color: #72e6d5;
   background: #204247;
   color: #b5fff0;
@@ -341,8 +367,7 @@ header #settings,
   gap: 0.4cqw;
   margin-top: auto;
 }
-.meta-card button,
-.crate-panel button {
+.meta-card button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -358,15 +383,13 @@ header #settings,
 .card-foot button:first-child {
   flex: 1;
 }
-.meta-card button.meta-primary,
-.crate-panel button.meta-primary {
+.meta-card button.meta-primary {
   background: linear-gradient(115deg, #abf5de, #6bdcd6);
   border-color: #baffec;
   color: #102427;
   font-weight: bold;
 }
 .meta-card button:disabled,
-.crate-panel button:disabled,
 .meta-pager button:disabled {
   background: #192839;
   border-color: #7899ba20;
@@ -423,253 +446,6 @@ header #settings,
 .collection-grid .meter {
   margin: 0.2cqw 0 0.45cqw;
 }
-.loot-layout {
-  display: grid;
-  grid-template-columns: 35% 1fr;
-  gap: 1.4cqw;
-  flex: 1;
-  min-height: 0;
-}
-.crate-panel,
-.pool-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8cqw;
-  min-height: 0;
-  padding: 1.2cqw;
-  border: 1px solid #708ca752;
-  border-radius: 0.8cqw;
-  background: linear-gradient(145deg, #192c40, #0e1e2c);
-}
-.crate-panel {
-  background:
-    radial-gradient(ellipse at 50% 42%, #316c7860, transparent 65%),
-    linear-gradient(145deg, #192c40, #0e1e2c);
-}
-.crate-count {
-  align-self: flex-end;
-  color: #9db6c6;
-}
-.crate-count b {
-  font: 2cqw tech;
-  color: #93f4d8;
-}
-.crate-visual {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  min-height: 0;
-  perspective: 500px;
-}
-.crate-box {
-  position: relative;
-  width: 65%;
-  height: 65%;
-  min-height: 5cqw;
-  background: linear-gradient(
-    125deg,
-    #678083,
-    #213442 32%,
-    #608186 34%,
-    #213741 38%,
-    #2c485c 60%,
-    #0b1724
-  );
-  border: 2px solid #85b7b9;
-  border-radius: 1cqw;
-  transform: rotateX(10deg) rotateY(-12deg);
-  box-shadow:
-    1cqw 1cqw 0 #090f17,
-    0 1.2cqw 2.5cqw #000b,
-    0 0 3cqw #6ce8dd35;
-  display: grid;
-  place-items: center;
-}
-.crate-box:before {
-  content: "";
-  position: absolute;
-  inset: 10%;
-  border: 1px solid #a6e2d982;
-  background: repeating-linear-gradient(
-    90deg,
-    transparent 0 14%,
-    #b4e5db20 14% 16%
-  );
-}
-.crate-box span {
-  font: 5cqw/1 heavy;
-  color: #a5fff0;
-  filter: drop-shadow(0 0 0.8cqw #8affdc);
-  z-index: 1;
-}
-.crate-box i {
-  position: absolute;
-  left: 8%;
-  top: 10%;
-  width: 7%;
-  height: 80%;
-  background: #10232b;
-  border: 1px solid #7d9d9a;
-}
-.crate-box i:nth-of-type(2) {
-  left: auto;
-  right: 8%;
-}
-.crate-box i:nth-of-type(3) {
-  left: 29%;
-  top: 87%;
-  height: 5%;
-  width: 42%;
-  background: #86f1d8;
-  box-shadow: 0 0 0.7cqw #7cffe1;
-}
-.crate-details h3,
-.pool-panel h3 {
-  font: 1.6cqw tech;
-  margin: 0;
-  color: #e5f3f5;
-}
-.crate-details p {
-  margin: 0.45cqw 0;
-  color: #b4cad7;
-  font-size: 1.03cqw;
-}
-.crate-details small {
-  color: #adbfcb;
-  display: block;
-  margin-top: 0.4cqw;
-}
-.pool-grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 0.65cqw;
-}
-.pool-grid button {
-  background: #102131;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.33cqw;
-  padding: 0.65cqw;
-  border: 1px solid #7899b13d;
-  border-radius: 0.45cqw;
-  min-height: 0;
-  min-width: 0;
-}
-.pool-grid b {
-  font: 1.19cqw tech;
-}
-.pool-grid small {
-  font: 0.94cqw Arial;
-  color: #acbdcd;
-}
-.season-summary {
-  display: grid;
-  grid-template-columns: 1fr 2fr 1.7fr;
-  align-items: center;
-  gap: 1.5cqw;
-  padding: 0.9cqw 1.2cqw;
-  background: #152838;
-  border: 1px solid #7694a747;
-  border-radius: 0.55cqw;
-}
-.season-summary small {
-  display: block;
-  color: #a8bed0;
-  font-size: 1cqw;
-}
-.season-summary strong {
-  font: 2.3cqw tech;
-  color: #89f4db;
-}
-.season-summary strong small {
-  display: inline;
-}
-.season-summary b {
-  font: 1.45cqw tech;
-  color: #ffcf88;
-}
-.season-track {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.8cqw;
-  flex: 1;
-  min-height: 0;
-}
-.tier-card {
-  text-align: center;
-  align-items: center;
-}
-.tier-card .card-top {
-  width: 100%;
-  justify-content: center;
-}
-.tier-symbol {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  font: 4cqw heavy;
-  color: #f5c87c;
-  text-shadow: 0 0 2cqw #ecae5270;
-}
-.tier-card h3 {
-  font-size: 2cqw;
-}
-.tier-card button {
-  width: 100%;
-  margin-top: 0.65cqw;
-}
-.contract-list {
-  display: grid;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  flex: 1;
-  min-height: 0;
-  gap: 0.7cqw;
-}
-.meta-page article.contract-card {
-  display: grid;
-  grid-template-columns: 5cqw minmax(0, 1fr) 13cqw;
-  align-items: center;
-  gap: 1.5cqw;
-  padding: 0.75cqw 1.5cqw;
-}
-.contract-icon {
-  display: grid;
-  place-items: center;
-  border: 1px solid #7ae9df50;
-  background: #25434c;
-  border-radius: 0.55cqw;
-  width: 4.7cqw;
-  height: 4.7cqw;
-  color: #92eedd;
-}
-.contract-icon .icon {
-  width: 2.5cqw;
-  height: 2.5cqw;
-}
-#jobs .contract-card p {
-  margin: 0.3cqw 0;
-  line-height: 1.25;
-}
-.contract-card .meter {
-  margin: 0.35cqw 0;
-}
-.contract-reward {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25cqw;
-  align-items: stretch;
-  text-align: center;
-}
-.contract-reward b {
-  font: 1.65cqw tech;
-  color: #f7ce82;
-}
 .shop-card {
   align-items: stretch;
   text-align: left;
@@ -704,24 +480,6 @@ header #settings,
 .shop-grid.six .shop-card button {
   min-height: 2.1cqw;
   padding: 0.24cqw;
-}
-.drop-card {
-  display: flex;
-  flex-direction: column;
-  text-align: center;
-  align-items: center;
-  gap: 0.8cqw;
-  background: radial-gradient(
-    ellipse,
-    color-mix(in srgb, var(--accent) 25%, #102334),
-    #0b1621
-  );
-  padding: 2cqw;
-  border: 1px solid var(--accent);
-}
-.drop-card img {
-  height: 16cqw;
-  object-fit: contain;
 }
 .meta-report {
   display: grid;
@@ -828,7 +586,7 @@ header #settings,
     height: 69px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: repeat(2, 1fr);
+    grid-template-rows: 1fr;
     gap: 3px;
   }
   #nav button {
@@ -897,14 +655,16 @@ header #settings,
     inset: 132px 9px 106px;
     gap: 9px;
   }
+  .collection-view {
+    gap: 9px;
+  }
   .meta-head {
     gap: 5px;
   }
   .meta-head h2 {
     font-size: 25px;
   }
-  .meta-head p,
-  #jobs .meta-head p {
+  .meta-head p {
     font-size: 11px;
     margin: 3px 0 0;
     line-height: 1.3;
@@ -981,8 +741,7 @@ header #settings,
   .weapon-data b {
     font-size: 12px;
   }
-  .meta-card button,
-  .crate-panel button {
+  .meta-card button {
     font-size: 11px;
     min-height: 28px;
     padding: 4px 5px;
@@ -1019,131 +778,6 @@ header #settings,
   }
   .collection-grid .meter {
     height: 4px;
-  }
-  .loot-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: 44% 1fr;
-    gap: 6px;
-  }
-  .crate-panel,
-  .pool-panel {
-    padding: 8px;
-    border-radius: 7px;
-    gap: 5px;
-  }
-  .crate-panel {
-    display: grid;
-    grid-template-columns: 38% 1fr;
-    grid-template-rows: auto 1fr auto;
-    align-items: center;
-  }
-  .crate-count {
-    grid-column: span 2;
-    font-size: 10px;
-  }
-  .crate-count b {
-    font-size: 19px;
-  }
-  .crate-visual {
-    height: 100%;
-    grid-row: 2;
-    grid-column: 1;
-  }
-  .crate-box {
-    height: 62%;
-    width: 80%;
-    min-height: 34px;
-  }
-  .crate-box span {
-    font-size: 27px;
-  }
-  .crate-details h3,
-  .pool-panel h3 {
-    font-size: 13px;
-  }
-  .crate-details p,
-  .crate-details small {
-    font-size: 10px;
-  }
-  .crate-panel button {
-    grid-column: span 2;
-  }
-  .pool-grid {
-    gap: 4px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .pool-grid button {
-    padding: 3px;
-    gap: 3px;
-    border-radius: 4px;
-  }
-  .pool-grid b {
-    font-size: 10px;
-  }
-  .pool-grid small {
-    font-size: 9px;
-  }
-  .season-summary {
-    gap: 6px;
-    padding: 7px;
-    grid-template-columns: 0.75fr 1.1fr 1.3fr;
-  }
-  .season-summary small {
-    font-size: 9px;
-  }
-  .season-summary strong {
-    font-size: 20px;
-  }
-  .season-summary b {
-    font-size: 12px;
-  }
-  .season-track {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(3, minmax(0, 1fr));
-    gap: 5px;
-  }
-  .meta-page .tier-card {
-    display: grid;
-    grid-template-columns: 30% 1fr;
-    grid-template-rows: auto 1fr auto auto;
-    gap: 3px;
-  }
-  .tier-card .card-top {
-    grid-column: span 2;
-  }
-  .tier-symbol {
-    font-size: 20px;
-  }
-  .tier-card h3 {
-    font-size: 17px;
-  }
-  .tier-card button {
-    grid-column: 1/-1;
-    margin: 0;
-  }
-  .meta-page article.contract-card {
-    grid-template-columns: 31px minmax(0, 1fr) 84px;
-    padding: 7px;
-    gap: 6px;
-  }
-  .contract-icon {
-    width: 29px;
-    height: 29px;
-    border-radius: 4px;
-  }
-  .contract-icon .icon {
-    width: 18px;
-    height: 18px;
-  }
-  .contract-reward b {
-    font-size: 13px;
-  }
-  .contract-reward {
-    gap: 3px;
-  }
-  #jobs .contract-card p {
-    margin: 3px 0;
-    font-size: 11px;
   }
   .shop-symbol .icon {
     width: 36px;

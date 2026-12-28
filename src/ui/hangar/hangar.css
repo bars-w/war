@@ -1109,18 +1109,6 @@ body[data-loading="preview"] #tip::after {
   height: 6cqw;
   max-height: 100%;
 }
-.mission.nearest,
-.mission.ready {
-  box-shadow: inset 0.25cqw 0 var(--amber);
-  background: #253638;
-}
-.mission.nearest .progress,
-.mission.ready .progress {
-  color: #ffd697;
-}
-.mission.completed {
-  opacity: 0.68;
-}
 #schools button:enabled,
 .branch .perk:enabled {
   background: linear-gradient(105deg, #184563, #102a42);

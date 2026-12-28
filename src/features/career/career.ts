@@ -24,8 +24,6 @@ import type {
   CareerSpec,
   CareerStatKey,
   CareerStats,
-  ContractDefinition,
-  ContractProgress,
   Difficulty,
   MatchReport,
   PaintEntry,
@@ -92,21 +90,6 @@ export const paints: readonly PaintEntry[] = [
 ];
 const paintIndex = new Map<number, PaintEntry>(paints.map((entry) => [entry.id, entry]));
 export const paint = (id: number): PaintEntry | undefined => paintIndex.get(id);
-/** Archive-only pre-meta contract ledger from v4 saves. Retired from the store, UI and rewards in A5. */
-export const contracts: readonly ContractDefinition[] = [
-  ['Боевой дебют', 'Завершить матч', 'matches', 1, 250, 0, 'flag'],
-  ['Точно в цель', 'Попасть в голову', 'heads', 8, 260, 1, 'aim'],
-  ['Охотник', 'Устранить противников', 'kills', 10, 350, 1, 'cross'],
-  ['Ради команды', 'Победить в матче', 'wins', 2, 480, 1, 'medal'],
-  ['Техник', 'Установить устройства', 'builds', 8, 270, 1, 'gear'],
-  ['Авангард', 'Нанести урон', 'damage', 5000, 350, 1, 'bolt'],
-  ['Плацдарм', 'Занять точки в режиме «Захват»', 'captures', 4, 300, 1, 'flag'],
-  ['Снабженец', 'Доставить очки с кристаллами', 'delivered', 30, 390, 1, 'slots'],
-  ['Хранитель', 'Нести артефакт по 5 секунд', 'carryArtifact', 6, 360, 1, 'bolt'],
-  ['Прикрытие', 'Рядом с носителем по 0,5 с', 'guardArtifact', 40, 330, 1, 'shield'],
-  ['Рубеж', 'Отбить волны в осаде', 'waves', 5, 460, 1, 'cross'],
-  ['Колосс', 'Уничтожить босса', 'bosses', 1, 600, 0, 'medal'],
-];
 const additional: readonly AdditionalStatKey[] = [
   'returns',
   'small',
@@ -236,7 +219,6 @@ export function initial(kit: LoadoutOptions = {}): PlayerProfileV4 {
     skills: Array.from({ length: 4 }, () => perks.map(() => 0)),
     owned: [],
     equipped: [],
-    claimed: contracts.map(() => 0),
     presets: [null, null, null],
     history: [],
     trials: {},
@@ -310,26 +292,6 @@ export function buy(p: PlayerProfileV4, id: number): boolean {
   else p.credits -= item.price;
   p.owned.push(id);
   toggleItem(p, id);
-  return true;
-}
-
-/** Archive read used by legacy v4 tests; no active screen or store command calls this. */
-export function contractProgress(p: PlayerProfileV4, id: number): ContractProgress {
-  const contract = contracts[id];
-  if (!contract) throw new Error('Unknown contract: ' + id);
-  const [, , key, target, reward, repeat] = contract,
-    claimed = p.claimed[id] ?? 0;
-  const done = !repeat && claimed > 0;
-  const current = done ? target : Math.min(target, Math.max(0, p.stats[key] - claimed * target));
-  return { current, target, reward, done, ready: current >= target && !done };
-}
-
-/** Archive claim used by legacy v4 tests; the active CareerStore no longer exposes it. */
-export function claim(p: PlayerProfileV4, id: number): boolean {
-  const contract = contracts[id];
-  if (!contract || !contractProgress(p, id).ready) return false;
-  p.claimed[id] = (p.claimed[id] ?? 0) + 1;
-  p.credits += contract[4];
   return true;
 }
 
@@ -539,9 +501,6 @@ export function restore(raw: unknown, now: number): PlayerProfileV4 {
   for (let h = 0; h < 4; h++)
     for (let i = 0; i < perks.length; i++)
       for (let n = 0; n < num(itemAt(itemAt(rawSkills, h), i), 3); n++) train(p, i, h);
-  contracts.forEach((c, i) => {
-    p.claimed[i] = num(itemAt(raw.claimed, i), Math.floor(p.stats[c[2]] / c[3]));
-  });
   for (let i = 0; i < 3; i++) {
     const slot = itemAt(raw.presets, i);
     if (!isRecord(slot) || !slot.kit) continue;

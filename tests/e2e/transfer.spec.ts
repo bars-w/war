@@ -223,7 +223,7 @@ test('valid legacy v4 profile is previewed, cancel keeps current, confirmed impo
   // Legacy import must migrate to meta schema v1, not drop the profile or restart it.
   expect(imported.meta?.version).toBe(1);
   expect(imported.meta?.owned.length).toBeGreaterThan(0);
-  expect(imported.meta?.components).toBe(0);
+  expect(imported.meta && 'components' in imported.meta).toBe(false);
   expect(imported.meta?.crystals).toBe(0);
 
   await reloadReady(page);

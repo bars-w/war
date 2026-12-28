@@ -8,7 +8,7 @@ import {
   TEAM,
 } from '../src/features/battle/modes/domination';
 import { createMatch } from '../src/features/battle/match/match';
-import { initial, restore, settle, claim, contractProgress } from '../src/features/career/career';
+import { initial, restore, settle } from '../src/features/career/career';
 import { floors, floorY } from '../src/data/data';
 import type { ControlPoint, Match } from '../src/features/battle/match/model';
 import type { ControlSurface } from '../src/input/input';
@@ -225,7 +225,7 @@ test('orders cycle between three points and auto, survive respawn and leave the 
   assert.equal(must(at(P, 1).objective, 'objective').id, 'A');
   assert.equal(must(at(P, 2).objective, 'objective').id, 'B');
 });
-test('capture rewards, repeatable contract and 4-digit scores survive export without duplicate payment', () => {
+test('capture rewards and 4-digit scores survive export without duplicate payment', () => {
   const p = initial(),
     m = match();
   p.gameType = DOMINATION;
@@ -235,9 +235,6 @@ test('capture rewards, repeatable contract and 4-digit scores survive export wit
   assert.equal(r.xp, base.xp + 5 * 10);
   assert.equal(r.credits, base.credits + 5 * 24);
   assert.equal(settle(p, result, Date.now()), null);
-  assert.ok(claim(p, 6));
-  assert.equal(claim(p, 6), false);
-  assert.equal(contractProgress(p, 6).current, 1);
   assert.deepEqual(restore(jsonClone(p), Date.now()), p);
 });
 test('legacy profiles, previous match records and invalid mode IDs fall back to team deathmatch', () => {
@@ -258,14 +255,14 @@ test('legacy profiles, previous match records and invalid mode IDs fall back to 
   delete rawRecord(report).captures;
   delete rawRecord(p.stats).captures;
   delete rawRecord(p).gameType;
-  p.claimed.pop();
+  rawRecord(p).claimed = [1, 2, 3];
   const restored = restore(p, Date.now());
   assert.equal(restored.gameType, TEAM);
   assert.equal(restored.stats.captures, 0);
   assert.equal(at(restored.history, 0).gameType, TEAM);
   assert.equal(at(restored.history, 0).captures, 0);
   assert.deepEqual(at(restored.history, 0).score, [15, 13]);
-  assert.equal(at(restored.claimed, 6), 0);
+  assert.equal('claimed' in rawRecord(restored), false);
   assert.equal(restore({ ...p, gameType: 'xyz' }, Date.now()).gameType, TEAM);
   assert.equal(
     createMatch(0, undefined, undefined, undefined, 'xyz', undefined, undefined, undefined, {

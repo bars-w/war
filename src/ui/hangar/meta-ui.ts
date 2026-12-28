@@ -1,10 +1,11 @@
 import { permitsSlot, rangedForRole } from '../../features/arsenal/access';
 import { roleInfo } from '../../features/roster/classes';
-import { must as $, meter, select } from '../components/dom';
+import { must as $, meter, select, button } from '../components/dom';
 import { preview } from '../components/previews';
 import { byId, itemIndex, familyNames, rack } from '../../features/arsenal/arsenal';
 import { variantIds, variantLabels } from '../../features/arsenal/variants';
 import { crystalPrice, paints } from '../../features/career/career';
+import { awards } from '../../features/career/decorations';
 import { allVariants, craftCost, masteryRank } from '../../features/career/meta';
 import { icon } from '../components/icons';
 import { required } from '../../features/battle/match/model';
@@ -14,8 +15,12 @@ export interface MetaActions extends TrainingActions {
   readonly previewDye: (id: number) => void;
 }
 
+type CollectionSection = 'armory' | 'catalog' | 'awards';
+
 export interface MetaViews {
   armory(slot?: number): void;
+  collection(section?: CollectionSection): void;
+  awards(): void;
   draw(tab: number): void;
 }
 
@@ -23,11 +28,18 @@ interface MetaViewState {
   family: number;
   slot: number;
   collection: number;
+  section: CollectionSection;
+  classAwards: boolean;
 }
 
 const fmt = (n: number): string => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
 const name = (id: number): string => required(itemIndex.get(id), 'catalog item').NAME_RU;
 const accents: readonly string[] = ['#9ab4c9', '#64ebac', '#a99aff', '#ff955a', '#64ebac', '#64ebac'];
+const collectionTabs: readonly (readonly [CollectionSection, string])[] = [
+  ['armory', 'Арсенал'],
+  ['catalog', 'Коллекция'],
+  ['awards', 'Награды'],
+];
 const title = (heading: string, sub: string, extras = ''): string =>
   '<div class="meta-head"><div><h2>' +
   heading +
@@ -67,6 +79,8 @@ export function metaViews(actions: MetaActions): MetaViews {
     family: 0,
     slot: 1,
     collection: 0,
+    section: 'catalog',
+    classAwards: false,
   };
   function changed(msg?: string): void {
     actions.refresh();
@@ -76,17 +90,62 @@ export function metaViews(actions: MetaActions): MetaViews {
     const p = actions.career.view;
     view.slot = slot;
     view.family = required(rack(p.kit)[slot - 1], 'weapon family');
+    view.section = 'armory';
     actions.switchTab(3);
   }
-  function drawArmory(): void {
-    const p = actions.career.view,
-      root = $('armory');
+  function collection(section: CollectionSection = 'catalog'): void {
+    view.section = section;
+    actions.switchTab(3);
+  }
+  function tabsBar(): string {
+    return (
+      '<div class="meta-toolbar collection-tabs" id="collectionTabs" role="group" aria-label="Разделы коллекции"><div class="slot-choices">' +
+      collectionTabs
+        .map(
+          ([id, label]) =>
+            '<button data-collection-tab="' +
+            id +
+            '" class="' +
+            (view.section === id ? 'on' : '') +
+            '" aria-pressed="' +
+            (view.section === id) +
+            '">' +
+            label +
+            '</button>',
+        )
+        .join('') +
+      '</div></div>'
+    );
+  }
+  function drawCollectionPage(): void {
+    const root = $('collection');
+    if (view.section === 'armory') {
+      root.innerHTML = tabsBar() + drawArmory();
+      bindArmory(root);
+    } else if (view.section === 'awards') {
+      root.innerHTML = tabsBar() + drawAwards();
+      bindAwards(root);
+    } else {
+      root.innerHTML = tabsBar() + drawCatalog();
+      bindCatalog(root);
+    }
+    bind(root, '[data-collection-tab]', (el) => {
+      const next = el.dataset.collectionTab;
+      if (next === 'armory' || next === 'catalog' || next === 'awards') {
+        view.section = next;
+        drawCollectionPage();
+      }
+    });
+  }
+  function drawArmory(): string {
+    const p = actions.career.view;
     if (!permitsSlot(p.role, view.family, view.slot))
       view.family = required(rack(p.kit)[view.slot - 1], 'weapon family');
     const f = view.family;
     const ids = required(variantIds[f], 'variant family'),
       slot = view.slot;
-    root.innerHTML =
+    return (
+      '<section class="collection-view" id="armory">' +
       title(
         'Арсенал',
         roleInfo(p.role).name + ' · ' + rangedForRole(p.role).length + ' разрешённых основных семейства.',
@@ -162,40 +221,44 @@ export function metaViews(actions: MetaActions): MetaViews {
                 ? '<button data-craft="' +
                   id +
                   '" ' +
-                  (p.meta.components < cost ? 'disabled' : '') +
-                  '>Создать · Т ' +
+                  (p.credits < cost ? 'disabled' : '') +
+                  '>Создать · К ' +
                   cost +
                   '</button>'
-                : '<button disabled>Не создаётся</button>') +
+                : '<button disabled>Стартовый вариант</button>') +
             '</div></article>'
           );
         })
         .join('') +
-      '</div>';
+      '</div></section>'
+    );
+  }
+  function bindArmory(root: HTMLElement): void {
+    const p = actions.career.view;
     bind(root, '[data-slot]', (el) => {
       view.slot = Number(el.dataset.slot);
       view.family = required(rack(p.kit)[view.slot - 1], 'weapon family');
-      drawArmory();
+      drawCollectionPage();
     });
     const familySelect = select('weaponFamily');
     familySelect.onchange = () => {
       view.family = Number(familySelect.value);
-      drawArmory();
+      drawCollectionPage();
     };
     bind(root, '[data-equip]', (el) => {
-      if (actions.career.equipWeapon(Number(el.dataset.equip), slot)) changed('Оружие выбрано');
+      if (actions.career.equipWeapon(Number(el.dataset.equip), view.slot)) changed('Оружие выбрано');
     });
     bind(root, '[data-craft]', (el) => {
       if (actions.career.craftVariant(Number(el.dataset.craft))) changed('Новое оружие в коллекции');
     });
   }
-  function drawCollection() {
+  function drawCatalog(): string {
     const p = actions.career.view,
-      root = $('collection'),
       m = p.meta;
     const pages = Math.ceil(allVariants.length / 6);
     view.collection = Math.min(view.collection, pages - 1);
-    root.innerHTML =
+    return (
+      '<section class="collection-view" id="collectionCatalog">' +
       title(
         'Коллекция',
         m.owned.length + ' / ' + allVariants.length + ' оружия · мастерство растёт при использовании',
@@ -208,7 +271,8 @@ export function metaViews(actions: MetaActions): MetaViews {
           const f = variantIds.findIndex((row) => row.includes(id)),
             i = required(variantIds[f], 'variant family').indexOf(id),
             have = m.owned.includes(id),
-            r = masteryRank(m.mastery[id] ?? 0);
+            r = masteryRank(m.mastery[id] ?? 0),
+            cost = craftCost(id);
           return (
             '<article class="meta-card collection-card" style="--accent:' +
             (accents[i] ?? '') +
@@ -230,18 +294,76 @@ export function metaViews(actions: MetaActions): MetaViews {
                 r.need +
                 '</small>' +
                 meter(r.current, r.need)
-              : '<small>' + (craftCost(id) !== null ? 'Изготовление' : 'Не создаётся') + '</small>') +
+              : '<small>' + (cost !== null ? 'Цена · К ' + cost : 'Стартовый вариант') + '</small>') +
             '</article>'
           );
         })
         .join('') +
-      '</div>';
+      '</div></section>'
+    );
+  }
+  function bindCatalog(root: HTMLElement): void {
     bind(root, '[data-page]', (el) => {
       view.collection += Number(el.dataset.page);
-      drawCollection();
+      drawCollectionPage();
     });
   }
-  function drawStore() {
+  function drawAwards(): string {
+    const p = actions.career.view;
+    const list = awards(p);
+    const earned = list.filter((row) => row.earned).length;
+    const rows = list.filter((row) => 'classId' in row === view.classAwards);
+    return (
+      '<section class="collection-view" id="awards">' +
+      title(
+        'Награды',
+        earned + ' / ' + list.length + ' получено · боевые и классовые достижения',
+        '<div id="awardTabs" class="slot-choices" role="group" aria-label="Тип наград"></div>',
+      ) +
+      '<div id="badges">' +
+      rows
+        .map(
+          (row) =>
+            '<section class="' +
+            (row.earned ? 'earned' : '') +
+            '">' +
+            icon(row.icon) +
+            '<div><b>' +
+            row.title +
+            '</b><small>' +
+            row.text +
+            '</small>' +
+            meter(Math.min(row.value, row.goal), row.goal) +
+            '</div><em>' +
+            (row.earned
+              ? 'Получено'
+              : row.value.toLocaleString('ru') +
+                ' / ' +
+                row.goal.toLocaleString('ru') +
+                ('unit' in row ? row.unit : '')) +
+            '</em></section>',
+        )
+        .join('') +
+      '</div></section>'
+    );
+  }
+  function bindAwards(root: HTMLElement): void {
+    void root;
+    const tabs = $('awardTabs');
+    const awardTabs: readonly (readonly [string, boolean])[] = [
+      ['В бою', false],
+      ['По классам', true],
+    ];
+    for (const [i, [label, classList]] of awardTabs.entries()) {
+      const tab = button('aw' + i, label, () => {
+        view.classAwards = classList;
+        drawCollectionPage();
+      });
+      tab.setAttribute('aria-pressed', String(view.classAwards === classList));
+      tabs.append(tab);
+    }
+  }
+  function drawStore(): void {
     const p = actions.career.view,
       root = $('store');
     root.innerHTML =
@@ -288,8 +410,11 @@ export function metaViews(actions: MetaActions): MetaViews {
   }
   return {
     armory,
+    collection,
+    awards: () => collection('awards'),
     draw(tab: number): void {
-      [null, null, drawStore, drawArmory, drawCollection][tab]?.();
+      if (tab === 2) drawStore();
+      else if (tab === 3) drawCollectionPage();
     },
   };
 }

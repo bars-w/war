@@ -152,7 +152,7 @@ describe('equipment removal and shield preservation', () => {
     meta.owned.push(299101);
     meta.mastery[299101] = 88;
     meta.crystals = 33;
-    meta.components = 44;
+    rawRecord(meta).components = 44;
     const legacyRaw = JSON.stringify(legacy);
 
     const m = memory({ [CAREER_PROFILE_KEY]: legacyRaw });
@@ -160,7 +160,7 @@ describe('equipment removal and shield preservation', () => {
     expect(store.loadStatus).toBe('ready');
     const v = store.view;
     expect(v.callsign).toBe('Ветеран');
-    expect(v.credits).toBe(4321);
+    expect(v.credits).toBe(4321 + 44 * 10);
     expect(v.xp).toBe(1234);
     expect(v.stats.kills).toBe(42);
     expect(v.difficulty).toBe(2);
@@ -176,7 +176,7 @@ describe('equipment removal and shield preservation', () => {
     expect(v.owned).toEqual([10, 11]);
     expect(v.equipped).toEqual([11]);
     expect(v.meta.crystals).toBe(33);
-    expect(v.meta.components).toBe(44);
+    expect('components' in rawRecord(v.meta)).toBe(false);
     expect(v.meta.owned).toContain(299101);
     expect(v.meta.mastery[299101]).toBe(88);
     expect('gearOwned' in v.meta).toBe(false);
@@ -188,6 +188,7 @@ describe('equipment removal and shield preservation', () => {
     const stored = must(m.data.get(CAREER_PROFILE_KEY), 'migrated profile');
     expect(stored).not.toContain('"gear"');
     expect(stored).not.toContain('"gearOwned"');
+    expect(stored).not.toContain('"components"');
     expect(stored).not.toContain('140001');
     expect(stored).not.toContain('612000');
     expect(v.training[3]?.[1]).toBe(2);

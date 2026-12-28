@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { readProfile, ready, reloadReady, trackErrors, writeStoredProfile } from './helpers';
+import { readProfile, readRaw, ready, reloadReady, trackErrors, writeStoredProfile } from './helpers';
 
-const EXPECTED_TABS = ['Ангар', 'Навыки', 'Магазин', 'Арсенал', 'Коллекция'];
-const RETIRED_META_KEYS = ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'];
+const EXPECTED_TABS = ['Ангар', 'Навыки', 'Магазин', 'Коллекция'];
+const RETIRED_META_KEYS = ['components', 'daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'];
+const weapon = (family: number, index: number): number => 299100 + family * 10 + index;
 
-test('navigation has only the five active tabs and no retired contract, loot or season pages', async ({
+test('navigation has four active tabs, no retired pages and a credits-only earned wallet', async ({
   page,
 }) => {
   const errors = trackErrors(page);
@@ -24,12 +25,21 @@ test('navigation has only the five active tabs and no retired contract, loot or 
     }),
   );
   expect(tabs).toEqual(EXPECTED_TABS);
+  await expect(page.locator('#nav button')).toHaveCount(4);
   await expect(page.locator('#nav button i')).toHaveCount(1);
   await expect(page.locator('#skillBadge')).toBeVisible();
+
+  const wallet = page.locator('#wallet');
+  await expect(wallet).toContainText('К');
+  await expect(wallet).toContainText('600');
+  await expect(wallet).toContainText('◆');
+  await expect(wallet).not.toContainText('Т');
+  await expect(wallet.locator('.teal')).toHaveCount(0);
+  expect(await wallet.innerHTML()).not.toContain('components');
   expect(errors).toEqual([]);
 });
 
-test('skills, shop, armory and collection open by index and the hangar arsenal CTA opens armory', async ({
+test('skills, shop and collection open by index; arsenal and medals open collection sections', async ({
   page,
 }) => {
   const errors = trackErrors(page);
@@ -50,29 +60,56 @@ test('skills, shop, armory and collection open by index and the hangar arsenal C
   await expect(page.locator('#store')).toBeVisible();
   await expect(page.locator('#base')).toHaveClass(/\bstore\b/);
   await expect(nav.nth(2)).toHaveClass(/\bon\b/);
-  await expect(page.locator('#store [data-buy]').first()).toBeVisible();
+  await expect(page.locator('#store [data-buy]')).toHaveCount(4);
 
   await nav.nth(3).click();
-  await expect(page.locator('#armory')).toBeVisible();
-  await expect(page.locator('#base')).toHaveClass(/\barmory\b/);
-  await expect(nav.nth(3)).toHaveClass(/\bon\b/);
-  await expect(page.locator('#armory h2')).toHaveText('Арсенал');
-  await expect(page.locator('#armory #armLoot, #armory [data-focus]')).toHaveCount(0);
-
-  await nav.nth(4).click();
   await expect(page.locator('#collection')).toBeVisible();
   await expect(page.locator('#base')).toHaveClass(/\bcollection\b/);
-  await expect(nav.nth(4)).toHaveClass(/\bon\b/);
+  await expect(nav.nth(3)).toHaveClass(/\bon\b/);
+  await expect(page.locator('#collectionTabs [data-collection-tab]')).toHaveCount(3);
+  await expect(page.locator('#collectionCatalog')).toBeVisible();
   await expect(page.locator('#collection h2')).toHaveText('Коллекция');
-  await expect(page.locator('#collection .collection-card').first()).toBeVisible();
+  await expect(page.locator('#collectionCatalog .collection-card')).toHaveCount(6);
+  await page.locator('#collectionCatalog [data-page="1"]').click();
+  await expect(page.locator('#collectionCatalog .collection-card')).toHaveCount(6);
+  await page.locator('#collectionCatalog [data-page="-1"]').click();
+
+  await page.locator('[data-collection-tab="armory"]').click();
+  await expect(page.locator('#armory')).toBeVisible();
+  await expect(page.locator('#armory h2')).toHaveText('Арсенал');
+  await expect(page.locator('#armory #armLoot, #armory [data-focus]')).toHaveCount(0);
+  await expect(page.locator('#collection #armory [data-craft]').first()).toBeVisible();
+
+  await page.locator('[data-collection-tab="awards"]').click();
+  await expect(page.locator('#awards')).toBeVisible();
+  await expect(page.locator('#awards h2')).toHaveText('Награды');
+  await expect(page.locator('#awardTabs button')).toHaveCount(2);
+  await expect(page.locator('#badges section').first()).toBeVisible();
+  await page.locator('#aw1').click();
+  await expect(page.locator('#aw1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#badges section').first()).toBeVisible();
 
   await page.locator('#brand').click();
   await expect(page.locator('#hangar')).toBeVisible();
   await expect(nav.nth(0)).toHaveClass(/\bon\b/);
   await page.locator('#arsenal').click();
+  await expect(page.locator('#collection')).toBeVisible();
   await expect(page.locator('#armory')).toBeVisible();
-  await expect(page.locator('#base')).toHaveClass(/\barmory\b/);
+  await expect(page.locator('#base')).toHaveClass(/\bcollection\b/);
   await expect(nav.nth(3)).toHaveClass(/\bon\b/);
+  await expect(page.locator('[data-collection-tab="armory"]')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('#brand').click();
+  await page.locator('#sidearms button').nth(1).click();
+  await expect(page.locator('#armory [data-slot="2"]')).toHaveClass(/\bon\b/);
+
+  await page.locator('#brand').click();
+  await page.locator('#medals').click();
+  await expect(page.locator('#collection')).toBeVisible();
+  await expect(page.locator('#awards')).toBeVisible();
+  await expect(page.locator('#base')).toHaveClass(/\bcollection\b/);
+  await expect(nav.nth(3)).toHaveClass(/\bon\b/);
+  await expect(page.locator('[data-collection-tab="awards"]')).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('#wallet').click();
   await expect(page.locator('#store')).toBeVisible();
@@ -82,9 +119,68 @@ test('skills, shop, armory and collection open by index and the hangar arsenal C
   expect(errors).toEqual([]);
 });
 
-test('old profile with daily, weekly, season and crate fields loads and keeps active progress', async ({
+test('armory prices variants in credits, disables unaffordable fire and crafts it after earning credits', async ({
   page,
 }) => {
+  const errors = trackErrors(page);
+  await ready(page);
+  const chemical = weapon(0, 1);
+  const fire = weapon(0, 3);
+  await page.locator('#arsenal').click();
+  await expect(page.locator('#armory')).toBeVisible();
+  await expect(page.locator('#wallet')).toContainText('600');
+  const collectionText = await page.locator('#collection').innerText();
+  expect(collectionText.toLowerCase()).not.toContain('компонент');
+  expect(collectionText).not.toContain('Не создаётся');
+
+  const chemicalButton = page.locator(`#armory [data-craft="${chemical}"]`);
+  await expect(chemicalButton).toBeEnabled();
+  await expect(chemicalButton).toHaveText('Создать · К 450');
+  const fireButton = page.locator(`#armory [data-craft="${fire}"]`);
+  await expect(fireButton).toHaveText('Создать · К 700');
+  await expect(fireButton).toBeDisabled();
+  const craftLabels = await page.locator('#armory [data-craft]').allTextContents();
+  expect(craftLabels.length).toBeGreaterThan(0);
+  for (const label of craftLabels) {
+    expect(label).toContain('К ');
+    expect(label).not.toContain('Т');
+  }
+
+  await chemicalButton.click();
+  await expect(page.locator('#wallet')).toContainText('150');
+  await expect(page.locator('#armory [data-equip="' + chemical + '"]')).toHaveText('Выбрать');
+  await page.locator('#armory [data-equip="' + chemical + '"]').click();
+  await expect(page.locator('#armory [data-equip="' + chemical + '"]')).toHaveText('Выбрано');
+  let saved = await readProfile(page);
+  expect(saved.credits).toBe(150);
+  expect(saved.meta?.owned).toContain(chemical);
+  expect(saved.kit.models?.[0]).toBe(chemical);
+  expect(saved.meta && 'components' in saved.meta).toBe(false);
+
+  await page.evaluate(() => {
+    const key = 'sector07.career.v14';
+    const raw = localStorage.getItem(key);
+    if (!raw) throw new Error('profile missing');
+    const stored = JSON.parse(raw) as { credits: number };
+    stored.credits = 700;
+    localStorage.setItem(key, JSON.stringify(stored));
+  });
+  await reloadReady(page);
+  await page.locator('#arsenal').click();
+  const affordableFire = page.locator(`#armory [data-craft="${fire}"]`);
+  await expect(affordableFire).toBeEnabled();
+  await expect(affordableFire).toHaveText('Создать · К 700');
+  await affordableFire.click();
+  await expect(page.locator('#wallet')).toContainText('0');
+  await expect(page.locator('#armory [data-equip="' + fire + '"]')).toHaveText('Выбрать');
+  saved = await readProfile(page);
+  expect(saved.credits).toBe(0);
+  expect(saved.meta?.owned).toContain(fire);
+  expect(saved.meta && 'components' in saved.meta).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('old profile converts components to credits once and keeps active progress', async ({ page }) => {
   const errors = trackErrors(page);
   await ready(page);
   const seeded = await readProfile(page);
@@ -93,7 +189,7 @@ test('old profile with daily, weekly, season and crate fields loads and keeps ac
   const models = seeded.kit.models;
   if (!trainingRow || !models) throw new Error('Fresh profile is missing training or kit models');
 
-  const weapon = 299101;
+  const savedWeapon = weapon(0, 1);
   seeded.callsign = 'Ветеран';
   seeded.credits = 4321;
   seeded.xp = 2450;
@@ -110,26 +206,28 @@ test('old profile with daily, weekly, season and crate fields loads and keeps ac
   seeded.meta.components = 160;
   seeded.meta.crystals = 75;
   seeded.meta.heroXP[0] = 900;
-  if (!seeded.meta.owned.includes(weapon)) seeded.meta.owned.push(weapon);
-  seeded.meta.mastery[String(weapon)] = 240;
-  models[0] = weapon;
+  if (!seeded.meta.owned.includes(savedWeapon)) seeded.meta.owned.push(savedWeapon);
+  seeded.meta.mastery[String(savedWeapon)] = 240;
+  models[0] = savedWeapon;
   seeded.meta.seconds = 2160;
   seeded.meta.focus = 0;
   seeded.meta.pity = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   seeded.meta.daily = { id: 1, progress: [1, 3500, 12], claimed: [true, false, false] };
   seeded.meta.weekly = { id: 1, progress: [12, 40000, 100], claimed: [false, true, false] };
   seeded.meta.season = { id: 1, xp: 5000, claimed: [1, 5] };
-  seeded.meta.lastDrop = { id: weapon, duplicate: false, components: 0 };
+  seeded.meta.lastDrop = { id: savedWeapon, duplicate: false, components: 0 };
 
-  await writeStoredProfile(page, seeded);
+  const seededRaw = await writeStoredProfile(page, seeded);
+  expect(seededRaw).toContain('"components":160');
   await reloadReady(page);
 
   await expect(page.locator('#jobs, #loot, #season')).toHaveCount(0);
   const loaded = await readProfile(page);
   const meta = loaded.meta as unknown as Record<string, unknown> | undefined;
   if (!meta) throw new Error('Normalized profile lost meta');
+  const convertedCredits = 4321 + 160 * 10;
   expect(loaded.callsign).toBe('Ветеран');
-  expect(loaded.credits).toBe(4321);
+  expect(loaded.credits).toBe(convertedCredits);
   expect(loaded.xp).toBe(2450);
   expect(loaded.owned).toEqual([10]);
   expect(loaded.equipped).toEqual([10]);
@@ -141,20 +239,32 @@ test('old profile with daily, weekly, season and crate fields loads and keeps ac
   expect(loaded.stats.damage).toBe(12345);
   expect(loaded.campaign?.completed).toEqual(['first-watch']);
   expect(loaded.campaign?.seen).toEqual(['sector07:entry', 'first-watch:intro']);
-  expect(loaded.meta?.components).toBe(160);
   expect(loaded.meta?.crystals).toBe(75);
   expect(loaded.meta?.heroXP[0]).toBe(900);
-  expect(loaded.meta?.owned).toContain(weapon);
-  expect(loaded.meta?.mastery[String(weapon)]).toBe(240);
-  expect(loaded.kit.models?.[0]).toBe(weapon);
+  expect(loaded.meta?.owned).toContain(savedWeapon);
+  expect(loaded.meta?.mastery[String(savedWeapon)]).toBe(240);
+  expect(loaded.kit.models?.[0]).toBe(savedWeapon);
   for (const key of RETIRED_META_KEYS) expect(meta[key], key).toBeUndefined();
+  const normalizedRaw = await readRaw(page);
+  expect(normalizedRaw).not.toContain('"components"');
 
-  await expect(page.locator('#wallet')).toContainText('4321');
-  await expect(page.locator('#wallet')).toContainText('160');
+  await expect(page.locator('#wallet')).toContainText('5921');
   await expect(page.locator('#wallet')).toContainText('75');
+  await expect(page.locator('#wallet')).not.toContainText('Т');
   await page.locator('#nav button').nth(2).click();
   await expect(page.locator('#store [data-buy="10"]')).toHaveText('Снять');
   await page.locator('#nav button').nth(3).click();
-  await expect(page.locator('#armory [data-equip="299101"]')).toHaveCount(1);
+  await expect(page.locator('#collectionCatalog')).toBeVisible();
+  await page.locator('[data-collection-tab="armory"]').click();
+  await expect(page.locator('#armory')).toBeVisible();
+  await expect(page.locator('#armory [data-equip="' + savedWeapon + '"]')).toHaveCount(1);
+
+  await reloadReady(page);
+  const reloaded = await readProfile(page);
+  expect(reloaded.credits).toBe(convertedCredits);
+  expect(reloaded.meta?.crystals).toBe(75);
+  expect(await readRaw(page)).toBe(normalizedRaw);
+  const reloadedMeta = reloaded.meta as unknown as Record<string, unknown>;
+  for (const key of RETIRED_META_KEYS) expect(reloadedMeta[key], key).toBeUndefined();
   expect(errors).toEqual([]);
 });

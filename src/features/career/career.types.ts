@@ -35,38 +35,6 @@ export type CareerStatKey =
 
 export type CareerStats = Record<CareerStatKey, number>;
 
-export type ContractStatKey =
-  | 'matches'
-  | 'heads'
-  | 'kills'
-  | 'wins'
-  | 'builds'
-  | 'damage'
-  | 'captures'
-  | 'delivered'
-  | 'carryArtifact'
-  | 'guardArtifact'
-  | 'waves'
-  | 'bosses';
-
-export type ContractDefinition = readonly [
-  name: string,
-  description: string,
-  stat: ContractStatKey,
-  target: number,
-  reward: number,
-  repeat: 0 | 1,
-  icon: string,
-];
-
-export interface ContractProgress {
-  current: number;
-  target: number;
-  reward: number;
-  done: boolean;
-  ready: boolean;
-}
-
 export type FeatStatKey =
   | 'matches'
   | 'wins'
@@ -120,7 +88,6 @@ export type Award = FeatAward | ClassAward;
 export interface CareerMetaV1 {
   version: 1;
   owned: number[];
-  components: number;
   crystals: number;
   heroXP: number[];
   mastery: Record<number, number>;
@@ -177,8 +144,6 @@ export interface PlayerProfileV4 {
   owned: number[];
   /** Active cosmetic paint (at most one); never read by combat. */
   equipped: number[];
-  /** Archive-only pre-meta contract claim ledger; not shown or rewarded by active systems. */
-  claimed: number[];
   presets: Array<CareerPreset | null>;
   history: MatchReport[];
   trials: TrialRecords;

@@ -13,7 +13,6 @@ import { cast, slots, weaponItem } from '../../features/roster/cast';
 import { studioImage } from '../../resources/images';
 import { keyFor, timeLabel } from '../../features/battle/modes/trial';
 import { preview } from '../components/previews';
-import { awards } from '../../features/career/decorations';
 import { difficulties } from '../../features/battle/modes/rounds';
 import { bindAudio } from '../../audio/audio';
 import { model, modelName, rack } from '../../features/arsenal/arsenal';
@@ -37,7 +36,7 @@ import type {
 } from '../components/ui.types';
 
 const portrait: readonly string[] = slots.map(studioImage);
-const pages: readonly string[] = ['hangar', 'train', 'store', 'armory', 'collection'];
+const pages: readonly string[] = ['hangar', 'train', 'store', 'collection'];
 const controls: readonly (readonly [string, string])[] = [
   ['A / D', 'Движение'],
   ['ЛКМ', 'Огонь или удар'],
@@ -212,7 +211,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   }
   for (const [i] of pages.entries()) {
     const item = $('nav').children[i];
-    if (item instanceof HTMLElement) item.onclick = () => switchTab(i);
+    if (item instanceof HTMLElement) item.onclick = () => (i === 3 ? meta.collection() : switchTab(i));
   }
   $('brand').onclick = () => switchTab(0);
   $('dyePreview').onclick = () => switchTab(2);
@@ -453,43 +452,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   }
   bindInventory(actions);
   const trialReport = bindModes(actions);
-  $('medals').onclick = () => {
-    const list = awards(career.view);
-    pop('awards', 'Достижения', '<div id="awardTabs"></div><div id="badges"></div>');
-    const show = (classList: boolean): void => {
-      $('badges').replaceChildren();
-      for (const row of list.filter((row) => 'classId' in row === classList)) {
-        const li = document.createElement('section');
-        li.className = row.earned ? 'earned' : '';
-        li.innerHTML =
-          icon(row.icon) +
-          '<div><b>' +
-          row.title +
-          '</b><small>' +
-          row.text +
-          '</small>' +
-          meter(Math.min(row.value, row.goal), row.goal) +
-          '</div><em>' +
-          (row.earned
-            ? 'Получено'
-            : row.value.toLocaleString('ru') +
-              ' / ' +
-              row.goal.toLocaleString('ru') +
-              ('unit' in row ? row.unit : '')) +
-          '</em>';
-        $('badges').append(li);
-      }
-      for (const [j, el] of [...$('awardTabs').children].entries())
-        el.setAttribute('aria-pressed', String(j === Number(classList)));
-    };
-    for (const [i, name] of ['В бою', 'По классам'].entries())
-      $('awardTabs').append(button('aw' + i, name, () => show(!!i)));
-    $('awardTabs').insertAdjacentHTML(
-      'beforeend',
-      '<b>Получено\u3000' + list.filter((x) => x.earned).length + ' / ' + list.length + '</b>',
-    );
-    show(false);
-  };
+  $('medals').onclick = () => meta.awards();
   $('go').onclick = () => launch();
   $('sound').onclick = audio;
   const transfer = bindTransfer({
@@ -716,8 +679,6 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     $('wallet').innerHTML =
       '<span class="wallet-unit">К <b>' +
       p.credits +
-      '</b></span><span class="wallet-unit teal">Т <b>' +
-      p.meta.components +
       '</b></span><span class="wallet-unit gem">◆ <b>' +
       p.meta.crystals +
       '</b></span>';

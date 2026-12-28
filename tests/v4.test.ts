@@ -12,9 +12,7 @@ import {
   train,
   rank,
   available,
-  contractProgress,
   settle,
-  claim,
   weaponDamage,
 } from '../src/features/career/career';
 import { createMatch } from '../src/features/battle/match/match';
@@ -110,7 +108,7 @@ test('wall is reachable via movement from spawn without manually setting coordin
   assert.equal(p.wall, false);
   assert.ok(p.v > 0);
 });
-test('career ledger pays a completed match once, includes level bonus and contract claims', () => {
+test('career ledger pays a completed match once, includes the level bonus and round-trips', () => {
   const p = initial(),
     m = createMatch(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
       random: Math.random,
@@ -133,12 +131,6 @@ test('career ledger pays a completed match once, includes level bonus and contra
   assert.equal(report.bonus, 150);
   assert.equal(settle(p, r, Date.now()), null);
   assert.equal(p.history.length, 1);
-  assert.ok(claim(p, 0));
-  assert.equal(claim(p, 0), false);
-  assert.ok(claim(p, 1));
-  assert.ok(claim(p, 1));
-  assert.equal(claim(p, 1), false);
-  assert.equal(contractProgress(p, 1).current, 6);
   assert.deepEqual(restore(jsonClone(p), Date.now()), p);
 });
 test('each fighter has their own skill allocation, prerequisites and level cap', () => {

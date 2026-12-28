@@ -28,12 +28,12 @@ export interface StoredSeason {
 export interface StoredMeta {
   version: number;
   owned: number[];
-  components: number;
   crystals: number;
   heroXP: number[];
   mastery: Record<string, number>;
   latestMatch: number;
   /** Retired A5 fields that may still be present in old saves. */
+  components?: number;
   seconds?: number;
   focus?: number;
   pity?: number[];
@@ -67,7 +67,8 @@ export interface StoredProfile {
   classXP: number[];
   owned: number[];
   equipped: number[];
-  claimed: number[];
+  /** Archive-only pre-meta field that may still be present in old saves. */
+  claimed?: number[];
   presets: Array<StoredPreset | null>;
   history: unknown[];
   trials: Record<string, number[]>;

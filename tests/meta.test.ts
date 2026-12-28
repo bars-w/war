@@ -10,6 +10,8 @@ import {
   allVariants,
   starters,
   craft,
+  craftCost,
+  COMPONENT_CREDIT_RATE,
   equipVariant,
   heroRank,
   requireCareerProfile,
@@ -51,30 +53,67 @@ test('36 curated weapons; fixed starters; same nominal DPS for chemical and ener
   }
   assert.equal(equipVariant(p, variant(0, 3), 1), false);
 });
-test('crafting spends components, refuses fire variants and gates equipping by class', () => {
+test('every non-starter variant is craftable for credits and fire costs more', () => {
+  const p = profile();
+  const regular = variant(1, 1);
+  const fire = variant(1, 3);
+  const regularCost = must(craftCost(regular), 'regular price');
+  const fireCost = must(craftCost(fire), 'fire price');
+  assert.equal(craftCost(variant(1, 0)), null);
+  assert.ok(regularCost >= 400 && regularCost <= 700);
+  assert.ok(fireCost >= 400 && fireCost <= 700);
+  assert.ok(fireCost > regularCost);
+  for (const id of allVariants) {
+    const cost = craftCost(id);
+    if (starters.includes(id)) assert.equal(cost, null);
+    else {
+      assert.ok(cost !== null, 'missing price for ' + id);
+      assert.ok(cost >= 400 && cost <= 700, 'unexpected price ' + cost + ' for ' + id);
+    }
+  }
+  const melee = variant(9, 1);
+  const meleeCost = must(craftCost(melee), 'melee price');
+  assert.equal(p.credits, 600);
+  assert.equal(craft(p, regular), true);
+  assert.equal(p.credits, 600 - regularCost);
+  assert.ok(p.meta.owned.includes(regular));
+  assert.equal(craft(p, regular), false);
+  assert.equal(craft(p, fire), false);
+  assert.equal(p.credits, 600 - regularCost);
+  p.credits = fireCost;
+  assert.equal(craft(p, fire), true);
+  assert.equal(p.credits, 0);
+  assert.ok(p.meta.owned.includes(fire));
+  p.credits = meleeCost;
+  assert.equal(craft(p, melee), true);
+  assert.equal(p.credits, 0);
+  assert.ok(p.meta.owned.includes(melee));
+  const meta = rawRecord(p.meta);
+  assert.equal('components' in meta, false);
+});
+test('crafted variants still obey class slot restrictions for equipping', () => {
   const p = profile(),
     m = p.meta;
-  m.components = 160;
-  assert.equal(craft(p, variant(1, 3)), false);
-  assert.equal(m.components, 160);
+  p.credits = 450;
   assert.equal(craft(p, variant(1, 1)), true);
-  assert.equal(m.components, 0);
   assert.ok(m.owned.includes(variant(1, 1)));
-  assert.equal(craft(p, variant(1, 1)), false);
-  assert.equal(m.components, 0);
   assert.equal(equipVariant(p, variant(1, 1), 1), false);
   assert.equal(chooseRole(p, INFILTRATOR), true);
   assert.equal(equipVariant(p, variant(1, 1), 1), true);
 });
-test('profile round trip validates unowned models and maintains active item and claim ledger', () => {
+test('profile round trip validates unowned models and keeps crafted variants and credits', () => {
   const p = profile();
-  p.meta.components = 160;
+  const cost = must(craftCost(variant(0, 1)), 'craft cost');
+  p.credits = cost + 25;
   craft(p, variant(0, 1));
+  assert.equal(p.credits, 25);
   equipVariant(p, variant(0, 1), 1);
   p.meta.latestMatch = 12345;
   p.meta.heroXP[0] = 1000;
   let q = restore(jsonClone(p), Date.now());
   assert.equal(at(q.kit.models, 0), variant(0, 1));
+  assert.equal(q.credits, 25);
+  assert.ok(q.meta?.owned.includes(variant(0, 1)));
   assert.equal(requireCareerProfile(q).meta.latestMatch, 12345);
   assert.equal(heroRank(requireCareerProfile(q)).level, heroRank(p).level);
   p.kit.models[0] = variant(0, 3);
@@ -107,10 +146,9 @@ test('only eligible match pays once and progresses hero and mastery, not retired
   assert.equal(p.credits, before + r.credits);
   assert.ok(at(p.meta.heroXP, 0) > 0);
   assert.ok(must(p.meta.mastery[at(starters, 0)], 'starter mastery') > 0);
-  assert.equal(p.meta.components, 0);
   assert.equal(p.meta.crystals, 0);
   const meta = rawRecord(p.meta);
-  for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
+  for (const key of ['components', 'daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
     assert.equal(key in meta, false, key + ' must stay retired');
   assert.equal('seasonXP' in must(r.meta, 'eligible reward'), false);
   assert.equal(settle(p, state, Date.now()), null);
@@ -127,12 +165,12 @@ test('cosmetic crystal spending remains and retired legacy meta fields are dropp
   assert.equal(p.meta.crystals, 0);
 
   const legacy = jsonClone(p);
-  legacy.meta.components = 160;
   legacy.meta.crystals = 75;
   legacy.meta.owned.push(variant(0, 1));
   legacy.credits = 4321;
   const raw = rawRecord(legacy);
   Object.assign(must(rawRecord(legacy.meta), 'legacy meta'), {
+    components: 160,
     seconds: 2160,
     focus: 0,
     pity: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -142,13 +180,16 @@ test('cosmetic crystal spending remains and retired legacy meta fields are dropp
     lastDrop: { id: variant(0, 1), duplicate: false, components: 0 },
   });
   const restored = restore(raw, Date.now());
-  assert.equal(restored.credits, 4321);
-  assert.equal(restored.meta?.components, 160);
+  const expectedCredits = 4321 + 160 * COMPONENT_CREDIT_RATE;
+  assert.equal(restored.credits, expectedCredits);
   assert.equal(restored.meta?.crystals, 75);
   assert.ok(restored.meta?.owned.includes(variant(0, 1)));
   const meta = rawRecord(must(restored.meta, 'normalized meta'));
-  for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
+  for (const key of ['components', 'daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
     assert.equal(key in meta, false, key + ' must stay retired');
+  const reopened = restore(jsonClone(rawRecord(restored)), Date.now());
+  assert.equal(reopened.credits, expectedCredits);
+  assert.equal('components' in rawRecord(must(reopened.meta, 'normalized meta')), false);
 });
 
 function verifyClassKit(p: ClassKitView): void {
