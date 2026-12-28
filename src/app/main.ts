@@ -67,6 +67,7 @@ function browserDom(canvas: HTMLCanvasElement): WarDom {
   const go = byId('go', HTMLButtonElement);
   const tip = byId('tip', HTMLElement);
   const poses = byId('poses', HTMLElement);
+  const networkNotice = byId('networkNotice', HTMLElement);
   const resizeHUD = (): void => {
     const { width, height } = hudSize(hud.clientWidth, window.devicePixelRatio);
     hud.width = width;
@@ -90,6 +91,11 @@ function browserDom(canvas: HTMLCanvasElement): WarDom {
     },
     showTip(message: string): void {
       tip.textContent = message;
+    },
+    setNetworkNotice(text: string | null): void {
+      const visible = typeof text === 'string' && text.length > 0;
+      networkNotice.textContent = visible ? text : '';
+      networkNotice.hidden = !visible;
     },
     setBodyLoading(active: boolean): void {
       if (active) document.body.dataset.loading = 'preview';
@@ -122,6 +128,8 @@ function browserDom(canvas: HTMLCanvasElement): WarDom {
       disposed = true;
       window.removeEventListener('resize', resizeHUD);
       delete document.body.dataset.loading;
+      networkNotice.textContent = '';
+      networkNotice.hidden = true;
     },
   };
 }

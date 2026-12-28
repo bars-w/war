@@ -44,6 +44,11 @@ import type {
 } from '../features/online/protocol';
 import { HttpMatchTicketProvider, TicketError } from '../features/online/tickets';
 import { webSocketTransportFactory } from '../platform/online/web-socket-transport';
+import {
+  connectionNoticeFromState,
+  sameConnectionNotice,
+  type OnlineMatchConnectionNotice,
+} from './online-connection';
 import type {
   HangarOnline,
   OnlineMode,
@@ -68,6 +73,8 @@ export interface OnlineIdentityLike {
   ensureSession(): Promise<AuthSession>;
   currentSession(): AuthSession | null;
   logoutAndForget(): Promise<void>;
+  /** VK provider: exchanges signed launch params for an in-memory session only. */
+  signInVk?(launchParams: Readonly<Record<string, string>>): Promise<AuthSession>;
 }
 
 /** Narrow command surface of OnlineMatchClient consumed by the controller. */
@@ -116,6 +123,12 @@ export interface OnlineControllerHost {
   onMatchStart(session: OnlineMatchSession): void;
   /** match_end or a terminal playback fault: present result or clean up the match. */
   onMatchTerminal(session: OnlineMatchSession, terminal: OnlineMatchTerminal): void;
+  /**
+   * Optional in-match connection/presence update (own-server reconnect grace).
+   * `null` means our reconnect finished or the peer came back; WarApp hides
+   * the banner on pause, leave, finish and dispose regardless of this hook.
+   */
+  onMatchConnection?(session: OnlineMatchSession, notice: OnlineMatchConnectionNotice | null): void;
 }
 
 export interface OnlineControllerOptions {
@@ -136,6 +149,12 @@ export interface OnlineControllerOptions {
   readonly timers?: OnlineTimerApi;
   /** How long WarApp may wait for the first authoritative snapshot. */
   readonly snapshotTimeoutMs?: number;
+  /**
+   * VK-only sign-in capability. When present the controller authenticates via
+   * `getOnlineLaunchParams()` + `identity.signInVk(params)` and never touches
+   * the Android guest recovery flow. Absent on web/Playgama (guest flow).
+   */
+  readonly vkLaunchParams?: () => Promise<Record<string, string>>;
 }
 
 /** Part of the controller options owned by WarAppDeps (storage/host come from WarApp). */
@@ -185,6 +204,12 @@ export function noticeFromAuthError(error: OnlineAuthError): OnlineNoticeView {
     case 'reauth_required':
       message = 'Сессия истекла. Войдите заново.';
       break;
+    case 'invalid_launch_params':
+      message = 'VK не подтвердил вход. Откройте игру через VK и повторите попытку.';
+      break;
+    case 'vk_auth_not_configured':
+      message = 'Вход через VK временно недоступен на сервере. Попробуйте позже.';
+      break;
     case 'invalid_request':
       message = 'Некорректные параметры входа.';
       break;
@@ -197,6 +222,38 @@ export function noticeFromAuthError(error: OnlineAuthError): OnlineNoticeView {
       break;
   }
   return { code, message };
+}
+
+const VK_LAUNCH_UNAVAILABLE_MESSAGE =
+  'Не удалось получить данные входа VK. Откройте игру через VK и повторите попытку.';
+const VK_SIGN_IN_UNAVAILABLE_MESSAGE = 'Вход через VK недоступен. Обновите игру и повторите попытку.';
+
+/** Safe VK sign-in failure mapped to a notice; never carries launch params or tokens. */
+export function noticeFromVkAuthFailure(error: unknown): OnlineNoticeView {
+  if (error instanceof OnlineAuthError) {
+    if (error.code === 'invalid_launch_params') {
+      return { code: error.code, message: noticeFromAuthError(error).message };
+    }
+    if (error.code === 'vk_auth_not_configured') {
+      return { code: error.code, message: noticeFromAuthError(error).message };
+    }
+    if (error.code === 'reauth_required' || error.code === 'unauthorized' || error.code === 'forbidden') {
+      return { code: error.code, message: 'Сессия VK истекла. Повторите вход.' };
+    }
+    return noticeFromAuthError(error);
+  }
+  if (error instanceof VkAuthenticationError) return error.notice;
+  return { code: 'vk_launch_params_unavailable', message: VK_LAUNCH_UNAVAILABLE_MESSAGE };
+}
+
+class VkAuthenticationError extends Error {
+  readonly notice: OnlineNoticeView;
+
+  constructor(notice: OnlineNoticeView) {
+    super(notice.message);
+    this.name = 'VkAuthenticationError';
+    this.notice = notice;
+  }
 }
 
 export function noticeFromClientError(info: OnlineErrorInfo): OnlineNoticeView {
@@ -454,6 +511,7 @@ export class OnlineController implements HangarOnline {
     client: OnlineMatchPlaybackClient,
     localSeat: number | null,
   ) => OnlinePlaybackLike;
+  private readonly vkLaunchParams: (() => Promise<Record<string, string>>) | null;
 
   private readonly listeners = new Set<() => void>();
   private readonly snapshotCancelers = new Set<() => void>();
@@ -474,6 +532,9 @@ export class OnlineController implements HangarOnline {
   private operation = 0;
   private syncScheduled = false;
   private disposed = false;
+  private vkReauthNeeded = false;
+  private connectionNotice: OnlineMatchConnectionNotice | null = null;
+  private connectionNoticeSession: SessionRecord | null = null;
 
   constructor(options: OnlineControllerOptions) {
     this.serverUrl = options.serverUrl;
@@ -482,6 +543,7 @@ export class OnlineController implements HangarOnline {
     this.inputClass = options.inputClass ?? DEFAULT_INPUT_CLASS;
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.snapshotTimeoutMs = options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS;
+    this.vkLaunchParams = options.vkLaunchParams ?? null;
     this.createAuth =
       options.createAuth ??
       ((baseUrl) => {
@@ -570,12 +632,14 @@ export class OnlineController implements HangarOnline {
     }
     this.notice = null;
     this.result = null;
+    this.vkReauthNeeded = false;
     this.phase = 'preparing';
     const token = ++this.operation;
     this.notify();
     let pending: Promise<AuthSession>;
     try {
-      pending = this.ensureIdentity().restoreOrRegister();
+      const identity = this.ensureIdentity();
+      pending = this.vkLaunchParams !== null ? this.signInWithVk(identity) : identity.restoreOrRegister();
     } catch (error: unknown) {
       this.failFromError(error);
       return;
@@ -599,12 +663,14 @@ export class OnlineController implements HangarOnline {
     if (this.disposed) return;
     this.operation += 1;
     const session = this.session;
+    if (session !== null) this.clearConnectionNotice(session);
     this.session = null;
     this.cancelSnapshotWaiters();
     if (session !== null) this.safeDisposePlayback(session);
     this.disposeClient();
     this.result = null;
     this.notice = null;
+    this.vkReauthNeeded = false;
     this.phase = this.serverUrl === null ? 'unavailable' : 'idle';
     this.notify();
     if (session !== null) {
@@ -662,6 +728,7 @@ export class OnlineController implements HangarOnline {
     }
     this.operation += 1;
     const session = this.session;
+    if (session !== null) this.clearConnectionNotice(session);
     this.session = null;
     this.cancelSnapshotWaiters();
     if (session !== null) {
@@ -670,6 +737,7 @@ export class OnlineController implements HangarOnline {
     this.disposeClient();
     this.notice = null;
     this.result = null;
+    this.vkReauthNeeded = false;
     this.phase = this.serverUrl === null ? 'unavailable' : 'ready';
     this.notify();
     if (session !== null) {
@@ -705,6 +773,7 @@ export class OnlineController implements HangarOnline {
     if (this.disposed) return;
     if (this.session?.id !== session.id) return;
     const current = this.session;
+    this.clearConnectionNotice(current);
     this.session = null;
     this.operation += 1;
     this.cancelSnapshotWaiters();
@@ -796,18 +865,21 @@ export class OnlineController implements HangarOnline {
     if (this.disposed) return;
     this.operation += 1;
     const session = this.session;
+    if (session !== null) this.clearConnectionNotice(session);
     this.session = null;
     this.cancelSnapshotWaiters();
     if (session !== null) this.safeDisposePlayback(session);
     this.disposeClient();
     this.result = null;
     this.notice = null;
+    this.vkReauthNeeded = false;
     this.phase = this.serverUrl === null ? 'unavailable' : 'idle';
     this.notify();
   }
 
   dispose(): void {
     if (this.disposed) return;
+    if (this.session !== null) this.clearConnectionNotice(this.session);
     this.disposed = true;
     this.operation += 1;
     this.listeners.clear();
@@ -960,7 +1032,13 @@ export class OnlineController implements HangarOnline {
 
   private failFromError(error: unknown): void {
     if (this.disposed) return;
+    if (error instanceof VkAuthenticationError) {
+      this.vkReauthNeeded = true;
+      this.failNotice(error.notice);
+      return;
+    }
     const notice = noticeFromUnknownError(error);
+    this.markVkReauthIfNeeded(error);
     if (error instanceof OnlineAuthError) {
       // Keep the identity warm: ensureSession() can retry without losing state.
     } else {
@@ -969,16 +1047,79 @@ export class OnlineController implements HangarOnline {
     this.failNotice(notice);
   }
 
+  private isVkReauthCode(code: string): boolean {
+    if (this.vkLaunchParams === null) return false;
+    return (
+      code === 'reauth_required' ||
+      code === 'unauthorized' ||
+      code === 'forbidden' ||
+      code === 'authentication_required' ||
+      code === 'auth_failed' ||
+      code === 'missing_session_token' ||
+      code === 'invalid_launch_params'
+    );
+  }
+
+  private markVkReauthIfNeeded(error: unknown): void {
+    if (this.vkLaunchParams === null) return;
+    if (error instanceof OnlineAuthError) {
+      if (this.isVkReauthCode(error.code)) this.vkReauthNeeded = true;
+    } else if (error instanceof OnlineClientError) {
+      if (this.isVkReauthCode(error.info.code)) this.vkReauthNeeded = true;
+    } else if (error instanceof TicketError) {
+      if (this.isVkReauthCode(error.code)) this.vkReauthNeeded = true;
+    }
+  }
+
+  /**
+   * VK sign-in: fetch fresh signed launch params, then exchange them for an
+   * in-memory session. Errors are wrapped in a secret-free notice; launch
+   * params are never logged, stored or included in the notice.
+   */
+  private async signInWithVk(identity: OnlineIdentityLike): Promise<AuthSession> {
+    const provider = this.vkLaunchParams;
+    const signIn = typeof identity.signInVk === 'function' ? identity.signInVk.bind(identity) : null;
+    if (provider === null || signIn === null) {
+      throw new VkAuthenticationError({
+        code: 'vk_auth_unavailable',
+        message: VK_SIGN_IN_UNAVAILABLE_MESSAGE,
+      });
+    }
+    let launchParams: Record<string, string>;
+    try {
+      launchParams = await provider();
+    } catch (error: unknown) {
+      throw new VkAuthenticationError(noticeFromVkAuthFailure(error));
+    }
+    if (typeof launchParams !== 'object' || launchParams === null || Array.isArray(launchParams)) {
+      throw new VkAuthenticationError({
+        code: 'vk_launch_params_unavailable',
+        message: VK_LAUNCH_UNAVAILABLE_MESSAGE,
+      });
+    }
+    try {
+      const session = await signIn(launchParams);
+      this.vkReauthNeeded = false;
+      return session;
+    } catch (error: unknown) {
+      throw new VkAuthenticationError(noticeFromVkAuthFailure(error));
+    }
+  }
+
   private async runFind(): Promise<void> {
     const token = ++this.operation;
     this.notice = null;
     try {
       const identity = this.ensureIdentity();
-      let session: AuthSession | null = identity.currentSession();
+      let session: AuthSession | null =
+        this.vkLaunchParams !== null && this.vkReauthNeeded ? null : identity.currentSession();
       if (session === null) {
         this.phase = 'preparing';
         this.notify();
-        session = await identity.ensureSession();
+        // VK sessions are refreshed only with fresh signed launch params; the
+        // Android guest flow (ensureSession) is never used for VK identities.
+        session =
+          this.vkLaunchParams !== null ? await this.signInWithVk(identity) : await identity.ensureSession();
         if (this.disposed || token !== this.operation) return;
       }
       if (this.disposed || token !== this.operation) return;
@@ -1031,6 +1172,7 @@ export class OnlineController implements HangarOnline {
       return;
     }
     if (this.session !== null) {
+      this.refreshConnectionNotice();
       this.scheduleSessionSync();
       return;
     }
@@ -1074,6 +1216,9 @@ export class OnlineController implements HangarOnline {
             code: 'connection_failed',
             message: 'Не удалось подключиться к онлайн-серверу. Повторите попытку.',
           };
+    if (state.lastError !== null && this.isVkReauthCode(state.lastError.code)) {
+      this.vkReauthNeeded = true;
+    }
     this.dropClient();
     this.failNotice(notice);
   }
@@ -1108,10 +1253,13 @@ export class OnlineController implements HangarOnline {
     this.phase = 'syncing';
     this.notice = null;
     this.result = null;
+    this.connectionNotice = null;
+    this.connectionNoticeSession = null;
     this.notify();
     if (this.host === null) return;
     try {
       this.host.onMatchStart(session);
+      if (this.session?.id === session.id) this.refreshConnectionNotice();
     } catch (error: unknown) {
       console.error(error);
       if (this.session?.id === session.id) this.session = null;
@@ -1119,6 +1267,40 @@ export class OnlineController implements HangarOnline {
       this.dropClient();
       this.failNotice({ code: 'match_start_failed', message: 'Не удалось начать онлайн-бой.' });
     }
+  }
+
+  private refreshConnectionNotice(): void {
+    const session = this.session;
+    const state = this.client?.state;
+    if (session === null || state === undefined) return;
+    const notice = connectionNoticeFromState(
+      state,
+      state.selfPlayerId ?? session.selfPlayerId,
+      state.selfSeat ?? session.selfSeat,
+    );
+    this.publishConnectionNotice(session, notice);
+  }
+
+  private publishConnectionNotice(session: SessionRecord, notice: OnlineMatchConnectionNotice | null): void {
+    if (this.disposed) return;
+    const sameSession = this.connectionNoticeSession?.id === session.id;
+    if (sameConnectionNotice(this.connectionNotice, notice) && (sameSession || notice === null)) return;
+    this.connectionNotice = notice;
+    this.connectionNoticeSession = notice === null ? null : session;
+    const host = this.host;
+    if (host === null) return;
+    try {
+      host.onMatchConnection?.(session, notice);
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
+  private clearConnectionNotice(session: SessionRecord): void {
+    if (this.connectionNoticeSession?.id !== session.id) return;
+    this.publishConnectionNotice(session, null);
+    this.connectionNotice = null;
+    this.connectionNoticeSession = null;
   }
 
   private scheduleSessionSync(): void {
@@ -1137,6 +1319,7 @@ export class OnlineController implements HangarOnline {
     if (playback.finished) {
       const end = playback.end;
       if (end === null) return;
+      this.clearConnectionNotice(session);
       this.session = null;
       this.cancelSnapshotWaiters();
       this.result = buildOnlineResult(end, session.selfPlayerId, session.selfSeat);
@@ -1149,6 +1332,7 @@ export class OnlineController implements HangarOnline {
     }
     const status = playback.status;
     if (status === 'aborted' || status === 'failed' || status === 'disconnected' || status === 'disposed') {
+      this.clearConnectionNotice(session);
       this.session = null;
       this.cancelSnapshotWaiters();
       const notice = noticeFromPlaybackFault(

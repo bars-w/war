@@ -28,6 +28,7 @@ export function createOwnServerOnline(
     serverUrl,
     storage: options.storage,
     host: options.host,
+    ...(options.vkLaunchParams !== undefined ? { vkLaunchParams: options.vkLaunchParams } : {}),
   });
 }
 

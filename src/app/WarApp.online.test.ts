@@ -34,6 +34,8 @@ import {
   type IssuedMatchTicket,
   type MatchTicketProvider,
   type MatchTicketRequest,
+  type ResumeTicket,
+  type ResumeTicketProvider,
 } from '../features/online/tickets';
 import type {
   OnlineTransport,
@@ -237,12 +239,17 @@ class FakeTimers implements OnlineTimerApi {
 class FakeIdentity implements OnlineIdentityLike {
   restoreCalls = 0;
   ensureCalls = 0;
+  readonly signInCalls: Array<Readonly<Record<string, string>>> = [];
   current: AuthSession | null = null;
   restoreImpl: () => Promise<AuthSession> = () => {
     this.current = AUTH_SESSION;
     return Promise.resolve(AUTH_SESSION);
   };
   ensureImpl: () => Promise<AuthSession> = () => {
+    this.current = AUTH_SESSION;
+    return Promise.resolve(AUTH_SESSION);
+  };
+  signInImpl: (params: Readonly<Record<string, string>>) => Promise<AuthSession> = () => {
     this.current = AUTH_SESSION;
     return Promise.resolve(AUTH_SESSION);
   };
@@ -264,6 +271,11 @@ class FakeIdentity implements OnlineIdentityLike {
   logoutAndForget(): Promise<void> {
     this.current = null;
     return Promise.resolve();
+  }
+
+  signInVk(launchParams: Readonly<Record<string, string>>): Promise<AuthSession> {
+    this.signInCalls.push({ ...launchParams });
+    return this.signInImpl(launchParams);
   }
 }
 
@@ -355,6 +367,8 @@ function createHarness(
     readonly snapshotTimeoutMs?: number;
     readonly transportFactory?: (url: string) => OnlineTransport;
     readonly ticketIssue?: (sessionToken: string, request: MatchTicketRequest) => Promise<IssuedMatchTicket>;
+    readonly resumeTicketIssue?: (sessionToken: string) => Promise<ResumeTicket>;
+    readonly vkLaunchParams?: () => Promise<Record<string, string>>;
   } = {},
 ) {
   const timers = new FakeTimers();
@@ -373,12 +387,20 @@ function createHarness(
         inputClass: request.inputClass,
         expiresAt: '2099-01-01T00:00:00.000Z',
       }));
-  const ticketProvider: MatchTicketProvider = {
+  const ticketProvider: MatchTicketProvider & Partial<ResumeTicketProvider> = {
     webSocketUrl: 'ws://online.test/ws',
     issue(sessionToken, request) {
       ticketCalls.push({ sessionToken, request });
       return ticketIssueImpl(sessionToken, request);
     },
+    ...(options.resumeTicketIssue !== undefined
+      ? {
+          createResumeTicket: (sessionToken: string): Promise<ResumeTicket> =>
+            options.resumeTicketIssue === undefined
+              ? Promise.reject(new Error('Resume ticket provider is not configured'))
+              : options.resumeTicketIssue(sessionToken),
+        }
+      : {}),
   };
   const createdTransports: OnlineTransport[] = [];
 
@@ -387,6 +409,7 @@ function createHarness(
   const platform: WarPlatform = {
     init: () => Promise.resolve(),
     ready(): void {},
+    ...(options.vkLaunchParams ? { getOnlineLaunchParams: options.vkLaunchParams } : {}),
     storage,
     lifecycle: {
       onPause(handler: () => void): () => void {
@@ -460,7 +483,14 @@ function createHarness(
 
   // --- DOM shell ---------------------------------------------------------
   let goDisabled = false;
-  const domCalls = { goDisabled: [] as boolean[], tips: [] as string[], clearHud: 0, paintHud: 0 };
+  let networkNotice: string | null = null;
+  const domCalls = {
+    goDisabled: [] as boolean[],
+    tips: [] as string[],
+    clearHud: 0,
+    paintHud: 0,
+    networkNotices: [] as Array<string | null>,
+  };
   const fakeContext = {} as CanvasRenderingContext2D;
   const dom: WarDom = {
     documentHidden: false,
@@ -474,6 +504,10 @@ function createHarness(
     },
     showTip(message: string): void {
       domCalls.tips.push(message);
+    },
+    setNetworkNotice(text: string | null): void {
+      networkNotice = text;
+      domCalls.networkNotices.push(text);
     },
     setBodyLoading(): void {},
     clearHud(): void {
@@ -727,6 +761,9 @@ function createHarness(
         },
         storage: driverOptions.storage,
         host: driverOptions.host,
+        ...(driverOptions.vkLaunchParams !== undefined
+          ? { vkLaunchParams: driverOptions.vkLaunchParams }
+          : {}),
       }),
   };
   const matchAssetsCalls: Readonly<MatchState>[] = [];
@@ -769,6 +806,9 @@ function createHarness(
     createBattleCalls: () => createBattleCalls,
     battleDisposals,
     matchAssetsCalls,
+    currentNetworkNotice(): string | null {
+      return networkNotice;
+    },
     flush,
     online,
     hangarDeps(): HangarDeps {
@@ -1377,5 +1417,212 @@ describe('WarApp online integration (real OnlineMatchClient + real OnlineMatchPl
     expect(h.ticketCalls).toHaveLength(0);
     expect(h.clients).toHaveLength(0);
     expect(h.uiCalls.finish).toHaveLength(0);
+  });
+});
+
+describe('WarApp online connection banner and VK launch-param wiring', () => {
+  it('shows own reconnect attempt above the active match, hides it on pause, restores on resume and clears on recovery', async () => {
+    const resumeCalls: string[] = [];
+    const h = createHarness({
+      resumeTicketIssue: (token) => {
+        resumeCalls.push(token);
+        return Promise.resolve({
+          ticket: 'resume-ticket-secret',
+          matchId: MATCH,
+          seat: 1,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        });
+      },
+    });
+    await bootHangar(h);
+    const bridge = await openOnline(h);
+    const transport = await startSearch(h);
+    await enterDuel(h, transport);
+    transport.receive(snapshotMessage(MATCH, 1, 1));
+    await h.flush();
+    h.tick(1 / 60);
+    expect(bridge.view().phase).toBe('playing');
+    expect(h.currentNetworkNotice()).toBeNull();
+
+    transport.serverClose(1006, '');
+    expect(h.currentNetworkNotice()).toBe('Связь потеряна. Переподключаемся… Попытка 1');
+    await h.flush();
+    expect(resumeCalls).toEqual([TOKEN]);
+    // The canvas/HUD keeps rendering the last authoritative snapshot while reconnecting.
+    const viewsBefore = h.viewCalls.length;
+    const hudBefore = h.hudCalls.length;
+    h.tick(1 / 30);
+    expect(h.viewCalls.length).toBeGreaterThan(viewsBefore);
+    expect(h.hudCalls.length).toBeGreaterThan(hudBefore);
+    expect(h.inputHost().playing()).toBe(true);
+
+    // Pause hides the banner; resume shows the still-relevant notice again.
+    h.inputHost().toggle('Escape');
+    expect(h.uiCalls.pause.at(-1)?.online).toBe(true);
+    expect(h.currentNetworkNotice()).toBeNull();
+    h.inputHost().toggle('Escape');
+    expect(h.currentNetworkNotice()).toBe('Связь потеряна. Переподключаемся… Попытка 1');
+
+    const resumed = h.transports.at(-1);
+    expect(h.transports).toHaveLength(2);
+    if (!resumed || resumed === transport) throw new Error('Resume transport missing');
+    resumed.openSocket();
+    resumed.receive({
+      type: 'match_resumed',
+      protocolVersion: MATCH_PROTOCOL_VERSION,
+      matchId: MATCH,
+      roomId: ROOM,
+      mode: 'duel',
+      seat: 1,
+      rulesetVersion: MATCH_RULESET_VERSION,
+      inputClass: 'keyboard_mouse',
+      tickRate: 180,
+      seats: [
+        { playerId: PEER, seat: 0 },
+        { playerId: SELF, seat: 1 },
+      ],
+      reconnected: true,
+      nextSeq: 1,
+      snapshot: snapshotAt(2),
+    });
+    await h.flush();
+    expect(h.currentNetworkNotice()).toBeNull();
+    expect(bridge.view().phase).toBe('playing');
+    const sentWhileResumed = resumed.sent.length;
+    h.tick(1 / 30);
+    expect(resumed.sent.length).toBeGreaterThan(sentWhileResumed);
+    expect(JSON.stringify(bridge.view())).not.toContain('resume-ticket-secret');
+
+    // A disconnected opponent shows a distinct banner; their return hides it.
+    resumed.receive({
+      type: 'participant_disconnected',
+      playerId: PEER,
+      seat: 0,
+      graceMs: 5000,
+      reconnectDeadlineMs: 1_005_000,
+    });
+    expect(h.currentNetworkNotice()).toBe('Соперник переподключается…');
+    resumed.receive({ type: 'participant_reconnected', playerId: PEER, seat: 0 });
+    expect(h.currentNetworkNotice()).toBeNull();
+
+    // Leaving the match clears an active notice.
+    resumed.receive({
+      type: 'participant_disconnected',
+      playerId: PEER,
+      seat: 0,
+      graceMs: 5000,
+      reconnectDeadlineMs: 1_005_000,
+    });
+    expect(h.currentNetworkNotice()).toBe('Соперник переподключается…');
+    h.inputHost().toggle('Escape');
+    expect(h.currentNetworkNotice()).toBeNull();
+    h.hangarDeps().leave();
+    await h.flush();
+    expect(h.currentNetworkNotice()).toBeNull();
+    expect(h.domCalls.networkNotices.at(-1)).toBeNull();
+  });
+
+  it('hides the banner on match end and dispose, and never shows it for offline play', async () => {
+    const offline = createHarness();
+    await bootHangar(offline);
+    offline.hangarDeps().play();
+    await offline.flush();
+    expect(offline.inputHost().playing()).toBe(true);
+    offline.tick(0.1);
+    expect(offline.currentNetworkNotice()).toBeNull();
+    expect(offline.domCalls.networkNotices.every((notice) => notice === null)).toBe(true);
+    expect(offline.createBattleCalls()).toBe(1);
+    offline.app.dispose();
+
+    const finished = createHarness();
+    await bootHangar(finished);
+    const bridge = await openOnline(finished);
+    const transport = await startSearch(finished);
+    await enterDuel(finished, transport);
+    transport.receive(snapshotMessage(MATCH, 1, 1));
+    await finished.flush();
+    finished.tick(1 / 60);
+    transport.receive({
+      type: 'participant_disconnected',
+      playerId: PEER,
+      seat: 0,
+      graceMs: 5000,
+      reconnectDeadlineMs: 1_005_000,
+    });
+    expect(finished.currentNetworkNotice()).toBe('Соперник переподключается…');
+    transport.receive(matchEnd(MATCH));
+    await finished.flush();
+    expect(bridge.view().phase).toBe('result');
+    expect(finished.currentNetworkNotice()).toBeNull();
+    expect(finished.domCalls.networkNotices.at(-1)).toBeNull();
+    finished.app.dispose();
+
+    const disposed = createHarness();
+    await bootHangar(disposed);
+    const disposedBridge = await openOnline(disposed);
+    const disposedTransport = await startSearch(disposed);
+    await enterDuel(disposed, disposedTransport);
+    disposedTransport.receive(snapshotMessage(MATCH, 1, 1));
+    await disposed.flush();
+    disposed.tick(1 / 60);
+    disposedTransport.receive({
+      type: 'participant_disconnected',
+      playerId: PEER,
+      seat: 0,
+      graceMs: 5000,
+      reconnectDeadlineMs: 1_005_000,
+    });
+    expect(disposed.currentNetworkNotice()).toBe('Соперник переподключается…');
+    disposed.app.dispose();
+    expect(disposed.currentNetworkNotice()).toBeNull();
+    expect(disposed.domCalls.networkNotices.at(-1)).toBeNull();
+    expect(disposedBridge.view().phase).not.toBe('result');
+  });
+
+  it('signs in through the VK platform launch-params capability instead of guest registration', async () => {
+    const vkParams = {
+      vk_user_id: '777000111',
+      vk_app_id: '51600000',
+      vk_ts: '1700000123',
+      vk_platform: 'desktop_web',
+      sign: 'vk-sign-must-stay-in-memory',
+    };
+    const provider = vi.fn(() => Promise.resolve({ ...vkParams }));
+    const h = createHarness({ vkLaunchParams: provider });
+    await bootHangar(h);
+    const bridge = await openOnline(h);
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(h.identity.signInCalls).toEqual([vkParams]);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(JSON.stringify(bridge.view())).not.toContain(vkParams.sign);
+
+    // Searching and entering a match keep using the VK session token; no guest fallback occurs.
+    const transport = await startSearch(h);
+    expect(h.clients[0]?.state.welcome).not.toBeNull();
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(h.identity.restoreCalls).toBe(0);
+    transport.serverClose(1006, '');
+    await h.flush();
+    h.app.dispose();
+  });
+
+  it('shows a clear VK auth notice on launch-params failure without leaking params or falling back to guest', async () => {
+    const h = createHarness({
+      vkLaunchParams: () => Promise.reject(new Error('sign=leaked-vk-secret')),
+    });
+    await bootHangar(h);
+    const bridge = h.online();
+    bridge.open();
+    await h.flush();
+    const view = bridge.view();
+    expect(view.phase).toBe('error');
+    expect(view.error?.code).toBe('vk_launch_params_unavailable');
+    expect(view.error?.message).toContain('VK');
+    expect(JSON.stringify(view)).not.toContain('leaked-vk-secret');
+    expect(h.identity.signInCalls).toEqual([]);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    h.app.dispose();
   });
 });

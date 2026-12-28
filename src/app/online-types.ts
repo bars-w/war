@@ -12,6 +12,7 @@ import type { OnlineErrorInfo } from '../features/online/online-match-client';
 import type { OnlineMatchEndPayload, OnlinePlaybackStatus } from '../features/online/online-playback';
 import type { MatchMode } from '../features/online/protocol';
 import type { HangarOnline, OnlineNoticeView } from '../ui/components/ui.types';
+import type { OnlineMatchConnectionNotice } from './online-connection';
 
 /** Structural subset of a network playback consumed by WarApp and tests. */
 export interface OnlinePlaybackLike {
@@ -45,6 +46,11 @@ export interface OnlineControllerHost {
   onMatchStart(session: OnlineMatchSession): void;
   /** The match ended or aborted: present the result or clean up. */
   onMatchTerminal(session: OnlineMatchSession, terminal: OnlineMatchTerminal): void;
+  /**
+   * Optional in-match connection/presence update from transports that support
+   * reconnects (own-server). `null` means the banner must be hidden.
+   */
+  onMatchConnection?(session: OnlineMatchSession, notice: OnlineMatchConnectionNotice | null): void;
 }
 
 export type OnlineSnapshotWaitResult = 'ready' | 'timeout' | 'interrupted';
@@ -74,6 +80,12 @@ export interface OnlineDriverCreateOptions {
   /** Synchronous storage slice (own-server uses it for the guest recovery code only). */
   readonly storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   readonly host: OnlineControllerHost;
+  /**
+   * VK-only capability: fetches fresh signed launch params from VK Bridge.
+   * Present only when the selected `@platform` adapter exposes it; absent on
+   * web and Playgama. Own-server exchanges them for an in-memory session.
+   */
+  readonly vkLaunchParams?: () => Promise<Record<string, string>>;
 }
 
 export type CreateWarOnline = (options: OnlineDriverCreateOptions) => WarOnlineDriver;

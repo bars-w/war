@@ -30,6 +30,13 @@ test('online entry opens a styled dialog, switches modes, closes with Escape and
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await ready(page);
 
+  // In-match reconnect/presence banner: accessible status, hidden by default outside a match.
+  const networkNotice = page.locator('#networkNotice');
+  await expect(networkNotice).toBeHidden();
+  await expect(networkNotice).toHaveAttribute('role', 'status');
+  await expect(networkNotice).toHaveAttribute('aria-live', 'polite');
+  await expect(networkNotice).toHaveAttribute('aria-atomic', 'true');
+
   const online = page.locator('#online');
   await expect(online).toBeVisible();
   await expect(online).toContainText('Онлайн');
@@ -117,5 +124,6 @@ test('online entry opens a styled dialog, switches modes, closes with Escape and
   await page.locator('#go').click();
   await expect(page.locator('#menu')).toBeHidden({ timeout: 90_000 });
   await page.waitForTimeout(500);
+  await expect(networkNotice).toBeHidden();
   expect(errors).toEqual([]);
 });

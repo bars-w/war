@@ -58,6 +58,18 @@ export class FakeVkBridge {
   /** When defined, returned verbatim instead of reading `values`. */
   getResponseOverride: unknown = undefined;
 
+  launchGate: Promise<void> | null = null;
+  launchError: unknown = null;
+  launchResponse: unknown = {
+    vk_user_id: 987654321,
+    vk_app_id: 123456,
+    vk_is_app_user: 1,
+    vk_ts: 1700000000,
+    vk_platform: 'desktop_web',
+    vk_language: 'ru',
+    sign: 'signed-launch-params',
+  };
+
   setGate: Promise<void> | null = null;
   setError: unknown = null;
   setErrorFor: ((key: string, value: string, index: number) => unknown) | null = null;
@@ -91,6 +103,12 @@ export class FakeVkBridge {
         return {
           keys: keys.map((key) => ({ key, value: this.values.get(key) ?? '' })),
         };
+      }
+      case 'VKWebAppGetLaunchParams': {
+        if (this.launchGate) await this.launchGate;
+        if (this.launchError !== null) throw this.launchError;
+        this.events.push('VKWebAppGetLaunchParams:ack');
+        return this.launchResponse;
       }
       case 'VKWebAppStorageSet': {
         const key = props.key;

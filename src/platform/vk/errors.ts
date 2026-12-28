@@ -22,6 +22,14 @@ export class VkBridgeInitError extends VkPlatformError {
   }
 }
 
+/** VKWebAppGetLaunchParams failed, timed out, was rejected or returned invalid data. */
+export class VkLaunchParamsError extends VkPlatformError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'VkLaunchParamsError';
+  }
+}
+
 export class VkStorageError extends VkPlatformError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);

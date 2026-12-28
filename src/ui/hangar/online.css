@@ -551,3 +551,30 @@
   color: #ffe2b3;
   font: 1.08cqw tech;
 }
+
+/* In-match network banner (own-server reconnect / peer presence). Sits below
+   the top HUD row and above the bottom ability/weapon bars, never blocks input. */
+#networkNotice {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  z-index: 4;
+  max-width: calc(100% - 16px);
+  width: max-content;
+  padding: max(0.55cqw, 6px) max(1.25cqw, 12px);
+  transform: translateX(-50%);
+  border: 1px solid #ffb74c80;
+  border-left: max(0.22cqw, 3px) solid var(--amber);
+  background: #102534f2;
+  box-shadow: 0 0.4cqw 1.4cqw #0008;
+  color: #ffe2b3;
+  font-family: Arial, sans-serif;
+  font-size: max(0.98cqw, 12px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.025em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}

@@ -18,6 +18,8 @@ import {
   resultCue,
 } from './WarApp.state';
 import type { WarAppDeps, WarInputBinding, WarLoop } from './WarApp.types';
+import { formatOnlineConnectionNotice } from './online-connection';
+import type { OnlineMatchConnectionNotice } from './online-connection';
 import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
 
 /**
@@ -49,6 +51,7 @@ export class WarApp {
   private online: WarOnlineDriver | undefined;
   private onlineMatch: OnlineMatchSession | undefined;
   private onlinePending: OnlineMatchSession | undefined;
+  private onlineConnectionNotice: OnlineMatchConnectionNotice | null = null;
 
   constructor(deps: WarAppDeps) {
     this.deps = deps;
@@ -93,6 +96,8 @@ export class WarApp {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.onlineConnectionNotice = null;
+    this.syncNetworkNotice();
     this.state.dispose();
     this.loop.stop();
     for (const unsubscribe of this.subscriptions.splice(0)) {
@@ -158,6 +163,11 @@ export class WarApp {
     } catch (error: unknown) {
       console.error(error);
     }
+    try {
+      this.deps.platform.dispose?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
     this.accumulator.reset();
     try {
       this.deps.loading.hide();
@@ -186,6 +196,11 @@ export class WarApp {
         random: () => careerRandom.next(),
       });
       if (this.deps.online) {
+        const platform = this.deps.platform;
+        const vkLaunchParams =
+          typeof platform.getOnlineLaunchParams === 'function'
+            ? platform.getOnlineLaunchParams.bind(platform)
+            : undefined;
         this.online = this.deps.online({
           storage: this.deps.platform.storage,
           host: {
@@ -195,7 +210,11 @@ export class WarApp {
             onMatchTerminal: (session, terminal) => {
               this.onlineTerminal(session, terminal);
             },
+            onMatchConnection: (session, notice) => {
+              this.onMatchConnection(session, notice);
+            },
           },
+          ...(vkLaunchParams !== undefined ? { vkLaunchParams } : {}),
         });
       }
       this.ui = this.deps.createHangar({
@@ -262,6 +281,7 @@ export class WarApp {
     this.deps.audio.audioScene('match');
     this.inputs.commands.clear();
     required(this.ui, 'hangar UI').hide();
+    this.syncNetworkNotice();
   }
 
   private leave(): void {
@@ -276,6 +296,8 @@ export class WarApp {
     this.deps.dom.setGoDisabled(this.lost);
     this.deps.audio.audioScene('lobby');
     this.state.enterMenu();
+    this.onlineConnectionNotice = null;
+    this.syncNetworkNotice();
     this.inputs.commands.clear();
     this.accumulator.reset();
     this.onlinePending = undefined;
@@ -303,6 +325,7 @@ export class WarApp {
       mission ? { title: mission.title, goal: mission.goal, log: this.director?.log ?? [] } : undefined,
       Boolean(onlineMatch),
     );
+    this.syncNetworkNotice();
   }
 
   private toggle(key: string): void {
@@ -404,6 +427,32 @@ export class WarApp {
     return !this.disposed && this.onlinePending === session && this.state.isCurrent(token);
   }
 
+  private onMatchConnection(session: OnlineMatchSession, notice: OnlineMatchConnectionNotice | null): void {
+    if (this.disposed) return;
+    if (this.onlineMatch?.id !== session.id && this.onlinePending?.id !== session.id) return;
+    this.onlineConnectionNotice = notice;
+    this.syncNetworkNotice();
+  }
+
+  /**
+   * Mirrors the stored connection notice into the DOM only while the online
+   * match is actually being played. Pause, loading, menu and offline play
+   * always hide it; leaving the match restores it on resume if still relevant.
+   */
+  private syncNetworkNotice(): void {
+    const active =
+      !this.disposed &&
+      this.onlineMatch !== undefined &&
+      this.state.mode === 'match' &&
+      !this.pause.isPaused &&
+      this.onlineConnectionNotice !== null;
+    const text =
+      active && this.onlineConnectionNotice !== null
+        ? formatOnlineConnectionNotice(this.onlineConnectionNotice)
+        : null;
+    this.deps.dom.setNetworkNotice?.(text);
+  }
+
   /** Loads combat assets for an authoritative match and enters the online match mode. */
   private async beginOnlineMatch(session: OnlineMatchSession): Promise<void> {
     if (this.disposed) return;
@@ -422,6 +471,7 @@ export class WarApp {
       return;
     }
     this.onlinePending = session;
+    this.onlineConnectionNotice = null;
     const token = this.state.beginMatchLoad();
     this.setBossMusic(false);
     this.deps.audio.enable();
@@ -488,8 +538,10 @@ export class WarApp {
   private failOnlineLoad(session: OnlineMatchSession, notice: OnlineNoticeView): void {
     if (this.disposed || this.onlinePending !== session) return;
     this.onlinePending = undefined;
+    this.onlineConnectionNotice = null;
     this.state.invalidate();
     this.state.enterMenu();
+    this.syncNetworkNotice();
     this.pause.clear();
     this.deps.loading.hide();
     this.deps.dom.setGoDisabled(this.lost);
@@ -511,8 +563,10 @@ export class WarApp {
     if (this.disposed) return;
     if (this.onlinePending?.id === session.id) {
       this.onlinePending = undefined;
+      this.onlineConnectionNotice = null;
       this.state.invalidate();
       this.state.enterMenu();
+      this.syncNetworkNotice();
       this.pause.clear();
       this.deps.loading.hide();
       this.deps.dom.setGoDisabled(this.lost);
@@ -534,6 +588,8 @@ export class WarApp {
   private finishOnlineMatch(session: OnlineMatchSession): void {
     if (this.disposed || this.onlineMatch?.id !== session.id) return;
     this.onlineMatch = undefined;
+    this.onlineConnectionNotice = null;
+    this.syncNetworkNotice();
     const playback = session.playback;
     const end = playback.end;
     try {
@@ -571,6 +627,8 @@ export class WarApp {
   private abortOnlineMatch(session: OnlineMatchSession): void {
     if (this.disposed || this.onlineMatch?.id !== session.id) return;
     this.onlineMatch = undefined;
+    this.onlineConnectionNotice = null;
+    this.syncNetworkNotice();
     try {
       session.playback.dispose();
     } catch (error: unknown) {

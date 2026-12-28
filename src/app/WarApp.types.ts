@@ -32,8 +32,15 @@ export interface WarAudio {
 export interface WarPlatform {
   init(): Promise<void>;
   ready(): void;
+  /** Optional final teardown supplied by adapters that hold runtime resources. */
+  dispose?(): void;
   /** Transport family allowed in this build; omitted means own-server (web/VK). */
   readonly onlineTransport?: OnlineTransportKind;
+  /**
+   * VK-only capability: fetches fresh signed launch params from VK Bridge for
+   * own-server sign-in. Absent on web and Playgama, so those keep the guest flow.
+   */
+  getOnlineLaunchParams?(): Promise<Record<string, string>>;
   readonly storage: CareerStorage;
   readonly lifecycle: {
     onPause(handler: () => void): WarUnsubscribe;
@@ -73,6 +80,11 @@ export interface WarDom {
   isRailPreviewSelected(): boolean;
   setGoDisabled(disabled: boolean): void;
   showTip(message: string): void;
+  /**
+   * In-match connection/presence banner above the canvas. `null` hides it and
+   * clears the status text; never blocks pointer/keyboard input.
+   */
+  setNetworkNotice?(text: string | null): void;
   /** true mirrors `document.body.dataset.loading = 'preview'`; false deletes it. */
   setBodyLoading(loading: boolean): void;
   clearHud(): void;

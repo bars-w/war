@@ -36,6 +36,7 @@ import type {
 import {
   VkBridgeInitError,
   VkFullscreenUnsupportedError,
+  VkLaunchParamsError,
   VkPlatformError,
   VkRuntimeUnavailableError,
   VkStoragePreloadError,
@@ -83,6 +84,7 @@ export class VkPlatformAdapter implements WebPlatformContract {
   private languageValue: string | null = null;
   private vkPlatformValue: string | null = null;
   private readyCalledValue = false;
+  private disposedValue = false;
 
   constructor(options: VkPlatformOptions = {}) {
     const timeoutMs = options.timeoutMs ?? DEFAULT_VK_REQUEST_TIMEOUT_MS;
@@ -119,6 +121,19 @@ export class VkPlatformAdapter implements WebPlatformContract {
   }
 
   /**
+   * Releases the adapter. Idempotent; after it, `init()` and
+   * `getOnlineLaunchParams()` reject with typed errors and no VK call is made.
+   */
+  dispose(): void {
+    if (this.disposedValue) return;
+    this.disposedValue = true;
+    this.initialization = null;
+    this.bridgeRef = null;
+    this.storageRef = null;
+    this.phaseValue = 'failed';
+  }
+
+  /**
    * Resolves after VKWebAppInit was acknowledged and the storage cache is
    * fully preloaded. Concurrent callers share one attempt. A rejection leaves
    * the adapter failed until a later explicit retry; if VKWebAppInit already
@@ -126,16 +141,26 @@ export class VkPlatformAdapter implements WebPlatformContract {
    * the first VKWebAppInit call).
    */
   init(): Promise<void> {
+    if (this.disposedValue) return Promise.reject(new VkPlatformError('VK platform adapter is disposed'));
     if (this.phaseValue === 'ready') return Promise.resolve();
     if (this.initialization) return this.initialization;
     this.phaseValue = 'initializing';
     const attempt = this.bootstrap().then(
       () => {
+        if (this.disposedValue) {
+          this.phaseValue = 'failed';
+          throw new VkPlatformError('VK platform adapter is disposed');
+        }
         this.phaseValue = 'ready';
       },
       (error: unknown) => {
         this.phaseValue = 'failed';
         this.initialization = null;
+        if (this.disposedValue) {
+          throw error instanceof VkPlatformError
+            ? error
+            : new VkPlatformError('VK platform adapter is disposed', { cause: error });
+        }
         const wrapped =
           error instanceof VkPlatformError
             ? error
@@ -259,6 +284,39 @@ export class VkPlatformAdapter implements WebPlatformContract {
     }
   }
 
+  /**
+   * Fetches signed launch parameters from VK Bridge for own-server auth.
+   * Requires completed `init()` and a live, undisposed adapter. Only string
+   * values for `sign` and `vk_*` keys are returned; numeric VK fields are
+   * stringified and any other keys are dropped. The result is not cached,
+   * logged or persisted by this adapter; each call asks VK for fresh params.
+   */
+  async getOnlineLaunchParams(): Promise<Record<string, string>> {
+    if (this.disposedValue) throw new VkPlatformError('VK platform adapter is disposed');
+    if (this.phaseValue !== 'ready' || this.bridgeRef === null) {
+      throw new VkPlatformError('VK launch params are unavailable until init() completes');
+    }
+    const bridge = this.bridgeRef;
+    let response: unknown;
+    try {
+      response = await withVkTimeout(
+        () => bridge.send('VKWebAppGetLaunchParams', {}),
+        this.timeoutMs,
+        () =>
+          new VkLaunchParamsError(
+            `VKWebAppGetLaunchParams timed out after ${this.timeoutMs} ms waiting for VK. Open the build through a registered VK Games app over HTTPS.`,
+          ),
+      );
+    } catch (error: unknown) {
+      if (error instanceof VkLaunchParamsError) throw error;
+      throw new VkLaunchParamsError(
+        `VKWebAppGetLaunchParams failed: ${describeVkLaunchTransferError(error)}`,
+      );
+    }
+    if (this.disposedValue) throw new VkPlatformError('VK platform adapter is disposed');
+    return normalizeVkLaunchParams(response);
+  }
+
   /** Synchronous cache over VK Storage. Throws until `init()` succeeded. */
   get storage(): VkSyncStorage {
     if (!this.storageRef) {
@@ -361,6 +419,107 @@ export class VkPlatformAdapter implements WebPlatformContract {
       return false;
     },
   };
+}
+
+const MAX_ONLINE_LAUNCH_PARAMS = 64;
+const MAX_ONLINE_LAUNCH_TOTAL_LENGTH = 8192;
+const MAX_ONLINE_LAUNCH_KEY_LENGTH = 64;
+const MAX_ONLINE_LAUNCH_VALUE_LENGTH = 4096;
+const MAX_ONLINE_SIGN_LENGTH = 512;
+const ONLINE_LAUNCH_KEY_PATTERN = /^vk_[a-z0-9_]+$/;
+
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function invalidOnlineLaunchParams(detail: string): VkLaunchParamsError {
+  return new VkLaunchParamsError(`VKWebAppGetLaunchParams returned ${detail}`);
+}
+
+/**
+ * Strict, secret-free description of a VK Bridge rejection. Unlike generic
+ * init errors it never echoes an arbitrary error message, because a bridge
+ * adapter failure could carry launch-parameter values.
+ */
+function describeVkLaunchTransferError(error: unknown): string {
+  if (isRecord(error) && typeof error.error_type === 'string') {
+    const type = error.error_type.replace(/[^A-Za-z0-9_]/g, '').slice(0, 64) || 'vk_error';
+    const data = isRecord(error.error_data) ? error.error_data : null;
+    const code =
+      data !== null && typeof data.error_code === 'number' && Number.isFinite(data.error_code)
+        ? ` (${data.error_code})`
+        : '';
+    return `${type}${code}`;
+  }
+  return 'request rejected';
+}
+
+/**
+ * Converts the VK Bridge launch-params object into the string-only,
+ * `vk_*`/`sign`-only map expected by our server. Numeric VK fields are
+ * stringified, unrelated keys are dropped, and malformed/oversized data is
+ * rejected without echoing values.
+ */
+function normalizeVkLaunchParams(raw: unknown): Record<string, string> {
+  if (!isRecord(raw)) throw invalidOnlineLaunchParams('an invalid response');
+  let keys: string[];
+  try {
+    keys = Object.keys(raw);
+  } catch {
+    throw invalidOnlineLaunchParams('an unreadable response');
+  }
+  if (keys.length > MAX_ONLINE_LAUNCH_PARAMS) {
+    throw invalidOnlineLaunchParams('too many launch parameters');
+  }
+  const params: Record<string, string> = {};
+  let signedCount = 0;
+  let totalLength = 0;
+  for (const key of keys) {
+    let value: unknown;
+    try {
+      value = raw[key];
+    } catch {
+      throw invalidOnlineLaunchParams('an unreadable launch parameter');
+    }
+    const isSign = key === 'sign';
+    const isVk = key.startsWith('vk_');
+    if (!isSign && !isVk) continue;
+    if (isSign) {
+      if (typeof value !== 'string') {
+        throw invalidOnlineLaunchParams('an unsupported launch parameter value');
+      }
+      if (value.length === 0 || value.length > MAX_ONLINE_SIGN_LENGTH || hasControlCharacters(value)) {
+        throw invalidOnlineLaunchParams('an invalid sign');
+      }
+      params.sign = value;
+      continue;
+    }
+    let text: string;
+    if (typeof value === 'string') text = value;
+    else if (typeof value === 'number' && Number.isSafeInteger(value)) text = String(value);
+    else throw invalidOnlineLaunchParams('an unsupported launch parameter value');
+    if (
+      key.length > MAX_ONLINE_LAUNCH_KEY_LENGTH ||
+      !ONLINE_LAUNCH_KEY_PATTERN.test(key) ||
+      text.length > MAX_ONLINE_LAUNCH_VALUE_LENGTH ||
+      hasControlCharacters(text)
+    ) {
+      throw invalidOnlineLaunchParams('an invalid launch parameter');
+    }
+    totalLength += key.length + text.length + 2;
+    if (totalLength > MAX_ONLINE_LAUNCH_TOTAL_LENGTH) {
+      throw invalidOnlineLaunchParams('oversized launch parameters');
+    }
+    params[key] = text;
+    signedCount += 1;
+  }
+  if (params.sign === undefined) throw invalidOnlineLaunchParams('a response without sign');
+  if (signedCount === 0) throw invalidOnlineLaunchParams('a response without vk_ parameters');
+  return params;
 }
 
 export function createPlatformAdapter(options: VkPlatformOptions = {}): VkPlatformAdapter {

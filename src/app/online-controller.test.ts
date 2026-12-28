@@ -27,6 +27,7 @@ import type {
 import { OnlineClientError } from '../features/online/online-match-client';
 import type { MatchState } from '../features/battle/match/model';
 import type { OnlineNoticeView } from '../ui/components/ui.types';
+import type { OnlineMatchConnectionNotice } from './online-connection';
 import {
   OnlineController,
   buildOnlineResult,
@@ -204,12 +205,17 @@ class FakeTimers implements OnlineTimerApi {
 class FakeIdentity implements OnlineIdentityLike {
   restoreCalls = 0;
   ensureCalls = 0;
+  readonly signInCalls: Array<Readonly<Record<string, string>>> = [];
   current: AuthSession | null = null;
   restoreImpl: () => Promise<AuthSession> = () => {
     this.current = AUTH_SESSION;
     return Promise.resolve(AUTH_SESSION);
   };
   ensureImpl: () => Promise<AuthSession> = () => {
+    this.current = AUTH_SESSION;
+    return Promise.resolve(AUTH_SESSION);
+  };
+  signInImpl: (params: Readonly<Record<string, string>>) => Promise<AuthSession> = () => {
     this.current = AUTH_SESSION;
     return Promise.resolve(AUTH_SESSION);
   };
@@ -231,6 +237,11 @@ class FakeIdentity implements OnlineIdentityLike {
   logoutAndForget(): Promise<void> {
     this.current = null;
     return Promise.resolve();
+  }
+
+  signInVk(launchParams: Readonly<Record<string, string>>): Promise<AuthSession> {
+    this.signInCalls.push({ ...launchParams });
+    return this.signInImpl(launchParams);
   }
 }
 
@@ -340,7 +351,12 @@ interface Harness {
   readonly playbacks: FakePlayback[];
   readonly starts: OnlineMatchSession[];
   readonly terminals: Array<{ readonly session: OnlineMatchSession; readonly terminal: OnlineMatchTerminal }>;
+  readonly connections: Array<{
+    readonly session: OnlineMatchSession;
+    readonly notice: OnlineMatchConnectionNotice | null;
+  }>;
   readonly storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
+  readonly storageWrites: Array<{ readonly key: string; readonly value: string }>;
   readonly createdAuth: OnlineAuthApi[];
 }
 
@@ -349,6 +365,7 @@ function createHarness(
     readonly serverUrl?: string | null;
     readonly snapshotTimeoutMs?: number;
     readonly client?: FakeClient;
+    readonly vkLaunchParams?: () => Promise<Record<string, string>>;
   } = {},
 ): Harness {
   const identity = new FakeIdentity();
@@ -357,8 +374,15 @@ function createHarness(
   const playbacks: FakePlayback[] = [];
   const starts: OnlineMatchSession[] = [];
   const terminals: Harness['terminals'] = [];
+  const connections: Harness['connections'] = [];
   const createdAuth: OnlineAuthApi[] = [];
-  const storage = { getItem: () => null, setItem: () => {} };
+  const storageWrites: Harness['storageWrites'] = [];
+  const storage = {
+    getItem: () => null,
+    setItem: (key: string, value: string) => {
+      storageWrites.push({ key, value });
+    },
+  };
   const host: OnlineControllerHost = {
     onMatchStart: (session) => {
       starts.push(session);
@@ -368,6 +392,9 @@ function createHarness(
     onMatchTerminal: (session, terminal) => {
       terminals.push({ session, terminal });
     },
+    onMatchConnection: (session, notice) => {
+      connections.push({ session, notice });
+    },
   };
   const controller = new OnlineController({
     serverUrl: options.serverUrl === undefined ? 'http://online.test' : options.serverUrl,
@@ -375,6 +402,7 @@ function createHarness(
     host,
     timers,
     snapshotTimeoutMs: options.snapshotTimeoutMs ?? 5000,
+    ...(options.vkLaunchParams !== undefined ? { vkLaunchParams: options.vkLaunchParams } : {}),
     createAuth: () => {
       const auth = {} as OnlineAuthApi;
       createdAuth.push(auth);
@@ -392,7 +420,19 @@ function createHarness(
       return playback;
     },
   });
-  return { controller, identity, timers, clients, playbacks, starts, terminals, storage, createdAuth };
+  return {
+    controller,
+    identity,
+    timers,
+    clients,
+    playbacks,
+    starts,
+    terminals,
+    connections,
+    storage,
+    storageWrites,
+    createdAuth,
+  };
 }
 
 async function flush(rounds = 8): Promise<void> {
@@ -997,5 +1037,386 @@ describe('OnlineController — authoritative match, snapshot wait and results', 
     expect(listener.mock.calls.length).toBe(callsAfterDispose);
     // Public surface still answers after dispose.
     expect(h.controller.view().configured).toBe(true);
+  });
+});
+
+describe('OnlineController — in-match connection and presence notices', () => {
+  it('publishes our reconnect attempt with priority over a disconnected peer and clears on recovery', async () => {
+    const h = createHarness();
+    const { client, session } = await reachMatch(h);
+    h.controller.markPlaying(session);
+    expect(h.connections).toEqual([]);
+
+    client.emit({
+      reconnecting: true,
+      resumeAttempt: 2,
+      reconnectDeadlineAt: 9000,
+      participantConnections: [
+        { playerId: SELF, seat: 1, connected: true, graceMs: null, reconnectDeadlineMs: null },
+        { playerId: PEER, seat: 0, connected: false, graceMs: 5000, reconnectDeadlineMs: 9000 },
+      ],
+    });
+    expect(h.connections.at(-1)).toMatchObject({
+      session,
+      notice: { kind: 'self_reconnecting', attempt: 2, deadlineAt: 9000 },
+    });
+    const afterFirst = h.connections.length;
+    // The same state is not republished on every tick.
+    client.emit({ resumeAttempt: 2 });
+    expect(h.connections).toHaveLength(afterFirst);
+
+    // A retry increments the attempt and updates the notice.
+    client.emit({ resumeAttempt: 3 });
+    expect(h.connections.at(-1)?.notice).toMatchObject({ kind: 'self_reconnecting', attempt: 3 });
+
+    client.emit({
+      reconnecting: false,
+      resumeAttempt: 0,
+      reconnectDeadlineAt: null,
+      participantConnections: [
+        { playerId: SELF, seat: 1, connected: true, graceMs: null, reconnectDeadlineMs: null },
+        { playerId: PEER, seat: 0, connected: true, graceMs: null, reconnectDeadlineMs: null },
+      ],
+    });
+    expect(h.connections.at(-1)).toEqual({ session, notice: null });
+    await flush();
+    expect(h.controller.view().phase).toBe('playing');
+    expect(h.terminals).toHaveLength(0);
+  });
+
+  it('publishes a disconnected opponent and hides the notice when they reconnect', async () => {
+    const h = createHarness();
+    const { client, session } = await reachMatch(h);
+    h.controller.markPlaying(session);
+    client.emit({
+      participantConnections: [
+        { playerId: SELF, seat: 1, connected: true, graceMs: null, reconnectDeadlineMs: null },
+        { playerId: PEER, seat: 0, connected: false, graceMs: 5000, reconnectDeadlineMs: 9000 },
+      ],
+      disconnectedPlayerIds: [PEER],
+    });
+    expect(h.connections.at(-1)).toEqual({
+      session,
+      notice: { kind: 'peer_reconnecting', playerIds: [PEER] },
+    });
+    await flush();
+    expect(h.controller.view().phase).toBe('playing');
+    expect(h.terminals).toHaveLength(0);
+
+    client.emit({
+      participantConnections: [
+        { playerId: SELF, seat: 1, connected: true, graceMs: null, reconnectDeadlineMs: null },
+        { playerId: PEER, seat: 0, connected: true, graceMs: null, reconnectDeadlineMs: null },
+      ],
+      disconnectedPlayerIds: [],
+    });
+    expect(h.connections.at(-1)).toEqual({ session, notice: null });
+  });
+
+  it('clears the notice on match_end before presenting the result', async () => {
+    const h = createHarness();
+    const { client, playback, session } = await reachMatch(h);
+    h.controller.markPlaying(session);
+    client.emit({
+      reconnecting: true,
+      resumeAttempt: 1,
+      participantConnections: [
+        { playerId: SELF, seat: 1, connected: true, graceMs: null, reconnectDeadlineMs: null },
+        { playerId: PEER, seat: 0, connected: false, graceMs: 5000, reconnectDeadlineMs: 9000 },
+      ],
+    });
+    expect(h.connections.at(-1)?.notice).not.toBeNull();
+    const end = matchEnd();
+    playback.finished = true;
+    playback.end = end;
+    client.emit({ status: 'ended', room: null, matchEnd: end, reconnecting: false, resumeAttempt: 0 });
+    expect(h.connections.at(-1)).toEqual({ session, notice: null });
+    await flush();
+    expect(h.controller.view().phase).toBe('result');
+    expect(h.connections.at(-1)).toEqual({ session, notice: null });
+  });
+
+  it('clears the notice on terminal failure, load failure, leave, close and dispose', async () => {
+    // Terminal playback failure.
+    const failed = createHarness();
+    const first = await reachMatch(failed);
+    failed.controller.markPlaying(first.session);
+    first.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    expect(failed.connections.at(-1)?.notice?.kind).toBe('self_reconnecting');
+    first.playback.status = 'failed';
+    first.playback.error = {
+      code: 'socket_closed',
+      source: 'transport',
+      message: 'WebSocket closed (code 1006)',
+      httpStatus: null,
+      retryable: false,
+      closeCode: 1006,
+      closeReason: '',
+    };
+    first.client.emit({ status: 'failed', lastError: first.playback.error, reconnecting: false });
+    expect(failed.connections.at(-1)).toEqual({ session: first.session, notice: null });
+    await flush();
+    expect(failed.controller.view().phase).toBe('error');
+
+    // WarApp failMatch during loading.
+    const failingLoad = createHarness();
+    const second = await reachMatch(failingLoad);
+    failingLoad.controller.markPlaying(second.session);
+    second.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    failingLoad.controller.failMatch(second.session, {
+      code: 'snapshot_timeout',
+      message: 'Сервер не прислал состояние боя.',
+    });
+    expect(failingLoad.connections.at(-1)).toEqual({ session: second.session, notice: null });
+
+    // Leave while syncing.
+    const leaving = createHarness();
+    const third = await reachMatch(leaving);
+    third.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    expect(leaving.connections.at(-1)?.notice).not.toBeNull();
+    leaving.controller.leave();
+    expect(leaving.connections.at(-1)).toEqual({ session: third.session, notice: null });
+
+    // Close while syncing.
+    const closing = createHarness();
+    const fourth = await reachMatch(closing);
+    fourth.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    closing.controller.close();
+    expect(closing.connections.at(-1)).toEqual({ session: fourth.session, notice: null });
+
+    // Abandon (WarApp leave / context loss) while playing.
+    const abandoned = createHarness();
+    const fifth = await reachMatch(abandoned);
+    abandoned.controller.markPlaying(fifth.session);
+    fifth.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    abandoned.controller.abandon();
+    expect(abandoned.connections.at(-1)).toEqual({ session: fifth.session, notice: null });
+
+    // Dispose.
+    const disposed = createHarness();
+    const sixth = await reachMatch(disposed);
+    disposed.controller.markPlaying(sixth.session);
+    sixth.client.emit({ reconnecting: true, resumeAttempt: 1 });
+    disposed.controller.dispose();
+    expect(disposed.connections.at(-1)).toEqual({ session: sixth.session, notice: null });
+    const countAfterDispose = disposed.connections.length;
+    disposed.controller.dispose();
+    expect(disposed.connections).toHaveLength(countAfterDispose);
+  });
+});
+
+describe('OnlineController — VK launch-param authentication', () => {
+  const VK_PARAMS = Object.freeze({
+    vk_user_id: '777000111',
+    vk_app_id: '51600000',
+    vk_ts: '1700000123',
+    vk_platform: 'desktop_web',
+    vk_is_app_user: '1',
+    sign: 'fresh-vk-sign-must-stay-in-memory',
+  });
+
+  it('signs in with VK launch params on open and never touches the guest flow or recovery storage', async () => {
+    const provider = vi.fn(() => Promise.resolve({ ...VK_PARAMS }));
+    const h = createHarness({ vkLaunchParams: provider });
+    h.controller.open();
+    await flush();
+    expect(h.controller.view()).toMatchObject({ phase: 'ready', error: null });
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(h.identity.signInCalls).toEqual([VK_PARAMS]);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(h.storageWrites).toEqual([]);
+
+    h.controller.find();
+    await flush();
+    expect(h.clients[0]?.connectCalls[0]?.sessionToken).toBe(AUTH_SESSION.token);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(JSON.stringify(h.controller.view())).not.toContain(VK_PARAMS.sign);
+    expect(JSON.stringify(h.controller.view())).not.toContain(VK_PARAMS.vk_user_id);
+  });
+
+  it('keeps the web guest flow when the VK launch-params capability is absent', async () => {
+    const h = createHarness();
+    h.controller.open();
+    await flush();
+    expect(h.controller.view().phase).toBe('ready');
+    expect(h.identity.restoreCalls).toBe(1);
+    expect(h.identity.signInCalls).toEqual([]);
+    expect(h.identity.ensureCalls).toBe(0);
+  });
+
+  it('maps VK launch-params failure to a clear notice without leaking raw values and retries with fresh params', async () => {
+    const secret = 'sign=leaked-secret-vk-value';
+    let calls = 0;
+    const provider = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error(secret));
+      return Promise.resolve({ ...VK_PARAMS, vk_ts: '1700000999' });
+    });
+    const h = createHarness({ vkLaunchParams: provider });
+    h.controller.open();
+    await flush();
+    const view = h.controller.view();
+    expect(view.phase).toBe('error');
+    expect(view.error?.code).toBe('vk_launch_params_unavailable');
+    expect(view.error?.message).toContain('VK');
+    expect(JSON.stringify(view)).not.toContain('leaked-secret');
+    expect(h.identity.signInCalls).toEqual([]);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(h.storageWrites).toEqual([]);
+
+    h.controller.retry();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(h.identity.signInCalls).toHaveLength(1);
+    expect(h.identity.signInCalls[0]).toMatchObject({ vk_ts: '1700000999' });
+    expect(h.controller.view().phase).toBe('searching');
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+  });
+
+  it('surfaces server 401 invalid_launch_params and 503 vk_auth_not_configured safely, retrying with fresh launch params', async () => {
+    let calls = 0;
+    const provider = vi.fn(() => {
+      calls += 1;
+      return Promise.resolve({ ...VK_PARAMS, vk_ts: String(1700000000 + calls) });
+    });
+    const h = createHarness({ vkLaunchParams: provider });
+    let signCalls = 0;
+    h.identity.signInImpl = () => {
+      signCalls += 1;
+      if (signCalls === 1) return Promise.reject(new OnlineAuthError('invalid_launch_params', 401));
+      return Promise.resolve(AUTH_SESSION);
+    };
+    h.controller.open();
+    await flush();
+    let view = h.controller.view();
+    expect(view.phase).toBe('error');
+    expect(view.error?.code).toBe('invalid_launch_params');
+    expect(view.error?.message).toContain('VK');
+    expect(JSON.stringify(view)).not.toContain(VK_PARAMS.sign);
+    expect(JSON.stringify(view)).not.toContain(VK_PARAMS.vk_user_id);
+    expect(h.storageWrites).toEqual([]);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+
+    h.controller.retry();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(h.identity.signInCalls).toHaveLength(2);
+    expect(h.identity.signInCalls[0]?.vk_ts).not.toBe(h.identity.signInCalls[1]?.vk_ts);
+    expect(h.controller.view().phase).toBe('searching');
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+
+    const unavailable = createHarness({ vkLaunchParams: () => Promise.resolve({ ...VK_PARAMS }) });
+    unavailable.identity.signInImpl = () =>
+      Promise.reject(new OnlineAuthError('vk_auth_not_configured', 503));
+    unavailable.controller.open();
+    await flush();
+    view = unavailable.controller.view();
+    expect(view.phase).toBe('error');
+    expect(view.error?.code).toBe('vk_auth_not_configured');
+    expect(view.error?.message).toContain('VK');
+    expect(view.error?.message).not.toContain(VK_PARAMS.sign);
+    expect(unavailable.identity.restoreCalls).toBe(0);
+    expect(unavailable.storageWrites).toEqual([]);
+  });
+
+  it('reacquires VK launch params when the in-memory session expires or reauth is required, only on retry', async () => {
+    const provider = vi.fn(() => Promise.resolve({ ...VK_PARAMS }));
+    const h = createHarness({ vkLaunchParams: provider });
+    h.controller.open();
+    await flush();
+    expect(h.controller.view().phase).toBe('ready');
+    expect(provider).toHaveBeenCalledTimes(1);
+
+    // Expired in-memory session: find() must reacquire launch params and sign in again.
+    h.identity.current = null;
+    h.controller.find();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(h.identity.signInCalls).toHaveLength(2);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(h.controller.view().phase).toBe('searching');
+
+    // A fresh VK identity starts from zero; reauth_required surfaces as an error,
+    // and only the explicit retry asks VK for launch params again.
+    const reauth = createHarness({ vkLaunchParams: provider });
+    reauth.controller.open();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(3);
+    reauth.identity.current = null;
+    let reauthCalls = 0;
+    reauth.identity.signInImpl = () => {
+      reauthCalls += 1;
+      if (reauthCalls === 1) return Promise.reject(new OnlineAuthError('reauth_required', null));
+      return Promise.resolve(AUTH_SESSION);
+    };
+    reauth.controller.find();
+    await flush();
+    const view = reauth.controller.view();
+    expect(view.phase).toBe('error');
+    expect(view.error?.code).toBe('reauth_required');
+    expect(view.error?.message).toContain('VK');
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(reauth.identity.restoreCalls).toBe(0);
+    expect(reauth.identity.ensureCalls).toBe(0);
+
+    reauth.controller.retry();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(5);
+    expect(reauth.identity.signInCalls).toHaveLength(3);
+    expect(reauth.identity.restoreCalls).toBe(0);
+    expect(reauth.identity.ensureCalls).toBe(0);
+    expect(reauth.controller.view().phase).toBe('searching');
+  });
+
+  it('reacquires VK launch params after the server rejects the session token on connect', async () => {
+    const provider = vi.fn(() => Promise.resolve({ ...VK_PARAMS }));
+    const rejecting = new FakeClient();
+    let rejectFirst = true;
+    rejecting.connectImpl = (_options, client) => {
+      if (rejectFirst) {
+        rejectFirst = false;
+        const info: OnlineErrorInfo = {
+          code: 'unauthorized',
+          source: 'ticket',
+          message: 'Ticket request failed with HTTP 401',
+          httpStatus: 401,
+          retryable: false,
+          closeCode: null,
+          closeReason: null,
+        };
+        client.emit({ status: 'failed', lastError: info });
+        return Promise.reject(new OnlineClientError(info));
+      }
+      client.emit({ status: 'lobby', welcome: WELCOME, selfPlayerId: SELF });
+      return Promise.resolve(WELCOME);
+    };
+    const h = createHarness({ vkLaunchParams: provider, client: rejecting });
+    h.controller.open();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(h.controller.view().phase).toBe('ready');
+
+    h.controller.find();
+    await flush();
+    expect(h.controller.view().phase).toBe('error');
+    expect(h.controller.view().error?.code).toBe('unauthorized');
+    expect(h.identity.signInCalls).toHaveLength(1);
+
+    h.controller.retry();
+    await flush();
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(h.identity.signInCalls).toHaveLength(2);
+    expect(h.controller.view().phase).toBe('searching');
+    expect(rejecting.joinCalls).toHaveLength(1);
+    expect(h.identity.restoreCalls).toBe(0);
+    expect(h.identity.ensureCalls).toBe(0);
+    expect(h.storageWrites).toEqual([]);
   });
 });
