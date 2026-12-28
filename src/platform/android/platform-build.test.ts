@@ -232,6 +232,13 @@ describe('Android build configuration contract', () => {
     if (!isRecord(pkg) || !isRecord(pkg.scripts)) throw new Error('package.json has an unexpected shape');
     expect(pkg.scripts['build:android']).not.toMatch(/[&|<>]|^[A-Z_]+=/);
     expect(pkg.scripts['android:sync']).not.toMatch(/[&|<>]|^[A-Z_]+=/);
+
+    const apkScript = readText(resolve(projectRoot, 'scripts/build-android-apk.mjs'));
+    expect(apkScript).toContain('org.gradle.wrapper.GradleWrapperMain');
+    expect(apkScript).toContain("'com.android.apksigner.ApkSignerTool'");
+    expect(apkScript).toContain("'artifacts', 'android-build'");
+    expect(apkScript).toContain("'war-debug.apk'");
+    expect(apkScript).not.toMatch(/\bshell:\s*true\b/);
   });
 });
 
@@ -254,6 +261,7 @@ describe('generated Android project configuration', () => {
       'capacitor.settings.gradle',
       'app/src/main/AndroidManifest.xml',
       'app/src/main/java/com/sector07/war/MainActivity.java',
+      'app/src/main/java/com/sector07/war/Sector07AdsPlugin.java',
       'app/src/main/res/values/strings.xml',
       'app/src/main/res/values/sdk_placeholders.xml',
     ]) {
@@ -272,6 +280,10 @@ describe('generated Android project configuration', () => {
     );
     expect(mainActivity).toContain('package com.sector07.war;');
     expect(mainActivity).toContain('public class MainActivity extends BridgeActivity');
+    expect(mainActivity).toContain('registerPlugin(Sector07AdsPlugin.class);');
+    expect(mainActivity.indexOf('registerPlugin(Sector07AdsPlugin.class);')).toBeLessThan(
+      mainActivity.indexOf('super.onCreate(savedInstanceState);'),
+    );
   });
 
   it('declares Yandex Mobile Ads (RSYA) and MyTracker from verified Maven repositories only', () => {
@@ -294,7 +306,45 @@ describe('generated Android project configuration', () => {
       /^\s*(?:implementation|api)\s+["']com\.google\.android\.gms:play-services-ads[:"']/m,
     );
     expect(appBuild).not.toMatch(/YANDEX_ADS|MYTRACKER_API_KEY\s*[:=]\s*["'][A-Za-z0-9_-]{8,}/);
+    expect(appBuild).toContain('resValues = true');
+    expect(appBuild).toContain('System.getenv("MYTRACKER_API_KEY")');
+    expect(appBuild).toContain('resValue "string", "mytracker_api_key_injected", myTrackerApiKey');
     expect(appBuild).toContain("apply from: 'capacitor.build.gradle'");
+  });
+
+  it('registers a compiled consent-gated Sector07Ads bridge with placeholder-safe tracker config', () => {
+    const plugin = readText(
+      resolve(androidRoot, 'app/src/main/java/com/sector07/war/Sector07AdsPlugin.java'),
+    );
+    expect(plugin).toContain('@CapacitorPlugin(name = "Sector07Ads")');
+    expect(plugin).toContain('public class Sector07AdsPlugin extends Plugin');
+    for (const method of [
+      'public void initialize(PluginCall call)',
+      'public void getStatus(PluginCall call)',
+      'public void showRewarded(PluginCall call)',
+      'public void showInterstitial(PluginCall call)',
+      'public void showBanner(PluginCall call)',
+      'public void hideBanner(PluginCall call)',
+    ]) {
+      expect(plugin).toContain(method);
+    }
+    expect(plugin).toContain('call.getBoolean("consent")');
+    expect(plugin).toContain('"consent_required"');
+    expect(plugin).toContain('YandexAds.setUserConsent(true)');
+    expect(plugin).toContain('YandexAds.setLocationTracking(locationTracking)');
+    expect(plugin).toContain('YandexAds.setAgeRestricted(ageRestricted)');
+    expect(plugin).toContain('YandexAds.initialize(');
+    expect(plugin).toContain('new RewardedAdLoader(activity)');
+    expect(plugin).toContain('new InterstitialAdLoader(activity)');
+    expect(plugin).toContain('new BannerAdView(activity)');
+    expect(plugin).toContain('BannerAdSize.sticky(activity, widthDp)');
+    expect(plugin).toContain('MyTracker.initTracker(trackerId, application)');
+    expect(plugin).toContain('result.put("completed", rewarded[0])');
+    expect(plugin).toContain('PLACEHOLDER_PREFIX = "REPLACE_WITH_"');
+    expect(plugin).toContain('resolveTrackerId()');
+    expect(plugin).not.toMatch(/\b(?:Log\.|System\.out|printStackTrace)\b/);
+    expect(plugin).not.toMatch(/\b(?:localStorage|sessionStorage|indexedDB)\b/);
+    expect(plugin).not.toMatch(/AIza[A-Za-z0-9_-]+|[a-f0-9]{32,}/i);
   });
 
   it('prepares manifest permissions and consent-safe SDK flags without invented secrets', () => {

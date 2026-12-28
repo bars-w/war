@@ -22,6 +22,7 @@ export default tseslint.config(
       'tests/**/*.js',
       'index.html',
       'android/app/src/main/assets/**',
+      'android/app/src/main/res/xml/config.xml',
       'android/capacitor-cordova-android-plugins/**',
       'android/.gradle/**',
       'android/build/**',

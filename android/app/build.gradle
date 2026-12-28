@@ -6,16 +6,27 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def myTrackerApiKey = System.getenv("MYTRACKER_API_KEY")?.trim()
+if (!myTrackerApiKey) {
+    myTrackerApiKey = "REPLACE_WITH_MYTRACKER_API_KEY"
+}
 
 android {
     namespace = "com.sector07.war"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        // AGP 9 disables custom resValue generation unless explicitly enabled.
+        resValues = true
+    }
     defaultConfig {
         applicationId "com.sector07.war"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // CI/local builds may inject the tracker id from the environment; the
+        // committed default is an unusable placeholder. Never commit a real id.
+        resValue "string", "mytracker_api_key_injected", myTrackerApiKey
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -36,11 +47,10 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    // Native Android SDK dependencies prepared for the future bridges. Neither
-    // SDK is called from JS or initialized by this scaffold yet (Yandex Mobile
-    // Ads automatic initialization is disabled in AndroidManifest.xml; no
-    // MyTracker init call exists). These declarations are NOT compile-verified
-    // in this environment (no Android SDK).
+    // Native Android SDK dependencies used by Sector07AdsPlugin. Nothing is
+    // initialized automatically: Yandex automatic initialization is disabled
+    // in AndroidManifest.xml and both SDKs wait for the plugin's explicit
+    // initialize({ consent: true }) call. No device/ad-network QA was run.
     //
     // Yandex Mobile Ads SDK 8.8.1 (RSYA): official quick-start
     // https://ads.yandex.com/helpcenter/en/dev/android/quick-start
@@ -52,8 +62,9 @@ dependencies {
     //
     // MyTracker Android SDK 3.6.0: Maven Central metadata
     // https://repo1.maven.org/maven2/com/my/tracker/mytracker-sdk/maven-metadata.xml
-    // Tracker ID is supplied at runtime to MyTracker.initTracker(String, Application)
-    // in the future native bridge; it is never hardcoded in the repository.
+    // Tracker ID is supplied to MyTracker.initTracker(String, Application) by
+    // Sector07AdsPlugin from a resource injected via MYTRACKER_API_KEY at
+    // build time (or a locally replaced placeholder resource).
     implementation "com.my.tracker:mytracker-sdk:3.6.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

@@ -1,180 +1,166 @@
 # ADR 0010 — Android Capacitor foundation for WAR · Сектор 07
 
-- Статус: **принято как каркас (native uncompiled)**; не production-ready.
-- Дата: 2026-12-28.
+- Статус: **debug APK собран и проверен офлайн; нативный плагин скомпилирован; устройство/сеть/релиз не проверены**.
+- Дата: 2026-12-28 (обновлено после реальной сборки APK).
 - Область: только Android-контур. Web/VK/Playgama-адаптеры и их SDK не меняются.
 
 ## Контекст
 
 WAR · Сектор 07 должен иметь три независимые сборки: Playgama (Bridge SDK), VK Games
 (VK Bridge + собственный сервер) и Android (Capacitor WebView + собственный сервер,
-в дальнейшем Yandex Mobile Ads SDK / РСЯ, MyTracker и биллинг магазина). В текущей
-среде нет Android SDK/adb/Gradle, поэтому цель первого среза — проверяемый фундамент:
-изолированная web-сборка, официально сгенерированный Android-проект, Capacitor-адаптер
-с тестами и честно подготовленная нативная конфигурация без выдуманных API и секретов.
+Yandex Mobile Ads SDK / РСЯ, MyTracker и в перспективе биллинг магазина). Первый срез
+(коммит `18a910f`) дал изолированную web-сборку, официальный Android-проект Capacitor,
+адаптер с тестами и Maven-зависимости без компиляции. Второй срез должен был выяснить,
+можно ли собрать настоящий debug APK, установив самодостаточный toolchain в gitignored
+`artifacts/`, не меняя систему и не выдавая непроверенное за проверенное.
 
 ## Решение
 
-### 1. Изоляция сборки
+### 1. Изоляция web-сборки (без изменений)
 
-`GAMEKIT_PLATFORM=android` выбирает `src/platform/android/index.ts` через существующий
-Vite alias `@platform`. `@online` для Android остаётся `online-own-server.ts`, поэтому
-клиент идёт в собственный сервер (гостевой вход/восстановление), а не в Playgama Bridge.
-`scripts/build-android.mjs` запускает Vite in-process и после сборки проверяет:
+`GAMEKIT_PLATFORM=android` выбирает `src/platform/android/index.ts` через Vite alias
+`@platform`; `@online` остаётся `online-own-server.ts` (гостевой вход/восстановление на
+собственном сервере). `scripts/build-android.mjs` запускает Vite in-process и проверяет
+`dist/android`: относительные URL, наличие Android-адаптера, официальных
+`@capacitor/core|preferences|app` и own-server композиции, отсутствие Playgama/VK
+адаптеров, SDK и модулей, отсутствие `@capacitor/cli` и тестовых double'ов.
+Динамические browser-fallback модули официальных Preferences/App заменяются в
+Android-артефакте throwing-заглушками: нативная регистрация не затрагивается, а
+`localStorage`-код Capacitor в бандл не попадает. Контрактные тесты проверяют также,
+что в `dist/web`, `dist/vk`, `dist/playgama` нет Capacitor-модулей/маркеров.
 
-- `dist/android`: `index.html`, `assets/*.js`, `assets/*.css`, относительные URL;
-- `.vite/gamekit-modules.json`: есть Android-адаптер, официальные Capacitor-модули и
-  own-server композиция; нет `@playgama/bridge`, `@vkontakte/vk-bridge`, их адаптеров,
-  Playgama online-модулей, `@capacitor/cli`, тестовых double'ов;
-- тексты артефакта не содержат маркеров Playgama/VK SDK.
+### 2. Android-проект, toolchain и сборка APK
 
-Официальные `@capacitor/core`, `@capacitor/preferences`, `@capacitor/app` подключаются
-только динамическими импортами из `src/platform/android/host.ts`. В web/VK/Playgama
-этот модуль не входит в граф импортов; отсутствие Capacitor в их `dist/*` проверяется
-контрактными тестами. `@capacitor/cli` — devDependency, в бандл не попадает.
-Для Android-сборки `scripts/build-android.mjs` подменяет динамические `./web` модули
-официальных Preferences/App заглушками, которые бросают ошибку:
-нативная регистрация плагинов не затрагивается, а браузерный fallback (включая
-`localStorage` в Preferences) в `dist/android` не попадает и не может быть случайно
-вызван. Это defense-in-depth поверх проверки `isNativePlatform()` в адаптере.
+`capacitor.config.ts`: `appId: 'com.sector07.war'` (provisional), `appName: 'WAR · Сектор 07'`,
+`webDir: 'dist/android'`, `loggingBehavior: 'none'`, `server.androidScheme: 'https'`,
+`server.cleartext: false`. `android/` создан официальным `npx cap add android` (Capacitor
+9.2.1): AGP `9.4.1`, Gradle `9.8.2`, compileSdk/targetSdk `37`, minSdk `26`.
 
-### 2. Android-проект и конфигурация
+Для сборки скачан самодостаточный toolchain в `artifacts/android-toolchain/` (gitignored):
 
-`capacitor.config.ts`: `appId: 'com.sector07.war'` (provisional, заменить до стор/РСЯ/
-MyTracker), `appName: 'WAR · Сектор 07'`, `webDir: 'dist/android'`,
-`loggingBehavior: 'none'`, `server.androidScheme: 'https'`, `server.cleartext: false`.
-Секретов и URL внешних серверов в конфиге нет.
+- Temurin JDK `21.0.13.1+2 LTS` (официальный релиз Adoptium, SHA-256 сверен с API);
+- cmdline-tools `24.0` (официальный zip Google, SHA-1 сверен с repository XML);
+- Platform `android-37.0` (compileSdk 37 принят AGP без понижения), Build-Tools `37.0.0`,
+  Platform-Tools `37.0.3`; Build-Tools `36.0.0` AGP доустановил сам;
+- Gradle `9.8.2` скачан wrapper'ом в локальный `GRADLE_USER_HOME`.
 
-`android/` создан официальным `npx cap add android` (Capacitor 9.2.1), не вручную:
-AGP 9.4.1, Gradle wrapper 9.8.2, compileSdk/targetSdk 37, minSdk 26. `npm run android:sync`
-собирает `dist/android` и запускает локальный официальный CLI (`cap sync android`)
-через `spawn(process.execPath, …, { shell: false })` — одинаково на Windows/macOS/Linux.
-Capacitor 9.2.1 требует Node >= 24 для CLI; Vite 8.4.6 сохранён.
+Системные переменные не менялись: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`,
+`GRADLE_USER_HOME`, `PATH` задаются только внутри команд/`scripts/build-android-apk.mjs`.
+Новый Android CLI 24.0 помечает `sdkmanager` deprecated и не требует `--licenses`; пакеты
+ставились `android.exe sdk install platforms/android-37.0|build-tools/37.0.0|platform-tools`.
 
-### 3. Адаптер и хранилище
+`scripts/build-android-apk.mjs` воспроизводит цепочку без shell: запускает
+`scripts/android-sync.mjs`, затем `java -classpath gradle-wrapper.jar
+org.gradle.wrapper.GradleWrapperMain assembleDebug --no-daemon --console=plain` из `android/`,
+проверяет подпись `com.android.apksigner.ApkSignerTool verify` и копирует APK в
+`artifacts/android-build/war-debug.apk` с печатью размера/хеша. Первый полный
+`assembleDebug` прошёл без ошибок (4m37s). При добавлении `resValue` AGP 9 потребовал
+`buildFeatures { resValues = true }`; после включения плагин и APK собрались. Единственное
+предупреждение — deprecation `Configuration.setVisible(boolean)` (внутренний вызов AGP,
+удаление в Gradle 11), на сборку не влияет.
+
+Итоговый APK: `74 379 999` байт, SHA-256
+`a5d60b0b81bfbf15e88c34bc9ce5f19a80ad6bb9dffd14b73ef06005fa83cc05`, package
+`com.sector07.war`, version `1.0 (1)`, 9 `classes*.dex`, `assets/public/index.html`.
+`aapt2`/`apkanalyzer` подтверждают merged manifest с `usesCleartextTraffic="false"`,
+`AUTOMATIC_SDK_INITIALIZATION=false`, `YandexAdsInitializeProvider`, разрешения
+`INTERNET`/`ACCESS_NETWORK_STATE`/`AD_ID`/`BILLING` (последнее — транзитивно). `apksigner`
+подтверждает APK Signature Scheme v2 с debug-сертификатом `CN=Android Debug`
+(SHA-256 `6c9459cba0ec005e49af4ece2864f154d69ca42f47162a5a8933464b5ab3b5da`). Это
+**debug**-подпись, не релиз.
+
+### 3. Адаптер и хранилище (без изменений)
 
 `AndroidPlatformAdapter` реализует `WebPlatformContract` и структурно `WarPlatform`:
+`onlineTransport = 'own-server'`; `init()` лениво импортирует официальные модули,
+проверяет native Android и плагины Preferences/App, затем читает 17 ключей (career
+v14/backup/quarantine, legacy v13…v8/v4, dock3kit, skin, shake, music/sfx/clicks,
+`sector07.online.recovery.v1`). Ненативный запуск отклоняется до обращения к Preferences.
+`getItem` синхронен, `setItem` обновляет кэш и ставит запись в очередь: непустое значение →
+`Preferences.set`, пустая строка → `Preferences.remove`; ошибки/очередь видны в
+`storageStatus`/`onChange`. `durability` всегда `'unconfirmed'`, так как
+`@capacitor/preferences@9.0.3` использует `SharedPreferences.Editor.apply()` без
+подтверждения записи на диск. `lifecycle.onPause` — `App.appStateChange` (`isActive === false`)
++ `visibilitychange`/`pagehide`, идемпотентный unsubscribe; `dispose()` снимает подписки;
+`ready()` — no-op; `fullscreen` честно недоступен. В коде адаптера нет
+`localStorage`/`sessionStorage`/`IndexedDB`. Внешний долг: общий
+`src/ui/hangar/campaign-ui.ts` использует `sessionStorage` для транзиентного флага
+стартового экрана (не в зоне Android-адаптера).
 
-- `onlineTransport = 'own-server'`, `getOnlineLaunchParams` отсутствует → гостевой
-  вход на собственном сервере.
-- `init()` ждёт ленивой загрузки официальных модулей, проверяет
-  `isNativePlatform() === true`, `getPlatform() === 'android'` и доступность плагинов
-  `Preferences`/`App`. Иначе — типизированная `AndroidPlatformError`
-  (`runtime-unavailable`/`plugin-unavailable`), WarApp показывает fail. Официальный
-  Capacitor не имеет отдельного `ready()`-промиса: глобальный `window.Capacitor`
-  создаётся/инжектируется до запуска скриптов, а `@capacitor/core` синхронно определяет
-  платформу; адаптер честно проверяет результат, а не ждёт несуществующее событие.
-- `AndroidSyncStorage` читает 17 ключей (career v14/backup/quarantine, legacy
-  v13…v8/v4, dock3kit, skin, shake, music/sfx/clicks и
-  `sector07.online.recovery.v1`) одним `Promise.all` вызовов `Preferences.get`.
-  Recovery-ключ обязателен: Android использует собственный сервер и гостевой
-  вход; Playgama-рейтинг/recovery туда не входит. Сбой чтения/формата отклоняет
-  `init()` с `storage-preload-failed` и не оставляет пустой кэш.
-- `getItem` синхронен; `setItem` обновляет кэш и ставит запись в очередь по ключу.
-  Непустое значение → `Preferences.set`, пустая строка → `Preferences.remove`.
-  Ошибки фоновых записей не бросаются в UI, а логируются и видны в
-  `storageStatus`/`onChange`. `durability` всегда `'unconfirmed'`, потому что
-  `@capacitor/preferences@9.0.3` вызывает `SharedPreferences.Editor.apply()` и
-  резолвит промис до подтверждения записи на диск. Принятый вызов ≠ гарантия
-  сохранения; для строгой durability нужен отдельный нативный `commit()`-плагин.
-- Никаких `localStorage`/`sessionStorage`/`IndexedDB` в коде адаптера нет.
-  Web-fallback официальных npm-плагинов исключён из Android-бандла (throwing-заглушки
-  в `scripts/build-android.mjs`), а ненативный запуск отклоняется до обращения к
-  плагинам. Внешний долг: общий `src/ui/hangar/campaign-ui.ts` использует
-  `sessionStorage` для транзиентного флага стартового экрана; файл не входит в зону
-  Android-адаптера и не менялся. Для полного отсутствия browser storage в WebView его
-  нужно перевести на память/порт отдельной задачей.
-- `lifecycle.onPause` использует `App.addListener('appStateChange')` (`isActive === false`)
-  и дублирует паузу на `visibilitychange`/`pagehide`; возвращает идемпотентный
-  unsubscribe. `dispose()` снимает все подписки (включая поздно разрешившиеся handles)
-  и переводит адаптер в `disposed`. `ready()` — локальный no-op.
-  `fullscreen` недоступен: `capabilities.fullscreen === false`,
-  `fullscreen.toggle()` отклоняется `AndroidFullscreenUnsupportedError`. Capacitor
-  StatusBar не устанавливался и не подменяет fullscreen.
-- `AndroidHost` — инъектируемый порт (Capacitor/Preferences/App); тесты используют
-  fake с управляемыми задержками/ошибками. Официальные defaults загружаются лениво.
+### 4. Нативные SDK, consent и секреты
 
-### 4. Нативная подготовка РСЯ, MyTracker и биллинга
+- **Yandex Mobile Ads 8.8.1** разрешён Gradle из официального `https://ads.maven.yandex.net/`
+  и присутствует в DEX (`YandexAds`, `RewardedAdLoader`, `InterstitialAdLoader`,
+  `BannerAdView`). App ID в manifest/SDK 8.8.1 не требуется: идентификатор приложения —
+  `applicationId` (зарегистрированный пакет), рекламные места передаются в
+  `AdRequest.Builder(adUnitId)`. Реальные ad unit id не хранятся в репозитории.
+  Транзитивно приходит AppMetrica `8.5.1` (подтверждено `dependencyInsight`), отдельно она
+  не подключалась и не настраивалась.
+- **MyTracker 3.6.0** разрешён из Maven Central и присутствует в DEX
+  (`com.my.tracker.MyTracker`). Трекер-id — первый аргумент
+  `MyTracker.initTracker(String, Application)`, не manifest-ключ. В `app/build.gradle`
+  `MYTRACKER_API_KEY` читается из env на этапе сборки и генерируется как
+  `resValue "string", "mytracker_api_key_injected"`; без env подставляется
+  `REPLACE_WITH_MYTRACKER_API_KEY`. Плагин читает injected-ресурс, затем локальный
+  `mytracker_api_key`, игнорируя `REPLACE_WITH_*`. Инъекция проверена фиктивным env; финальный
+  APK собран без env, `aapt2` показывает плейсхолдер в обоих ресурсах. Реальных ключей в git нет.
+  Транзитивно MyTracker тянет `billingclient 9.2.1` (отсюда разрешение `BILLING`), install
+  referrer и GMS; это не наша биллинговая реализация.
+- **Consent:** `Sector07AdsPlugin.initialize` требует явный булев `consent`; без него —
+  `consent_required`. При `false` SDK не инициализируются, запросы рекламы отклоняются.
+  При `true` выставляются `YandexAds.setUserConsent(true)`,
+  `setLocationTracking(locationTracking ?? false)`, `setAgeRestricted(ageRestricted ?? false)`,
+  затем `YandexAds.initialize(Activity, InitializationListener)` на main thread; MyTracker
+  инициализируется только при consent и валидном tracker id. Автоинициализация Yandex Ads
+  выключена в manifest. Consent-UI и юридические требования (152-ФЗ/политики/сторы) ещё не сделаны.
 
-Проверены официальные источники и артефакты (28.12.2026):
+### 5. Нативный мост `Sector07Ads`
 
-- Yandex Mobile Ads SDK: quick-start
-  https://ads.yandex.com/helpcenter/en/dev/android/quick-start предписывает Maven
-  `https://ads.maven.yandex.net/` (группы `com.yandex.android`, `com.yandex.ads`),
-  зависимость `com.yandex.android:mobileads:8.8.1`. POM 8.8.1 подтверждает транзитивный
-  `io.appmetrica.analytics:analytics [8.5.1,9.0.0)`; отдельно AppMetrica не добавляется.
-  AAR 8.8.1 не содержит manifest appId/ключа: идентификатор приложения — `applicationId`,
-  рекламные места передаются в `AdRequest.Builder(adUnitId)`. Поэтому фиктивные
-  `yandex_ads_app_id` meta-data/ресурс не добавлялись.
-- MyTracker: Maven Central `com.my.tracker:mytracker-sdk:3.6.0` (POM/AAR загружены и
-  изучены). AAR не содержит manifest API-key meta-data. Публичная сигнатура в
-  `classes.jar`: `public static void initTracker(String, android.app.Application)`;
-  также есть `trackEvent(String)`, `trackEvent(String, Map<String,String>)` и др.
-  В репозитории только строковый плейсхолдер `mytracker_api_key`; реальный tracker id
-  должен приходить из локального/CI-секрета в будущем нативном мосте.
-- Manifest: `INTERNET`, `ACCESS_NETWORK_STATE`, `AD_ID` (явно, хотя AAR обоих SDK
-  добавляют его сами), `usesCleartextTraffic="false"`,
-  `com.yandex.mobile.ads.AUTOMATIC_SDK_INITIALIZATION=false`. Автоинициализация
-  выключена, пока нет consent-потока и нативного кода; `MyTracker.initTracker` никто
-  не вызывает. Реальных ключей/токенов в репозитории нет.
-- MyTracker 3.6.0 POM тянет `com.android.billingclient:billing [9.1.0,10.0.0)` и др.;
-  это его транзитивные зависимости, не наша реализация биллинга. Биллинг магазина
-  (выбор Google Play Billing/иного магазина, серверная проверка чеков, идемпотентная
-  выдача) остаётся отдельным этапом.
+`android/app/src/main/java/com/sector07/war/Sector07AdsPlugin.java` —
+`@CapacitorPlugin(name = "Sector07Ads") extends Plugin`, зарегистрирован в
+`MainActivity.onCreate` до `super.onCreate`. Скомпилирован в DEX; **на устройстве не проверялся**.
 
-### 5. План нативного моста (ещё не написан)
-
-Класс, например `android/app/src/main/java/com/sector07/war/Sector07CommercePlugin.java`,
-аннотировать `@CapacitorPlugin(name = "Sector07Commerce")`; методы `@PluginMethod`
-выполнять на main thread и возвращать типизированные ошибки, не фейковый успех.
-Проверенные по AAR 8.8.1 сигнатуры для реализации:
-
-- Инициализация: `YandexAds.initialize(Context, InitializationListener)` после
-  consent-настройки (`YandexAds.setUserConsent`, `setLocationTracking`,
-  `setAgeRestricted`, при необходимости) — только нативно, не в web/VK/Playgama.
-- Rewarded: `new RewardedAdLoader(Context)`,
-  `loadAd(AdRequest, RewardedAdLoadListener)` (`onAdLoaded(RewardedAd)`,
-  `onAdFailedToLoad(AdRequestError)`), `RewardedAd.setAdEventListener(...)`
-  (`onAdShown`, `onAdFailedToShow(AdError)`, `onAdDismissed`, `onAdClicked`,
-  `onAdImpression`, `onRewarded(Reward)`), `RewardedAd.show(Activity)`. Награда в JS —
-  только по подтверждённому `onRewarded` и ровно один раз на транзакцию; закрытие без
-  reward не награждает; ошибка/ранний close не дают награду; освобождать listener.
-- Interstitial: `new InterstitialAdLoader(Context)`,
-  `loadAd(AdRequest, InterstitialAdLoadListener)`, `InterstitialAd.setAdEventListener(...)`
-  (`onAdShown`, `onAdFailedToShow`, `onAdDismissed`, `onAdClicked`, `onAdImpression`),
-  `show(Activity)`; только на естественных паузах, с cooldown и паузой/мьютом игры.
-- Banner: `new BannerAdView(Context)`, `setAdSize(BannerAdSize.sticky/inline/fixed(...))`,
-  `setBannerAdEventListener(...)`, `loadAd(new AdRequest.Builder(adUnitId).build())`,
-  `destroy()`; нативный view поверх WebView, а не фейковый DOM-баннер.
-- MyTracker: `MyTracker.initTracker(trackerId, getApplication())` (или `Application`
-  в `onCreate`), далее типизированные события; без PII/токенов/recovery-кода в логах.
-- События/результаты моста → `notifyListeners`/resolve/reject; JS-порт реализует
-  `AdsPort`/аналитику и контракт «награда ровно один раз» (ADR 0002/0009, skill
-  platform integration). Пока моста нет, адаптер не объявляет рекламу доступной.
+Методы: `initialize`, `getStatus`, `showRewarded`, `showInterstitial`, `showBanner`,
+`hideBanner`. Все обращения к Yandex — на main thread. `showRewarded` держит вызов до
+`onAdDismissed`/ошибки и возвращает `{completed, dismissed: true, rewardType, rewardAmount}`;
+`completed: true` только при полученном `onRewarded` до закрытия. `showInterstitial`
+возвращает `{shown: true, dismissed: true}` после закрытия. `showBanner` добавляет
+`BannerAdView` с `BannerAdSize.sticky(...)` в `android.R.id.content` (top/bottom) и резолвит
+`{loaded: true, position}` по `onAdLoaded`; `hideBanner` удаляет и уничтожает view.
+Ошибки типизированы кодами (`consent_required`, `not_initialized`, `busy`, `destroyed`,
+`ad_unit_required`, `rewarded_*`, `interstitial_*`, `banner_*`). `handleOnDestroy` отклоняет
+незавершённые вызовы и освобождает загрузчики/баннер. Трекер-id не возвращается в JS и не логируется.
+JS-обёртка/`AdsPort`/аналитика пока не подключены; награда в игровой логике должна выдаваться
+только по `completed` и идемпотентно (ADR 0002/0009, skill platform integration).
 
 ### 6. Что сознательно не сделано
 
-- Не писали Java/Kotlin-классы с ненативным API «на глаз»: без Android SDK/компиляции
-  любой такой файл был бы непроверяемым. Вместо этого — точный план и проверенные
-  сигнатуры; `MainActivity` остаётся стандартным Capacitor.
-- Не добавляли AppMetrica как отдельный SDK, Google Mobile Ads, mediation-адаптеры,
-  Firebase, Play Billing код и прочие SDK.
-- Не добавляли manifest-ключи `yandex_ads_app_id`/`mytracker_api_key` как meta-data:
-  официальные AAR 8.8.1/3.6.0 их не читают. Строковый плейсхолдер MyTracker — только
-  заготовка для будущего явного чтения в нативном коде.
+- Нет JS-интеграции `Sector07Ads`, consent-UI, реальных ad unit id и tracker id, событий MyTracker.
+- Нет биллинга магазина/серверной проверки чеков; `BILLING`-разрешение и `billingclient` —
+  транзитивные зависимости MyTracker.
+- Нет release-сборки, R8, собственной подписи, `google-services.json`, Firebase, Google Mobile Ads,
+  mediation-адаптеров и отдельного AppMetrica SDK.
+- Не добавлялись фиктивные manifest-ключи `yandex_ads_app_id`/`mytracker_api_key`: AAR
+  8.8.1/3.6.0 их не читают; используется runtime-аргумент/ресурс.
 
 ## Последствия и проверка
 
-Плюсы: Android-контур реально начат, сборка/синк воспроизводимы без Android SDK,
-адаптер изолирован и покрыт тестами, нативные зависимости зафиксированы по официальным
-источникам, ограничения явны. Минусы: APK не собран; нативный Gradle-конфиг не
-компилировался; реклама/аналитика/биллинг не работают; `appId` временный; Capacitor 9
-требует JDK 21 (локально JDK 17) и Android SDK 37. Следующий шаг — установить SDK/JDK 21,
-собрать debug APK, проверить слияние manifest и транзитивные зависимости, затем
-реализовать нативный мост и consent-поток.
+Плюсы: debug APK реально собран, подписан и исследован офлайн; toolchain воспроизводим в
+gitignored `artifacts/android-toolchain/`; версии AGP/Gradle/SDK не пришлось понижать; плагин
+компилируется и присутствует в DEX; секреты не закоммичены. Минусы/риски: debug-ключ и
+debug-сборка не для релиза; на устройстве не проверены Capacitor WebView, Preferences/App,
+Yandex Ads, rewarded-события, баннерные insets, MyTracker-сеть и AppMetrica; реальный tracker id
+и ad unit id не заданы; приложение всё ещё помечено provisional package name; Consent/биллинг
+не реализованы; APK содержит транзитивные `BILLING`/AppMetrica-компоненты, что нужно учесть в
+политиках и data safety.
 
-Проверки этого среза: `npm run build:android`, `npm run android:sync`, unit/build-contract
-тесты `src/platform/android`, полный `npx tsc --noEmit`, lint/format своих файлов,
-`npm run arch:check`; сборки web/VK/Playgama и проверка отсутствия Capacitor-модулей.
-Нативная компиляция, Gradle-задачи, ad-hoc/эмулятор, реальные РСЯ/MyTracker/биллинг —
-**не выполнялись**.
+Проверки: `node scripts/build-android-apk.mjs` — PASS (sync, `assembleDebug`, `apksigner verify`,
+copy/hash); `aapt2 dump badging/resources`, `apkanalyzer dex packages/manifest print`,
+`dependencyInsight`; `npx cap add android`/`npm run android:sync`; `npm run build:android`;
+`npm run check` (typecheck, lint, format, тесты, arch, data/assets/characters). Перед общим
+lint/format сгенерированные gitignored копии web-ассетов в `android/app/src/main/assets/public`
+удалены; для повторного `npm run check` после сборки APK их нужно удалить или добавить пути в
+корневые ignore-конфиги (см. `android/README.md`).
+
+**Не проверено:** запуск на устройстве/эмуляторе, реальные РСЯ/MyTracker/биллинг, release-сборка
+и подпись, стор-публикация, HTTPS/WSS собственного сервера на устройстве.
