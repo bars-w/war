@@ -174,8 +174,9 @@ export interface WarAppDeps {
    */
   readonly online?: CreateWarOnline;
   /**
-   * Platform-selected commerce composition (Playgama Bridge storefront/ads).
-   * Web/VK select a null stub; absent in isolated offline tests.
+   * Platform-selected commerce composition (Playgama storefront/ads, VK ads,
+   * Android consent-gated native ads). Web selects a null stub; absent in
+   * isolated offline tests.
    */
   readonly commerce?: CreateWarCommerce;
 }

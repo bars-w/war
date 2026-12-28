@@ -23,6 +23,7 @@ import { formatOnlineConnectionNotice } from './online-connection';
 import type { OnlineMatchConnectionNotice } from './online-connection';
 import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
 import type { WarCommerce } from './commerce-types';
+import { loadKeybinds } from '../input/keybinds';
 
 /**
  * Application runtime: owns the phase/token state, hangar and battle lifetimes,
@@ -203,6 +204,8 @@ export class WarApp {
     try {
       await this.deps.platform.init();
       if (this.disposed) return;
+      // Platform storage is ready only after init: preload the player's key layout before the hangar.
+      loadKeybinds(this.deps.platform.storage);
       this.attachHostAudioState();
       this.deps.installFonts();
       const careerRandom = new Rng(this.deps.randomSeed());
@@ -214,6 +217,7 @@ export class WarApp {
         try {
           const commerce = this.deps.commerce({
             career,
+            storage: this.deps.platform.storage,
             isSafeToShowRewarded: () => !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
             isSafeToShowInterstitial: () =>
               !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,

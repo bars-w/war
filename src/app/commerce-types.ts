@@ -1,9 +1,15 @@
-import type { CareerStore } from '../features/career/career.store';
+import type { CareerStorage, CareerStore } from '../features/career/career.store';
 import type { HangarCommerce } from '../ui/components/ui.types';
 
 /** Inputs supplied by WarApp to the platform-selected commerce composition. */
 export interface CommerceCreateOptions {
   readonly career: CareerStore;
+  /**
+   * Platform storage owned by the app (already preloaded by `platform.init()`).
+   * Android's ads-only composition uses it for the explicit ad-consent key;
+   * VK/Playgama compositions do not need it.
+   */
+  readonly storage?: CareerStorage;
   /** True only while the hangar menu is visible and not paused/loading. */
   readonly isSafeToShowRewarded?: () => boolean;
   /**
@@ -34,7 +40,8 @@ export interface WarCommerce {
 }
 
 /**
- * Platform-selected commerce factory. Web/Android select a stub returning
- * null, so no commerce port, SDK or adapter can enter those artifacts.
+ * Platform-selected commerce factory. Web selects a stub returning null, so
+ * no commerce port, SDK or adapter can enter that artifact. Android selects
+ * the isolated ads-only composition.
  */
 export type CreateWarCommerce = (options: CommerceCreateOptions) => WarCommerce | null;

@@ -1,16 +1,20 @@
 {
   "id": "android",
   "integration": "template",
-  "displayName": "Android (Capacitor 9.2.1 WebView, scaffold)",
+  "displayName": "Android (Capacitor 9.2.1 WebView, ads-only commerce scaffold)",
   "base": "./",
   "orientation": "any",
   "sdk": "@capacitor/core@9.2.1 + @capacitor/preferences@9.0.3 + @capacitor/app@9.0.3 (bundled into Android web build); native dependencies com.yandex.android:mobileads:8.8.1 and com.my.tracker:mytracker-sdk:3.6.0 compiled into the debug APK",
   "appId": "com.sector07.war",
   "appIdStatus": "provisional",
-  "ads": false,
+  "ads": true,
+  "adsEnv": {
+    "VITE_ANDROID_REWARDED_AD_UNIT_ID": "Build-time Yandex Mobile Ads rewarded ad unit id; enables the +15 ◆ rewarded button after explicit consent. Unset or invalid disables rewarded.",
+    "VITE_ANDROID_INTERSTITIAL_AD_UNIT_ID": "Build-time Yandex Mobile Ads interstitial ad unit id; enables natural-break interstitials after explicit consent. Unset or invalid disables interstitial."
+  },
   "purchases": false,
   "auth": false,
   "cloudSaves": false,
   "maxBundleBytes": null,
-  "notes": "PROVISIONAL Android Capacitor build. appId com.sector07.war is a placeholder: agree and replace it before store/Yandex/MyTracker registration. npm run build:android emits dist/android; npm run android:sync updates the Gradle project; node scripts/build-android-apk.mjs builds and verifies a debug APK (currently built but not installed or run on a device/emulator). Storage uses Capacitor Preferences only (18 keys incl. own-server guest recovery and ad consent); onlineTransport is own-server; fullscreen is unavailable. Native Yandex Mobile Ads 8.8.1 and MyTracker 3.6.0 are compiled into the debug APK with Sector07AdsPlugin; a JavaScript AndroidAdsAdapter/consent store exists but is not yet wired into an Android commerce composition, and consent UI, real ad unit/tracker ids, device QA, store billing and release signing are not verified. Do not publish until real native integration and target-device QA are complete."
+  "notes": "PROVISIONAL Android Capacitor build. appId com.sector07.war is a placeholder: agree and replace it before store/Yandex/MyTracker registration. npm run build:android emits dist/android; npm run android:sync updates the Gradle project; node scripts/build-android-apk.mjs builds and verifies a debug APK (currently built but not installed or run on a device/emulator). Storage uses Capacitor Preferences only (18 keys incl. own-server guest recovery and ad consent); onlineTransport is own-server; fullscreen is unavailable. Native Yandex Mobile Ads 8.8.1 and MyTracker 3.6.0 are compiled into the debug APK with Sector07AdsPlugin; src/app/commerce-android.ts wires the ads-only AndroidAdsAdapter + AdsConsentStore composition behind @commerce for android only. Real ad unit ids are never committed: set VITE_ANDROID_REWARDED_AD_UNIT_ID and/or VITE_ANDROID_INTERSTITIAL_AD_UNIT_ID from the build environment; with no valid id the commerce section stays hidden and native ads are not initialized, and no real ids/tracker ids are embedded. Consent \"unset\"/\"invalid\" shows «Реклама и аналитика» with explicit Allow/Deny; native initialize(consent=true) runs only after granted. Rewarded grants +15 ◆ via the existing idempotent CareerStore ledger (completed only); interstitial uses natural breaks with the existing cooldown. Android billing/purchases are not implemented. Device/emulator QA, real RSYA/MyTracker fill, legal consent wording, store billing and release signing are not verified. Do not publish until real native integration, ids and target-device QA are complete."
 }

@@ -64,8 +64,14 @@ function readAudit(dist: string): ModuleAudit {
 
 const CAPACITOR_ADAPTER_MARKERS = [
   'AndroidPlatformAdapter',
+  'AndroidAdsAdapter',
   'AndroidSyncStorage',
+  'AdsConsentStore',
+  'commerce-android',
+  'Sector07Ads',
+  'sector07.ads.consent.v1',
   'loadOfficialAndroidHost',
+  '@capacitor/',
   '@capacitor/core',
   '@capacitor/preferences',
   '@capacitor/app',
@@ -157,7 +163,7 @@ describe('Android build configuration contract', () => {
     expect(isRecord(cliLock) && isRecord(cliLock.engines) && cliLock.engines.node).toBe('>=24.0.0');
   });
 
-  it('describes a provisional Android scaffold platform config without secret fields', () => {
+  it('describes a provisional Android scaffold platform config with ads env metadata and no secret fields', () => {
     const config: unknown = readJson(resolve(projectRoot, 'config/platforms/android.json'));
     expect(isRecord(config)).toBe(true);
     if (!isRecord(config)) throw new Error('Android platform config has an unexpected shape');
@@ -166,7 +172,7 @@ describe('Android build configuration contract', () => {
     expect(config.base).toBe('./');
     expect(config.appId).toBe('com.sector07.war');
     expect(config.appIdStatus).toBe('provisional');
-    expect(config.ads).toBe(false);
+    expect(config.ads).toBe(true);
     expect(config.purchases).toBe(false);
     expect(config.auth).toBe(false);
     expect(config.cloudSaves).toBe(false);
@@ -176,7 +182,21 @@ describe('Android build configuration contract', () => {
     expect(String(config.sdk)).toContain('com.my.tracker:mytracker-sdk:3.6.0');
     expect(String(config.notes)).toMatch(/PROVISIONAL/);
     expect(String(config.notes)).toMatch(/replace/i);
-    expect(String(config.notes)).toMatch(/not wired or compiled|not verified|Do not publish/i);
+    expect(String(config.notes)).toMatch(/not verified|Do not publish/i);
+    expect(String(config.notes)).toContain('VITE_ANDROID_REWARDED_AD_UNIT_ID');
+    expect(String(config.notes)).toContain('VITE_ANDROID_INTERSTITIAL_AD_UNIT_ID');
+    expect(String(config.notes)).toContain('commerce-android.ts');
+    expect(String(config.notes)).toContain('Android billing/purchases are not implemented');
+    expect(isRecord(config.adsEnv)).toBe(true);
+    if (!isRecord(config.adsEnv)) throw new Error('Android adsEnv metadata is missing');
+    expect(Object.keys(config.adsEnv).sort()).toEqual([
+      'VITE_ANDROID_INTERSTITIAL_AD_UNIT_ID',
+      'VITE_ANDROID_REWARDED_AD_UNIT_ID',
+    ]);
+    for (const description of Object.values(config.adsEnv)) {
+      expect(typeof description).toBe('string');
+      expect(String(description)).toMatch(/Unset or invalid disables/);
+    }
     expect(
       Object.keys(config).filter((key) => /secret|token|password|apikey|clientsecret/i.test(key)),
     ).toEqual([]);
@@ -400,6 +420,11 @@ describe('Android and sibling artifact isolation', () => {
         '/src/platform/android/errors.ts',
         '/src/platform/android/host.ts',
         '/src/platform/android/storage.ts',
+        '/src/platform/android/android-ads-adapter.ts',
+        '/src/platform/android/ads-consent.ts',
+        '/src/platform/android/sector07-ads-native.ts',
+        '/src/app/commerce-android.ts',
+        '/src/app/commerce-controller.ts',
         '/src/app/online-own-server.ts',
         '/src/app/online-controller.ts',
         '/node_modules/@capacitor/core/',
@@ -417,6 +442,9 @@ describe('Android and sibling artifact isolation', () => {
         '/src/platform/playgama/',
         '/src/platform/web/',
         '/src/app/online-playgama.ts',
+        '/src/app/commerce-none.ts',
+        '/src/app/commerce-vk.ts',
+        '/src/app/commerce-playgama.ts',
         '/node_modules/' + VK_SDK_PACKAGE + '/',
         '/node_modules/' + PLAYGAMA_SDK_PACKAGE + '/',
         '/node_modules/@capacitor/cli/',
@@ -462,10 +490,16 @@ describe('Android and sibling artifact isolation', () => {
         'appStateChange',
         'sector07.career.v14',
         'sector07.online.recovery.v1',
+        'sector07.ads.consent.v1',
+        'Sector07Ads',
         'Capacitor',
       ]) {
         expect(runtime.includes(marker), 'missing runtime marker ' + marker).toBe(true);
       }
+      // Ads are consent-gated in JS and no ad unit id is baked into the repo build.
+      expect(runtime).toContain('AndroidAdsAdapter');
+      expect(runtime).toContain('AdsConsentStore');
+      expect(runtime).toContain('Реклама и аналитика');
       // Official Preferences/App browser fallbacks are replaced with throwing
       // stubs in the Android artifact; our adapter never uses browser storage.
       expect(runtime).not.toMatch(/\blocalStorage\b|\bindexedDB\b/);

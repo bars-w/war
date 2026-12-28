@@ -207,6 +207,18 @@ export interface CommerceRewardedView {
   readonly canWatch: boolean;
 }
 
+/** Android ad-consent UI state: ask explicitly, or show a decision with a change action. */
+export type CommerceConsentState = 'prompt' | 'granted' | 'denied';
+
+export type CommerceConsentDecision = 'granted' | 'denied';
+
+/** Pure consent slice of the Android ads-only storefront; no storage/SDK objects. */
+export interface CommerceConsentView {
+  readonly state: CommerceConsentState;
+  /** Fixed localized storage failure message, or null. Never raw exception text. */
+  readonly error: string | null;
+}
+
 /** Pure view model of the optional premium storefront; no SDK objects. */
 export interface CommerceView {
   /** False hides the whole section (unsupported platform, preview without payments/ads). */
@@ -223,6 +235,12 @@ export interface CommerceView {
   readonly products: readonly CommerceProductView[];
   /** Rendered only when rewarded ads are ready and supported. */
   readonly rewarded: CommerceRewardedView | null;
+  /**
+   * Android ads-only consent slice. Absent for VK/Playgama (their markup and
+   * behavior stay unchanged). `prompt` asks for an explicit decision;
+   * `granted`/`denied` show the persisted state with a change action.
+   */
+  readonly consent?: CommerceConsentView | null;
   /** Last safe status of an explicit purchase/reward/restore attempt. */
   readonly notice: CommerceNoticeView | null;
   readonly restoring: boolean;
@@ -240,6 +258,10 @@ export interface HangarCommerce {
   buy(productId: string): void;
   /** Explicit rewarded-ad click; never automatic. */
   watchRewarded(): void;
+  /** Android: persist an explicit ad/analytics consent decision. Optional elsewhere. */
+  decideConsent?(decision: CommerceConsentDecision): void;
+  /** Android: reopen the consent choice without changing the stored decision yet. */
+  changeConsent?(): void;
 }
 
 /** Dependencies injected by the composition root into hangar(). */
@@ -253,7 +275,7 @@ export interface HangarDeps {
   readonly onPreview: () => void;
   /** Online lobby bridge; absent only in isolated UI harnesses. */
   readonly online?: HangarOnline;
-  /** Optional platform commerce controller; absent on web/Android. */
+  /** Optional platform commerce controller; absent on web. */
   readonly commerce?: HangarCommerce;
 }
 
@@ -269,7 +291,7 @@ export interface TrainingActions {
   readonly close: () => void;
   readonly switchTab: SwitchTab;
   readonly toast: UiToast;
-  /** Optional premium storefront controller; absent on web/Android. */
+  /** Optional premium storefront controller; absent on web. */
   readonly commerce?: HangarCommerce;
 }
 

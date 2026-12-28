@@ -1086,6 +1086,8 @@ describe('WarApp', () => {
     await h.flush();
     expect(order).toEqual(['platform.init', 'create', 'start']);
     expect(captured?.career).toBe(h.career);
+    expect(captured?.storage).toBe(h.storage);
+    expect(captured?.isSafeToShowInterstitial?.()).toBe(true);
     expect(h.hangarDeps().commerce).toBe(ui);
     expect(captured?.isSafeToShowRewarded?.()).toBe(true);
     h.app.dispose();

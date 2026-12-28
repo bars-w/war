@@ -331,7 +331,12 @@ describe('built artifacts', () => {
       expect(audit.modules.some((id) => id.includes('@vkontakte/vk-bridge'))).toBe(false);
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-vk.ts'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('vk-ads-'))).toBe(false);
-      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-controller.ts'))).toBe(false);
+      // Android has its own consent-gated ads-only composition and controller,
+      // never VK's commerce or Playgama's storefront.
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-android.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-controller.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.includes('android-ads-adapter'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-none.ts'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('/platform/playgama/'))).toBe(false);
     },
   );

@@ -26,14 +26,17 @@ const onlinePath = resolve(
 );
 // Platform commerce composition: Playgama bundles its storefront/ads/payments
 // adapters, VK bundles the ads-only runtime (VK Bridge ads, no VK Payments),
-// and every other platform (web, Android, ...) resolves a null stub. Only the
-// selected composition and its platform factory enter the artifact.
+// Android bundles the consent-gated ads-only runtime over the native
+// Sector07Ads plugin, and every other platform (web, ...) resolves a null stub.
+// Only the selected composition and its platform factory enter the artifact.
 const commerceFile =
   platformId === 'playgama'
     ? 'commerce-playgama.ts'
     : platformId === 'vk'
       ? 'commerce-vk.ts'
-      : 'commerce-none.ts';
+      : platformId === 'android'
+        ? 'commerce-android.ts'
+        : 'commerce-none.ts';
 const commercePath = resolve(projectRoot, 'src/app', commerceFile);
 const configPath = resolve(projectRoot, 'config/platforms', `${platformId}.json`);
 if (!existsSync(adapterPath)) throw new Error(`Platform adapter not found: ${adapterPath}`);
