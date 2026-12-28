@@ -12,6 +12,12 @@ describe('loadConfig', () => {
       vkAppSecret: null,
       sessionTtlSeconds: 2592000,
       vkLaunchMaxAgeSeconds: null,
+      corsAllowedOrigins: [
+        'http://127.0.0.1:4173',
+        'http://localhost:4173',
+        'http://127.0.0.1:4174',
+        'http://localhost:4174',
+      ],
     });
   });
 
@@ -24,6 +30,7 @@ describe('loadConfig', () => {
       VK_APP_SECRET: ' local-test-vk-secret ',
       SESSION_TTL_SECONDS: ' 3600 ',
       VK_LAUNCH_MAX_AGE_SECONDS: ' 600 ',
+      CORS_ALLOWED_ORIGINS: 'https://game.example.test, https://admin.example.test:8443',
       UNRELATED: 'ignored',
     });
 
@@ -35,6 +42,7 @@ describe('loadConfig', () => {
       vkAppSecret: 'local-test-vk-secret',
       sessionTtlSeconds: 3600,
       vkLaunchMaxAgeSeconds: 600,
+      corsAllowedOrigins: ['https://game.example.test', 'https://admin.example.test:8443'],
     });
   });
 
@@ -48,6 +56,7 @@ describe('loadConfig', () => {
         VK_APP_SECRET: '  ',
         SESSION_TTL_SECONDS: ' ',
         VK_LAUNCH_MAX_AGE_SECONDS: ' ',
+        CORS_ALLOWED_ORIGINS: '   ',
       }),
     ).toEqual({
       host: '127.0.0.1',
@@ -57,7 +66,64 @@ describe('loadConfig', () => {
       vkAppSecret: null,
       sessionTtlSeconds: 2592000,
       vkLaunchMaxAgeSeconds: null,
+      corsAllowedOrigins: [],
     });
+  });
+
+  it('uses the documented loopback dev origin allowlist by default', () => {
+    expect(loadConfig({}).corsAllowedOrigins).toEqual([
+      'http://127.0.0.1:4173',
+      'http://localhost:4173',
+      'http://127.0.0.1:4174',
+      'http://localhost:4174',
+    ]);
+  });
+
+  it('normalizes explicit origins, trims entries and removes duplicates', () => {
+    expect(
+      loadConfig({
+        CORS_ALLOWED_ORIGINS:
+          ' HTTPS://Game.Example.Test , http://localhost:80 , https://example.com:443, https://game.example.test ',
+      }).corsAllowedOrigins,
+    ).toEqual(['https://game.example.test', 'http://localhost', 'https://example.com']);
+  });
+
+  it('accepts localhost without a port and IPv6 origins', () => {
+    expect(
+      loadConfig({ CORS_ALLOWED_ORIGINS: 'http://localhost,http://[::1]:4173' }).corsAllowedOrigins,
+    ).toEqual(['http://localhost', 'http://[::1]:4173']);
+  });
+
+  it.each([
+    '*',
+    'https://*.example.com',
+    'http://localhost:4173/path',
+    'http://localhost:4173/',
+    'https://user:do-not-print-me@game.example.com',
+    'ftp://game.example.com',
+    'javascript:alert(1)',
+    'file:///tmp/index.html',
+    'http://localhost:4173?x=1',
+    'http://localhost:4173#frag',
+    'not-an-origin',
+    'http://',
+    'http://localhost:99999',
+    'http://localhost:abc',
+    'http://localhost:',
+    'http://localhost:4173,,https://game.example.com',
+    'http://localhost:4173,',
+    ',https://game.example.com',
+    'http://localhost:4173 https://other.example',
+  ])('rejects invalid CORS_ALLOWED_ORIGINS %j without echoing credentials', (value) => {
+    let caught: unknown;
+    try {
+      loadConfig({ CORS_ALLOWED_ORIGINS: value });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConfigError);
+    expect((caught as Error).message).toMatch(/CORS_ALLOWED_ORIGINS/);
+    expect((caught as Error).message).not.toContain('do-not-print-me');
   });
 
   it.each(['0', 'abc', '-5', '1.5', '9007199254740993'])(

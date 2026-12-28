@@ -8,8 +8,9 @@
  * are plain full JSON at 15 Hz; only the server produces match_end/results.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
 import { performance } from 'node:perf_hooks';
+import type { Duplex } from 'node:stream';
 
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
@@ -64,6 +65,14 @@ export interface RealtimeGatewayOptions {
   readonly matchTicketService: MatchTicketService;
   /** Duel match results are applied through this repository (Postgres or InMemory). */
   readonly ratingRepository: RatingRepository;
+  /**
+   * Exact browser Origin allowlist for WebSocket upgrades, normally from
+   * CORS_ALLOWED_ORIGINS. Undefined preserves legacy behavior (no Origin check);
+   * an empty list rejects every browser Origin; a non-empty list requires an
+   * exact match when the upgrade request has an Origin header. Requests without
+   * Origin (Node clients, tests, server tools) are always allowed.
+   */
+  readonly allowedOrigins?: readonly string[];
   readonly path?: string;
   readonly authTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
@@ -150,6 +159,11 @@ function nonNegativeIntegerOption(value: number | undefined, fallback: number, n
     throw new RangeError(`${name} must be a non-negative safe integer`);
   }
   return resolved;
+}
+
+function rejectUpgrade(socket: Duplex, statusLine: string): void {
+  socket.on('error', () => undefined);
+  socket.end(`${statusLine}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
 function normalizePath(value: string | undefined): string {
@@ -247,10 +261,11 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   const connectionIdFactory = options.connectionIdFactory ?? (() => randomUUID());
   const roomIdFactory = options.roomIdFactory ?? (() => `room-${randomUUID()}`);
   const matchTicketService = options.matchTicketService;
+  const allowedOrigins =
+    options.allowedOrigins === undefined ? undefined : Object.freeze([...options.allowedOrigins]);
 
   const wss = new WebSocketServer({
-    server: options.server,
-    path,
+    noServer: true,
     maxPayload: maxFrameBytes,
     perMessageDeflate: false,
   });
@@ -265,6 +280,36 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   const finishingRooms = new Map<string, Promise<void>>();
   let kernelMatchIdCounter = 1;
   let closed = false;
+
+  const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    if (closed) {
+      rejectUpgrade(socket, 'HTTP/1.1 503 Service Unavailable');
+      return;
+    }
+    let pathname: string | null;
+    try {
+      pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      pathname = null;
+    }
+    if (pathname !== path) {
+      rejectUpgrade(socket, 'HTTP/1.1 404 Not Found');
+      return;
+    }
+    const originHeader = request.headers.origin;
+    if (
+      allowedOrigins !== undefined &&
+      typeof originHeader === 'string' &&
+      !allowedOrigins.includes(originHeader)
+    ) {
+      rejectUpgrade(socket, 'HTTP/1.1 403 Forbidden');
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  };
+  options.server.on('upgrade', handleUpgrade);
 
   const participantsOf = (room: Room): RoomParticipant[] =>
     [...room.members.values()].map((member, index) => ({
@@ -848,6 +893,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     close(): Promise<void> {
       if (closePromise !== null) return closePromise;
       closed = true;
+      options.server.off('upgrade', handleUpgrade);
       if (matchLoopTimer !== null) clearInterval(matchLoopTimer);
       clearInterval(heartbeat);
       for (const room of rooms.values()) clearFillTimer(room);

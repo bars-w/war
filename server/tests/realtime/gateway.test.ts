@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 
 import { describe, expect, it } from 'vitest';
-import type { ClientOptions } from 'ws';
+import { WebSocket, type ClientOptions } from 'ws';
 
 import { AuthService, type IssuedGuestAccount } from '../../src/auth/auth-service';
 import { InMemoryAuthRepository } from '../../src/auth/in-memory-auth-repository';
@@ -1441,6 +1441,106 @@ describe('WebSocket gateway: authoritative match runtime', () => {
           seedFactory: () => 7,
         },
       },
+    );
+  });
+});
+
+async function rejectedUpgradeStatus(wsUrl: string, options: ClientOptions): Promise<number> {
+  const socket = new WebSocket(wsUrl, options);
+  socket.on('error', () => {
+    // Expected for a rejected handshake; the HTTP status is observed below.
+  });
+  return new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.terminate();
+      reject(new Error('timed out waiting for rejected upgrade'));
+    }, 2000);
+    socket.once('unexpected-response', (_request, response) => {
+      clearTimeout(timer);
+      const status = response.statusCode ?? 0;
+      response.resume();
+      resolve(status);
+    });
+    socket.once('open', () => {
+      clearTimeout(timer);
+      socket.terminate();
+      reject(new Error('upgrade unexpectedly opened'));
+    });
+  });
+}
+
+describe('WebSocket gateway: Origin allowlist', () => {
+  const originAllowlist = ['http://127.0.0.1:4173', 'https://game.example.test'];
+
+  it('accepts exact allowed Origin values, Origin via headers, and no-Origin clients', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const viaOrigin = await app.createGuest();
+        const first = await app.connectGuest(viaOrigin, DUEL_KEYBOARD, {
+          origin: 'http://127.0.0.1:4173',
+        });
+        first.client.sendJson({ type: 'ping' });
+        expect(await first.client.nextType('pong')).toEqual({ type: 'pong' });
+
+        const viaHeaders = await app.createGuest();
+        const second = await app.connectGuest(viaHeaders, DUEL_KEYBOARD, {
+          headers: { Origin: 'https://game.example.test' },
+        });
+        second.client.sendJson({ type: 'ping' });
+        expect(await second.client.nextType('pong')).toEqual({ type: 'pong' });
+
+        const noOrigin = await app.createGuest();
+        const third = await app.connectGuest(noOrigin, DUEL_KEYBOARD);
+        third.client.sendJson({ type: 'ping' });
+        expect(await third.client.nextType('pong')).toEqual({ type: 'pong' });
+      },
+      { gateway: { allowedOrigins: originAllowlist } },
+    );
+  });
+
+  it('rejects disallowed Origin on upgrade with HTTP 403 before auth and does not consume the ticket', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guest = await app.createGuest();
+        const ticket = await app.issueTicket(guest.token, DUEL_KEYBOARD);
+
+        expect(await rejectedUpgradeStatus(app.wsUrl, { origin: 'https://evil.example.test' })).toBe(403);
+        expect(
+          await rejectedUpgradeStatus(app.wsUrl, { headers: { Origin: 'https://evil.example.test' } }),
+        ).toBe(403);
+        expect(await rejectedUpgradeStatus(app.wsUrl, { origin: 'http://localhost:4173' })).toBe(403);
+        expect(await rejectedUpgradeStatus(app.wsUrl, { origin: 'http://127.0.0.1:4173.evil.test' })).toBe(
+          403,
+        );
+        // The rejected attempt never opened a WebSocket, so the ticket is still unredeemed.
+        const client = await app.connect();
+        client.sendJson({ type: 'auth', ticket });
+        expect((await client.nextType('welcome')).playerId).toBe(guest.playerId);
+      },
+      { gateway: { allowedOrigins: originAllowlist } },
+    );
+  });
+
+  it('keeps legacy behavior when allowedOrigins is omitted, and rejects every Origin when given an empty list', async () => {
+    await withRealtimeApp(async (app) => {
+      const guest = await app.createGuest();
+      const legacy = await app.connectGuest(guest, DUEL_KEYBOARD, {
+        origin: 'https://any.example.test',
+      });
+      legacy.client.sendJson({ type: 'ping' });
+      expect(await legacy.client.nextType('pong')).toEqual({ type: 'pong' });
+    });
+
+    await withRealtimeApp(
+      async (app) => {
+        const guest = await app.createGuest();
+        const ticket = await app.issueTicket(guest.token, DUEL_KEYBOARD);
+        expect(await rejectedUpgradeStatus(app.wsUrl, { origin: 'http://127.0.0.1:4173' })).toBe(403);
+        const noOrigin = await app.connect();
+        noOrigin.sendJson({ type: 'auth', ticket });
+        expect((await noOrigin.nextType('welcome')).playerId).toBe(guest.playerId);
+      },
+      { gateway: { allowedOrigins: [] } },
     );
   });
 });

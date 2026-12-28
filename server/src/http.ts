@@ -30,9 +30,17 @@ export interface HttpServerDependencies {
   readonly readinessCheck: () => ReadinessStatus | Promise<ReadinessStatus>;
   readonly auth?: HttpAuthDependencies;
   readonly matchTickets?: MatchTicketService;
+  /**
+   * Exact browser Origins allowed by CORS. Omitted/empty disables CORS headers
+   * and preflight handling; requests without Origin work in either mode.
+   */
+  readonly corsAllowedOrigins?: readonly string[];
 }
 
 export const MAX_AUTH_BODY_BYTES = 16 * 1024;
+export const CORS_ALLOW_METHODS = 'GET,POST,OPTIONS';
+export const CORS_ALLOW_HEADERS = 'Authorization,Content-Type';
+export const CORS_MAX_AGE_SECONDS = 600;
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -93,6 +101,38 @@ function sendNoContent(response: ServerResponse): void {
 
 function sendUnauthorized(response: ServerResponse): void {
   sendJson(response, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
+}
+
+interface CorsState {
+  readonly configured: boolean;
+  readonly originPresent: boolean;
+  readonly allowed: boolean;
+}
+
+function applyCorsHeaders(
+  request: IncomingMessage,
+  response: ServerResponse,
+  allowedOrigins: readonly string[],
+): CorsState {
+  const configured = allowedOrigins.length > 0;
+  const originHeader = request.headers.origin;
+  const originPresent = typeof originHeader === 'string';
+  const origin = originHeader ?? '';
+  const allowed = configured && originPresent && allowedOrigins.includes(origin);
+  if (configured) response.setHeader('Vary', 'Origin');
+  if (allowed) {
+    response.setHeader('Access-Control-Allow-Origin', origin);
+    response.setHeader('Access-Control-Allow-Methods', CORS_ALLOW_METHODS);
+    response.setHeader('Access-Control-Allow-Headers', CORS_ALLOW_HEADERS);
+    response.setHeader('Access-Control-Max-Age', String(CORS_MAX_AGE_SECONDS));
+  }
+  return { configured, originPresent, allowed };
+}
+
+function sendPreflight(response: ServerResponse): void {
+  if (response.headersSent || response.writableEnded) return;
+  response.writeHead(204, { 'X-Content-Type-Options': 'nosniff' });
+  response.end();
 }
 
 function requestPathname(request: IncomingMessage): string | null {
@@ -364,6 +404,7 @@ async function handleRequest(
   response: ServerResponse,
   dependencies: HttpServerDependencies,
 ): Promise<void> {
+  const cors = applyCorsHeaders(request, response, dependencies.corsAllowedOrigins ?? []);
   const pathname = requestPathname(request);
   if (pathname === null) {
     sendJson(response, 400, { error: 'bad_request' });
@@ -373,6 +414,15 @@ async function handleRequest(
   if (requiredMethod === undefined) {
     request.resume();
     sendJson(response, 404, { error: 'not_found' });
+    return;
+  }
+  if (request.method === 'OPTIONS' && cors.configured && cors.originPresent) {
+    request.resume();
+    if (cors.allowed) {
+      sendPreflight(response);
+    } else {
+      sendJson(response, 403, { error: 'origin_not_allowed' });
+    }
     return;
   }
   if (request.method !== requiredMethod) {

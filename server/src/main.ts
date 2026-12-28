@@ -91,6 +91,7 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     readinessCheck,
     auth,
     matchTickets: ticketService ?? undefined,
+    corsAllowedOrigins: config.corsAllowedOrigins,
   });
   const closePool = async (): Promise<void> => {
     if (pool === null) return;
@@ -135,6 +136,7 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
         authService: auth.authService,
         matchTicketService: ticketService,
         ratingRepository,
+        allowedOrigins: config.corsAllowedOrigins,
       });
     }
   } catch (error) {

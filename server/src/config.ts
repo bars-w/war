@@ -21,11 +21,25 @@ export interface ServerConfig {
    * the policy: official VK docs describe no TTL for the launch signature.
    */
   readonly vkLaunchMaxAgeSeconds: number | null;
+  /**
+   * Exact browser Origins allowed for HTTP CORS and WebSocket upgrades.
+   * Empty means browser cross-origin access is disabled (no CORS headers and
+   * no browser WebSocket Origin accepted); requests without Origin still work.
+   */
+  readonly corsAllowedOrigins: readonly string[];
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 8787;
 export const DEFAULT_SESSION_TTL_SECONDS = 2_592_000;
+
+/** Local Vite/web development origins only. Production must set CORS_ALLOWED_ORIGINS explicitly. */
+export const DEFAULT_CORS_ALLOWED_ORIGINS: readonly string[] = Object.freeze([
+  'http://127.0.0.1:4173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4174',
+  'http://localhost:4174',
+]);
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -99,9 +113,42 @@ function parseAppSecret(raw: string | undefined): string | null {
   return value === '' ? null : value;
 }
 
+const EXACT_ORIGIN_PATTERN = /^https?:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/i;
+const CORS_ERROR_MESSAGE =
+  'CORS_ALLOWED_ORIGINS must be a comma-separated list of exact http(s) origins without paths, credentials, queries, fragments or wildcards';
+
+function parseCorsAllowedOrigins(raw: string | undefined): readonly string[] {
+  if (raw === undefined) return [...DEFAULT_CORS_ALLOWED_ORIGINS];
+  if (raw.trim() === '') return [];
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw.split(',')) {
+    const candidate = entry.trim();
+    if (candidate === '' || !EXACT_ORIGIN_PATTERN.test(candidate)) {
+      throw new ConfigError(CORS_ERROR_MESSAGE);
+    }
+    let origin: string;
+    try {
+      const url = new URL(candidate);
+      origin = url.origin;
+    } catch {
+      throw new ConfigError(CORS_ERROR_MESSAGE);
+    }
+    if (origin === 'null' || !origin.startsWith('http')) {
+      throw new ConfigError(CORS_ERROR_MESSAGE);
+    }
+    if (!seen.has(origin)) {
+      seen.add(origin);
+      normalized.push(origin);
+    }
+  }
+  return Object.freeze(normalized);
+}
+
 /**
- * Reads HOST, PORT, DATABASE_URL, VK_APP_ID, VK_APP_SECRET, SESSION_TTL_SECONDS
- * and VK_LAUNCH_MAX_AGE_SECONDS. Never echoes secret values in errors.
+ * Reads HOST, PORT, DATABASE_URL, VK_APP_ID, VK_APP_SECRET, SESSION_TTL_SECONDS,
+ * VK_LAUNCH_MAX_AGE_SECONDS and CORS_ALLOWED_ORIGINS. Never echoes secret
+ * values or the rejected CORS list in errors.
  */
 export function loadConfig(env: ServerEnv = process.env): ServerConfig {
   const rawHost = env.HOST;
@@ -114,5 +161,6 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
     vkAppSecret: parseAppSecret(env.VK_APP_SECRET),
     sessionTtlSeconds: parseSessionTtl(env.SESSION_TTL_SECONDS),
     vkLaunchMaxAgeSeconds: parseLaunchMaxAge(env.VK_LAUNCH_MAX_AGE_SECONDS),
+    corsAllowedOrigins: parseCorsAllowedOrigins(env.CORS_ALLOWED_ORIGINS),
   };
 }
