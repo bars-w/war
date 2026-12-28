@@ -29,13 +29,14 @@ import type {
   TrialRun,
   View,
 } from '../battle/match/model';
-import {
-  BASE_VIEW,
-  FIELD_H,
-  FIELD_W,
-  follow as followCamera,
-  type CameraTarget,
-} from '../battle/physics/camera';
+import { follow as followCamera, type CameraTarget } from '../battle/physics/camera';
+
+// Presentation-only camera defaults. Kept local so the online view does not
+// depend on internal constants of the battle camera module (which the offline
+// camera refactor may move or rename without changing the network protocol).
+const BASE_VIEW = Object.freeze({ X: 0, Y: 482, zoom: 2.05 });
+const FIELD_W = 1280;
+const FIELD_H = 720;
 
 const STATUS_EFFECTS: readonly StatusEffect[] = [
   'defense',

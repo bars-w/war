@@ -731,4 +731,218 @@ describe('OnlineMatchPlayback', () => {
     expect(failed.end).toBeNull();
     failed.dispose();
   });
+
+  it('interpolates presentation motion between confirmed snapshots while taking HUD fields from the newer edge', () => {
+    const fake = new FakePlaybackClient();
+    const firstFighters = BASE.fighters.map((fighter, index) =>
+      index === 1
+        ? {
+            ...fighter,
+            x: 4400,
+            y: 700,
+            vx: 100,
+            vy: 0,
+            angle: 0.2,
+            hp: 100,
+            shield: 80,
+            ammo: fighter.ammo.map(() => 30),
+          }
+        : { ...fighter },
+    );
+    const secondFighters = firstFighters.map((fighter, index) =>
+      index === 1
+        ? {
+            ...fighter,
+            x: 4300,
+            y: 680,
+            vx: 300,
+            vy: -20,
+            angle: 0.4,
+            hp: 55,
+            shield: 20,
+            ammo: fighter.ammo.map(() => 8),
+          }
+        : fighter,
+    );
+    const first = snapshotAt(10, undefined, undefined, { score: [0, 0], fighters: firstFighters });
+    const second = snapshotAt(16, undefined, undefined, { score: [2, 1], fighters: secondFighters });
+    fake.emitNext(liveState(snapshotMessage(MATCH, 1, 10, first)));
+    const playback = new OnlineMatchPlayback(fake);
+    expect(playback.snapshot.p.x).toBe(4400);
+
+    playback.step(0.05, {});
+    expect(playback.snapshot.p.x).toBe(4400);
+    expect(playback.snapshot.p.hp).toBe(100);
+
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 16, second) });
+    expect(playback.snapshot.p.x).toBe(4400);
+    expect(playback.snapshot.p.hp).toBe(100);
+
+    playback.step(0.075, {});
+    const mid = playback.snapshot;
+    expect(mid.p.x).toBe(4350);
+    expect(mid.p.y).toBe(690);
+    expect(mid.p.u).toBeCloseTo(200, 10);
+    expect(mid.p.v).toBeCloseTo(-10, 10);
+    expect(mid.p.ang).toBeCloseTo(0.3, 10);
+    expect(mid.p.hp).toBe(55);
+    expect(mid.p.shield).toBe(20);
+    expect(mid.p.ammo).toEqual(secondFighters[1]?.ammo);
+    expect(mid.score).toEqual([2, 1]);
+    expect(mid.t).toBe(second.time);
+    expect([mid.X, mid.Y, mid.zoom].every(Number.isFinite)).toBe(true);
+    expect(mid.p.x).toBeGreaterThanOrEqual(mid.X);
+    expect(mid.p.x).toBeLessThanOrEqual(mid.X + 1280 / mid.zoom);
+
+    playback.step(0.1, {});
+    expect(playback.snapshot.p.x).toBe(4300);
+    expect(playback.snapshot.p.u).toBe(300);
+    expect(playback.snapshot.p.ang).toBeCloseTo(0.4, 10);
+    expect(playback.snapshot.p.hp).toBe(55);
+    playback.dispose();
+  });
+
+  it('keeps the match_end finalSnapshot exact while interpolation is active', () => {
+    const fake = new FakePlaybackClient();
+    const first = snapshotAt(10, undefined, 4400, { score: [0, 0] });
+    const second = snapshotAt(16, undefined, 4300, { score: [1, 0] });
+    fake.emitNext(liveState(snapshotMessage(MATCH, 1, 10, first)));
+    const playback = new OnlineMatchPlayback(fake);
+    playback.step(0.05, {});
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 16, second) });
+    playback.step(0.075, {});
+    expect(playback.snapshot.p.x).toBe(4350);
+
+    const finalSnapshot = snapshotAt(90, 1500, 3100, {
+      finished: true,
+      phase: 3,
+      time: 0,
+      score: [5, 1],
+    });
+    const endMessage = matchEndMessage(MATCH, finalSnapshot);
+    fake.emit({ status: 'ended', snapshot: snapshotMessage(MATCH, 2, 16, second), matchEnd: endMessage });
+    expect(playback.finished).toBe(true);
+    expect(playback.end).toBe(endMessage);
+    expect(playback.snapshot.p.x).toBe(3100);
+    expect(playback.snapshot.score).toEqual([5, 1]);
+    expect(playback.snapshot.t).toBe(0);
+    expect(playback.snapshot.mode).toBe(3);
+
+    playback.step(0.2, { jump: true, fire: true });
+    expect(playback.snapshot.p.x).toBe(3100);
+    expect(playback.snapshot.score).toEqual([5, 1]);
+    playback.dispose();
+  });
+
+  it('freezes interpolation while reconnecting and resumes from a fresh confirmed snapshot', () => {
+    let nowMs = 0;
+    const fake = new FakePlaybackClient();
+    const first = snapshotAt(10, undefined, 4400, { score: [0, 0] });
+    const second = snapshotAt(16, undefined, 4300, { score: [1, 0] });
+    fake.emitNext(liveState(snapshotMessage(MATCH, 1, 10, first)));
+    const playback = new OnlineMatchPlayback(fake, { interpolation: { nowMs: () => nowMs } });
+
+    nowMs = 60;
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 16, second) });
+    nowMs = 130;
+    playback.step(STEP, { mx: 800, my: 300 });
+    const frozen = playback.snapshot;
+    expect(frozen.p.x).toBe(4350);
+    const sendsBeforeReconnect = fake.sendCalls;
+
+    fake.emit({
+      reconnecting: true,
+      reconnectDeadlineAt: 11_000,
+      resumeAttempt: 1,
+      status: 'in-match',
+      snapshot: snapshotMessage(MATCH, 2, 16, second),
+    });
+    nowMs = 400;
+    playback.step(STEP, { jump: true, K: { KeyD: true } });
+    expect(playback.snapshot).toBe(frozen);
+    expect(playback.snapshot.p.x).toBe(4350);
+    expect(fake.sendCalls).toBe(sendsBeforeReconnect);
+
+    const resumed = snapshotAt(24, 170, 4200, { score: [1, 0] });
+    fake.emit({
+      status: 'in-match',
+      snapshot: snapshotMessage(MATCH, 4, 24, resumed),
+      selfSeat: 1,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+    });
+    expect(playback.status).toBe('live');
+    expect(playback.snapshot.p.x).toBe(4200);
+    expect(playback.snapshot.t).toBe(resumed.time);
+    expect([playback.snapshot.X, playback.snapshot.Y, playback.snapshot.zoom].every(Number.isFinite)).toBe(
+      true,
+    );
+
+    nowMs = 460;
+    playback.step(STEP, { K: { KeyD: true } });
+    expect(playback.snapshot.p.x).toBe(4200);
+    expect(fake.sendCalls).toBe(sendsBeforeReconnect + 1);
+    playback.dispose();
+  });
+
+  it('ignores out-of-order or stale-tick snapshot messages', () => {
+    const fake = new FakePlaybackClient();
+    const current = snapshotAt(20, undefined, 4400);
+    fake.emitNext(liveState(snapshotMessage(MATCH, 2, 20, current)));
+    const playback = new OnlineMatchPlayback(fake);
+    expect(playback.snapshot.p.x).toBe(4400);
+
+    fake.emit({ snapshot: snapshotMessage(MATCH, 1, 10, snapshotAt(10, undefined, 9999)) });
+    expect(playback.snapshot.p.x).toBe(4400);
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 19, snapshotAt(19, undefined, 9998)) });
+    expect(playback.snapshot.p.x).toBe(4400);
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 20, snapshotAt(20, undefined, 9997)) });
+    expect(playback.snapshot.p.x).toBe(4400);
+
+    const next = snapshotAt(30, undefined, 4300);
+    fake.emit({ snapshot: snapshotMessage(MATCH, 3, 30, next) });
+    expect(playback.snapshot.p.x).toBe(4300);
+    expect(playback.snapshot.t).toBe(next.time);
+    playback.dispose();
+  });
+
+  it('clears interpolation state on a new match and honours the disabled option', () => {
+    const fake = new FakePlaybackClient();
+    const first = snapshotAt(10, undefined, 4400, { score: [0, 0] });
+    const second = snapshotAt(16, undefined, 4300, { score: [1, 0] });
+    fake.emitNext(liveState(snapshotMessage(MATCH, 1, 10, first)));
+    const playback = new OnlineMatchPlayback(fake);
+    playback.step(0.05, {});
+    fake.emit({ snapshot: snapshotMessage(MATCH, 2, 16, second) });
+    playback.step(0.075, {});
+    expect(playback.snapshot.p.x).toBe(4350);
+
+    fake.emit({
+      status: 'in-match',
+      match: matchStart('match-2'),
+      snapshot: null,
+      selfSeat: 1,
+      matchEnd: null,
+      matchAborted: null,
+    });
+    expect(playback.status).toBe('live');
+    const freshMatchSnapshot = snapshotAt(3, 170, 4420);
+    fake.emit({ snapshot: snapshotMessage('match-2', 1, 3, freshMatchSnapshot) });
+    expect(playback.snapshot.p.x).toBe(4420);
+    expect(playback.snapshot.t).toBe(freshMatchSnapshot.time);
+
+    fake.emit({ snapshot: snapshotMessage(MATCH, 9, 99, snapshotAt(99, 1400, 9999)) });
+    expect(playback.snapshot.p.x).toBe(4420);
+    playback.dispose();
+
+    const legacyClient = new FakePlaybackClient();
+    const legacyFirst = snapshotAt(10, undefined, 4400);
+    legacyClient.emitNext(liveState(snapshotMessage(MATCH, 1, 10, legacyFirst)));
+    const legacy = new OnlineMatchPlayback(legacyClient, { interpolation: false });
+    legacy.step(STEP, {});
+    legacyClient.emit({ snapshot: snapshotMessage(MATCH, 2, 16, snapshotAt(16, undefined, 4300)) });
+    expect(legacy.snapshot.p.x).toBe(4300);
+    legacy.dispose();
+  });
 });

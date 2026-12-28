@@ -2,6 +2,7 @@ import type { KernelSnapshot, SeatInput } from '../battle/kernel/match-kernel';
 import type { MatchCommand, MatchState } from '../battle/match/model';
 import { mapCommandToSeatInput } from './input-intent';
 import type { OnlineErrorInfo, OnlineMatchState, SendInputResult } from './online-match-client';
+import { InterpolationBuffer, type InterpolationBufferOptions } from './interpolation';
 import { SEAT_INPUT_BOOLEAN_KEYS, type MatchEndMessage, type SnapshotMessage } from './protocol';
 import {
   RemoteCamera,
@@ -27,6 +28,12 @@ export interface OnlineMatchPlaybackOptions {
   readonly localSeat?: number | null;
   /** Shared camera instance or initial camera values. Reset for each new match. */
   readonly camera?: RemoteCamera | RemoteCameraSource;
+  /**
+   * Presentation-only interpolation between confirmed snapshots. Enabled by
+   * default with a 100 ms delay; pass `false` to show confirmed snapshots
+   * immediately without blending.
+   */
+  readonly interpolation?: false | InterpolationBufferOptions;
 }
 
 export type OnlinePlaybackStatus =
@@ -86,16 +93,18 @@ interface PendingFrame {
  * UI-agnostic adapter that turns authoritative network snapshots and local
  * commands into the same `snapshot` / `step` / `finished` surface the local
  * battle system exposes. It never runs `createMatch`, a kernel or a second
- * simulation clock: snapshots are projected on arrival, camera damping runs
- * in `step`, and inputs are sent through `OnlineMatchClient.sendInput`, which
- * owns the throttle. A throttled sample keeps its edge flags queued until the
- * client accepts a later sample. One-shot booleans are latched until sent so
- * a short deploy/ability/fire tap cannot vanish between 30 Hz sends.
+ * simulation clock: confirmed snapshots are blended for presentation only,
+ * camera damping runs in `step`, and inputs are sent through
+ * `OnlineMatchClient.sendInput`, which owns the throttle. A throttled sample
+ * keeps its edge flags queued until the client accepts a later sample.
+ * One-shot booleans are latched until sent so a short deploy/ability/fire tap
+ * cannot vanish between 30 Hz sends.
  */
 export class OnlineMatchPlayback {
   private readonly client: OnlineMatchPlaybackClient;
   private readonly fixedLocalSeat: number | null;
   private readonly unsubscribe: () => void;
+  private readonly interpolation: InterpolationBuffer | null;
   readonly camera: RemoteCamera;
 
   private view: RemoteMatchView;
@@ -111,6 +120,8 @@ export class OnlineMatchPlayback {
   private lastAppliedSeq: number | null = null;
   private lastAppliedTick: number | null = null;
   private lastKernelSnapshot: KernelSnapshot | null = null;
+  private lastPresentedSnapshot: KernelSnapshot | null = null;
+  private reconnectFrozen = false;
   private projectedSeat = 0;
   private lastStateRef: OnlineMatchState | null = null;
   private sendBlocked = false;
@@ -129,6 +140,8 @@ export class OnlineMatchPlayback {
     const fixed = options.localSeat;
     this.fixedLocalSeat = typeof fixed === 'number' && Number.isInteger(fixed) && fixed >= 0 ? fixed : null;
     this.camera = options.camera instanceof RemoteCamera ? options.camera : new RemoteCamera(options.camera);
+    this.interpolation =
+      options.interpolation === false ? null : new InterpolationBuffer(options.interpolation ?? {});
     this.projectedSeat = this.projectedSeatValue();
     this.view = createStandbyRemoteView(this.projectedSeat, this.camera);
     this.unsubscribe = client.subscribe(() => {
@@ -137,8 +150,11 @@ export class OnlineMatchPlayback {
     this.syncFromState();
   }
 
-  /** Latest projected view; replace object identity changes on every new snapshot. */
+  /** Latest projected view; object identity changes when the presented snapshot changes. */
   get snapshot(): Readonly<MatchState> {
+    if (!this.disposed && this.phase === 'live' && this.client.state.reconnecting !== true) {
+      this.refreshPresentation();
+    }
     return this.view;
   }
 
@@ -170,9 +186,10 @@ export class OnlineMatchPlayback {
 
   /**
    * Advance presentation for one fixed tick and try to send the merged input
-   * sample. `dtSeconds` only feeds camera damping; it never advances match
-   * time or positions. Without an accepted `match_end`/active match this is a
-   * no-op. After `dispose()` it is a no-op as well.
+   * sample. `dtSeconds` feeds the presentation interpolation clock and camera
+   * damping; it never advances match time, authoritative values or simulated
+   * positions. Without an active match this is a no-op, and after `dispose()`
+   * it is a no-op as well.
    */
   step(dtSeconds: number, command?: MatchCommand): void {
     if (this.disposed) return;
@@ -183,6 +200,11 @@ export class OnlineMatchPlayback {
     // Transport recovery keeps the last authoritative projection on screen and
     // sends no input until `match_resumed` clears the reconnect flag.
     if (state.reconnecting === true) return;
+
+    if (Number.isFinite(dtSeconds) && dtSeconds > 0) {
+      this.interpolation?.advance(dtSeconds * 1000);
+    }
+    this.refreshPresentation();
 
     const aim = aimFromCommand(command);
     this.lastAim = aim;
@@ -227,6 +249,7 @@ export class OnlineMatchPlayback {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.interpolation?.clear();
     this.clearPendingInput();
     try {
       this.unsubscribe();
@@ -256,7 +279,9 @@ export class OnlineMatchPlayback {
       if (this.endPayload === null) {
         this.endPayload = state.matchEnd;
         this.phase = 'finished';
+        this.reconnectFrozen = false;
         this.clearPendingInput();
+        this.interpolation?.clear();
         this.applyProjection(state.matchEnd.finalSnapshot);
       }
       return;
@@ -265,11 +290,15 @@ export class OnlineMatchPlayback {
 
     if (state.status === 'failed') {
       this.phase = 'failed';
+      this.reconnectFrozen = false;
+      this.interpolation?.clear();
       this.clearPendingInput();
       return;
     }
     if (state.matchAborted !== null) {
       this.phase = 'aborted';
+      this.reconnectFrozen = false;
+      this.interpolation?.clear();
       this.clearPendingInput();
       return;
     }
@@ -283,10 +312,23 @@ export class OnlineMatchPlayback {
     if (state.status === 'in-match' && state.match !== null) {
       this.phase = 'live';
       this.everLive = true;
+      if (state.reconnecting === true) {
+        if (!this.reconnectFrozen) {
+          this.reconnectFrozen = true;
+          this.interpolation?.clear();
+        }
+        return;
+      }
+      if (this.reconnectFrozen) {
+        this.reconnectFrozen = false;
+        this.lastPresentedSnapshot = null;
+        this.awaitingFirstSnapshot = true;
+      }
       const seat = this.projectedSeatValue();
       if (seat !== this.projectedSeat && this.lastKernelSnapshot !== null) {
         this.projectedSeat = seat;
-        this.view = projectRemoteSnapshot(this.lastKernelSnapshot, {
+        const source = this.lastPresentedSnapshot ?? this.lastKernelSnapshot;
+        this.view = projectRemoteSnapshot(source, {
           localSeat: seat,
           camera: this.camera,
           previousView: this.view,
@@ -295,17 +337,20 @@ export class OnlineMatchPlayback {
       }
       const message = state.snapshot;
       if (message !== null && this.isNewSnapshot(message)) {
-        this.applyProjection(message.snapshot);
-        this.lastAppliedMessage = message;
-        this.lastAppliedSnapshot = message.snapshot;
-        this.lastAppliedSeq = message.seq;
-        this.lastAppliedTick = message.tick;
+        if (this.acceptSnapshot(message)) {
+          this.lastAppliedMessage = message;
+          this.lastAppliedSnapshot = message.snapshot;
+          this.lastAppliedSeq = message.seq;
+          this.lastAppliedTick = message.tick;
+        }
       }
       return;
     }
 
     if (this.everLive) this.phase = 'disconnected';
     else this.phase = 'idle';
+    this.reconnectFrozen = false;
+    this.interpolation?.clear();
     this.clearPendingInput();
   }
 
@@ -322,6 +367,9 @@ export class OnlineMatchPlayback {
     this.lastAppliedSeq = null;
     this.lastAppliedTick = null;
     this.lastKernelSnapshot = null;
+    this.lastPresentedSnapshot = null;
+    this.reconnectFrozen = false;
+    this.interpolation?.clear();
     this.lastAim = {};
     this.sendBlocked = false;
     this.clearPendingInput();
@@ -331,6 +379,9 @@ export class OnlineMatchPlayback {
   }
 
   private isNewSnapshot(message: SnapshotMessage): boolean {
+    if (message.matchId !== this.trackedMatchId) return false;
+    if (this.lastAppliedSeq !== null && message.seq < this.lastAppliedSeq) return false;
+    if (this.lastAppliedTick !== null && message.tick <= this.lastAppliedTick) return false;
     return (
       message !== this.lastAppliedMessage ||
       message.snapshot !== this.lastAppliedSnapshot ||
@@ -339,7 +390,26 @@ export class OnlineMatchPlayback {
     );
   }
 
+  private acceptSnapshot(message: SnapshotMessage): boolean {
+    if (this.interpolation === null) {
+      this.applyProjection(message.snapshot);
+      return true;
+    }
+    if (!this.interpolation.push(message.snapshot)) return false;
+    this.lastKernelSnapshot = message.snapshot;
+    this.refreshPresentation();
+    return true;
+  }
+
   private applyProjection(snapshot: KernelSnapshot): void {
+    this.lastKernelSnapshot = snapshot;
+    this.lastPresentedSnapshot = snapshot;
+    this.projectPresentedSnapshot();
+  }
+
+  private projectPresentedSnapshot(): void {
+    const snapshot = this.lastPresentedSnapshot;
+    if (snapshot === null) return;
     const seat = this.projectedSeatValue();
     this.projectedSeat = seat;
     this.view = projectRemoteSnapshot(snapshot, {
@@ -351,7 +421,15 @@ export class OnlineMatchPlayback {
       this.snapCameraToCurrentLocal();
       this.awaitingFirstSnapshot = false;
     }
-    this.lastKernelSnapshot = snapshot;
+  }
+
+  private refreshPresentation(): void {
+    if (this.interpolation === null || this.phase !== 'live') return;
+    if (this.client.state.reconnecting === true) return;
+    const sampled = this.interpolation.sampleNow();
+    if (sampled === null || sampled === this.lastPresentedSnapshot) return;
+    this.lastPresentedSnapshot = sampled;
+    this.projectPresentedSnapshot();
   }
 
   private snapCameraToCurrentLocal(): void {
