@@ -205,7 +205,12 @@ function normalizeHero(value: number): number {
 }
 
 function normalizeRole(value: number): number {
-  return Number.isInteger(value) ? value : -1;
+  // The server snapshot currently carries role -1 for a free/legacy human
+  // seat (the roster does not bind a class yet). Rendering that sentinel
+  // would label every remote player as "Без класса (архив)" and hide class
+  // reads; use the assault slot as the same deterministic visual fallback
+  // already used for the weapon/device stand-in. Bots keep roles 0..4.
+  return Number.isInteger(value) && value >= 0 && value <= 4 ? value : 0;
 }
 
 /**

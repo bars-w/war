@@ -126,7 +126,8 @@ describe('projectRemoteSnapshot', () => {
       expect(fighter.name).toBe(source.name);
       expect(fighter.r).toBe(source.team);
       expect(fighter.h).toBe(source.hero);
-      expect(fighter.role).toBe(source.role);
+      const expectedRole = source.role >= 0 && source.role <= 4 ? source.role : 0;
+      expect(fighter.role).toBe(expectedRole);
       expect(fighter.x).toBe(source.x);
       expect(fighter.y).toBe(source.y);
       expect(fighter.u).toBe(source.vx);

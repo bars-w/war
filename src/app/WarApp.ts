@@ -1,11 +1,13 @@
 import { PauseState, type PauseReason } from '../core/PauseState';
 import { Rng } from '../core/Rng';
 import { required } from '../features/battle/match/model';
+import type { MatchState } from '../features/battle/match/model';
 import { CampaignDirector } from '../features/campaign/director';
 import { requireCampaignMission } from '../features/campaign/campaign';
 import type { CampaignFeedback } from '../features/campaign/campaign.types';
 import type { BattleSystem } from '../features/battle/battle.system';
 import type { HangarUI } from '../ui/components/ui.types';
+import type { OnlineNoticeView } from '../ui/components/ui.types';
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewDraw, ViewState } from './GameView.types';
 import {
@@ -16,6 +18,7 @@ import {
   resultCue,
 } from './WarApp.state';
 import type { WarAppDeps, WarInputBinding, WarLoop } from './WarApp.types';
+import { OnlineController, type OnlineMatchSession, type OnlineMatchTerminal } from './online-controller';
 
 /**
  * Application runtime: owns the phase/token state, hangar and battle lifetimes,
@@ -43,6 +46,9 @@ export class WarApp {
   private lost = false;
   private disposed = false;
   private initPromise: Promise<void> | undefined;
+  private online: OnlineController | undefined;
+  private onlineMatch: OnlineMatchSession | undefined;
+  private onlinePending: OnlineMatchSession | undefined;
 
   constructor(deps: WarAppDeps) {
     this.deps = deps;
@@ -112,6 +118,21 @@ export class WarApp {
     } catch (error: unknown) {
       console.error(error);
     }
+    this.onlinePending = undefined;
+    const onlineMatch = this.onlineMatch;
+    this.onlineMatch = undefined;
+    try {
+      onlineMatch?.playback.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    const online = this.online;
+    this.online = undefined;
+    try {
+      online?.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
     const ui = this.ui;
     this.ui = undefined;
     try {
@@ -164,6 +185,21 @@ export class WarApp {
         now: () => this.deps.now(),
         random: () => careerRandom.next(),
       });
+      if (this.deps.online) {
+        const onlineDeps = this.deps.online;
+        this.online = new OnlineController({
+          ...onlineDeps,
+          storage: this.deps.platform.storage,
+          host: {
+            onMatchStart: (session) => {
+              void this.beginOnlineMatch(session);
+            },
+            onMatchTerminal: (session, terminal) => {
+              this.onlineTerminal(session, terminal);
+            },
+          },
+        });
+      }
       this.ui = this.deps.createHangar({
         play: (kind, campaignMissionId) => {
           void this.play(kind, campaignMissionId);
@@ -182,6 +218,7 @@ export class WarApp {
         onPreview: () => {
           void this.onPreview();
         },
+        online: this.online,
       });
       this.subscriptions.push(
         dom.onPosesClick(() => {
@@ -242,6 +279,14 @@ export class WarApp {
     this.deps.audio.audioScene('lobby');
     this.state.enterMenu();
     this.inputs.commands.clear();
+    this.accumulator.reset();
+    this.onlinePending = undefined;
+    this.onlineMatch = undefined;
+    try {
+      this.online?.abandon();
+    } catch (error: unknown) {
+      console.error(error);
+    }
     required(this.ui, 'hangar UI').lobby();
   }
 
@@ -251,9 +296,14 @@ export class WarApp {
     this.deps.audio.audioScene('pause');
     this.inputs.commands.clear();
     const mission = this.director?.mission;
+    const onlineMatch = this.onlineMatch;
+    const trial = onlineMatch
+      ? (onlineMatch.playback.snapshot.trial ?? null)
+      : required(this.match, 'match').snapshot.trial;
     required(this.ui, 'hangar UI').pause(
-      required(this.match, 'match').snapshot.trial,
+      trial,
       mission ? { title: mission.title, goal: mission.goal, log: this.director?.log ?? [] } : undefined,
+      Boolean(onlineMatch),
     );
   }
 
@@ -264,9 +314,12 @@ export class WarApp {
       if (key === 'Enter' || key === 'Escape') this.resume();
       return;
     }
-    if (mode === 'match' && key === 'KeyT' && required(this.match, 'match').snapshot.trial) {
-      void this.play('trial');
-      return;
+    if (mode === 'match' && key === 'KeyT') {
+      const trial = this.onlineMatch ? this.onlineMatch.playback.snapshot.trial : this.match?.snapshot.trial;
+      if (trial) {
+        void this.play('trial');
+        return;
+      }
     }
     if (mode === 'menu') {
       required(this.ui, 'hangar UI').key(key);
@@ -349,6 +402,197 @@ export class WarApp {
     }
   }
 
+  private isOnlineLoadCurrent(session: OnlineMatchSession, token: number): boolean {
+    return !this.disposed && this.onlinePending === session && this.state.isCurrent(token);
+  }
+
+  /** Loads combat assets for an authoritative match and enters the online match mode. */
+  private async beginOnlineMatch(session: OnlineMatchSession): Promise<void> {
+    if (this.disposed) return;
+    const { dom, loading } = this.deps;
+    if (
+      !this.render ||
+      this.lost ||
+      this.state.mode === 'loading' ||
+      this.state.mode === 'match' ||
+      dom.goDisabled
+    ) {
+      this.online?.failMatch(session, {
+        code: 'match_start_failed',
+        message: 'Не удалось запустить онлайн-бой: ангар ещё не готов. Повторите поиск.',
+      });
+      return;
+    }
+    this.onlinePending = session;
+    const token = this.state.beginMatchLoad();
+    this.setBossMusic(false);
+    this.deps.audio.enable();
+    loading.show('Подготовка сетевого боя');
+    dom.setGoDisabled(true);
+    try {
+      const combat = await this.deps.loadCombat();
+      if (!this.isOnlineLoadCurrent(session, token)) return;
+      const live: 'ready' | 'timeout' | 'interrupted' | undefined =
+        await this.online?.waitForFirstSnapshot(session);
+      if (!this.isOnlineLoadCurrent(session, token)) return;
+      if (live !== 'ready') {
+        if (live === 'timeout') {
+          this.failOnlineLoad(session, {
+            code: 'snapshot_timeout',
+            message: 'Сервер не прислал состояние боя. Матч отменён, попробуйте найти игру снова.',
+          });
+        } else {
+          // The session ended or was abandoned while loading. If no terminal
+          // callback cleaned up yet, fail safely instead of hanging in loading.
+          this.failOnlineLoad(session, {
+            code: 'match_interrupted',
+            message: 'Матч был прерван до начала боя. Попробуйте найти игру снова.',
+          });
+        }
+        return;
+      }
+      // Load against the first authoritative snapshot: the standby view only
+      // contains one placeholder fighter, while the real roster can include
+      // every hero and bot model. Loading before this point leaves some rigs
+      // missing when the frame renderer creates actors.
+      const ids = this.deps.matchAssets(session.playback.snapshot);
+      await this.deps.resources.loadGroup('match', ids, (progress) => {
+        if (this.isOnlineLoadCurrent(session, token)) loading.update(progress);
+      });
+      if (!this.isOnlineLoadCurrent(session, token)) return;
+      const render = this.render;
+      if (!render) throw new Error('Render view is not available');
+      render.prepare(combat);
+      if (!this.isOnlineLoadCurrent(session, token)) return;
+      this.onlinePending = undefined;
+      this.onlineMatch = session;
+      this.match = undefined;
+      this.drawHUD = combat.drawHUD;
+      this.director = undefined;
+      this.fieldFeedback = undefined;
+      this.accumulator.reset();
+      dom.setGoDisabled(false);
+      loading.hide();
+      this.resume();
+      this.online?.markPlaying(session);
+      if (dom.documentHidden) this.toggle('blur');
+    } catch (error: unknown) {
+      if (!this.isOnlineLoadCurrent(session, token)) return;
+      console.error(error);
+      this.failOnlineLoad(session, {
+        code: 'combat_load_failed',
+        message: 'Не удалось загрузить боевые ресурсы. Проверьте соединение и повторите попытку.',
+      });
+    }
+  }
+
+  /** Aborts asset loading / first-snapshot wait and reports the notice in the dialog. */
+  private failOnlineLoad(session: OnlineMatchSession, notice: OnlineNoticeView): void {
+    if (this.disposed || this.onlinePending !== session) return;
+    this.onlinePending = undefined;
+    this.state.invalidate();
+    this.state.enterMenu();
+    this.pause.clear();
+    this.deps.loading.hide();
+    this.deps.dom.setGoDisabled(this.lost);
+    this.inputs.commands.clear();
+    this.accumulator.reset();
+    try {
+      this.online?.failMatch(session, notice);
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    try {
+      this.ui?.showOnline?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
+  private onlineTerminal(session: OnlineMatchSession, terminal: OnlineMatchTerminal): void {
+    if (this.disposed) return;
+    if (this.onlinePending?.id === session.id) {
+      this.onlinePending = undefined;
+      this.state.invalidate();
+      this.state.enterMenu();
+      this.pause.clear();
+      this.deps.loading.hide();
+      this.deps.dom.setGoDisabled(this.lost);
+      this.inputs.commands.clear();
+      this.accumulator.reset();
+      try {
+        this.ui?.showOnline?.();
+      } catch (error: unknown) {
+        console.error(error);
+      }
+      return;
+    }
+    if (this.onlineMatch?.id !== session.id) return;
+    if (terminal.kind === 'ended') this.finishOnlineMatch(session);
+    else this.abortOnlineMatch(session);
+  }
+
+  /** Presentational teardown for an authoritative match_end (no local career side effects). */
+  private finishOnlineMatch(session: OnlineMatchSession): void {
+    if (this.disposed || this.onlineMatch?.id !== session.id) return;
+    this.onlineMatch = undefined;
+    const playback = session.playback;
+    const end = playback.end;
+    try {
+      playback.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    this.setBossMusic(false);
+    this.state.enterMenu();
+    this.deps.audio.audioScene('lobby');
+    this.inputs.commands.clear();
+    this.accumulator.reset();
+    this.drawHUD = undefined;
+    this.deps.loading.hide();
+    this.deps.dom.clearHud();
+    this.deps.dom.setGoDisabled(this.lost);
+    if (end !== null) {
+      try {
+        const score =
+          end.mode === 'duel' && session.selfSeat === 1
+            ? [end.score[1] ?? 0, end.score[0] ?? 0]
+            : [...end.score];
+        this.deps.audio.snd(resultCue(score));
+      } catch (error: unknown) {
+        console.error(error);
+      }
+    }
+    const ui = this.ui;
+    if (ui === undefined) return;
+    ui.lobby();
+    ui.showOnline?.();
+  }
+
+  /** Presentational teardown for aborted/failed/disconnected matches (no fake result). */
+  private abortOnlineMatch(session: OnlineMatchSession): void {
+    if (this.disposed || this.onlineMatch?.id !== session.id) return;
+    this.onlineMatch = undefined;
+    try {
+      session.playback.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    this.setBossMusic(false);
+    this.state.enterMenu();
+    this.deps.audio.audioScene('lobby');
+    this.inputs.commands.clear();
+    this.accumulator.reset();
+    this.drawHUD = undefined;
+    this.deps.loading.hide();
+    this.deps.dom.clearHud();
+    this.deps.dom.setGoDisabled(this.lost);
+    const ui = this.ui;
+    if (ui === undefined) return;
+    ui.lobby();
+    ui.showOnline?.();
+  }
+
   private async onPreview(): Promise<void> {
     if (this.disposed || !this.ui || this.lost || this.state.mode !== 'menu') return;
     const hangarUi = this.ui;
@@ -417,7 +661,29 @@ export class WarApp {
     const render = this.render;
     if (!this.lost && render && (playing || (mode === 'menu' && this.state.isPreviewReady))) {
       this.time += elapsed;
-      if (playing) {
+      const onlineMatch = this.onlineMatch;
+      if (playing && onlineMatch) {
+        const playback = onlineMatch.playback;
+        const steps = this.accumulator.advance(elapsed);
+        for (let i = 0; i < steps; i += 1) {
+          playback.step(FIXED_STEP_SECONDS, this.inputs.commands.consume());
+        }
+        this.setBossMusic(false);
+        if (playback.finished) {
+          this.finishOnlineMatch(onlineMatch);
+          return;
+        }
+        const status = playback.status;
+        if (
+          status === 'aborted' ||
+          status === 'failed' ||
+          status === 'disconnected' ||
+          status === 'disposed'
+        ) {
+          this.abortOnlineMatch(onlineMatch);
+          return;
+        }
+      } else if (playing) {
         const active = required(this.match, 'match');
         const steps = this.accumulator.advance(elapsed);
         for (let i = 0; i < steps; i += 1) active.step(FIXED_STEP_SECONDS, this.inputs.commands.consume());
@@ -443,7 +709,9 @@ export class WarApp {
       }
       const state: ViewState = this.match?.snapshot ?? {};
       if (playing) {
-        const battle = required(this.match, 'match').snapshot;
+        const battle: MatchState = this.onlineMatch
+          ? this.onlineMatch.playback.snapshot
+          : required(this.match, 'match').snapshot;
         const stride = render(battle, this.time, null);
         this.deps.audio.movement(battle.p, stride);
         const drawHUD = required(this.drawHUD, 'HUD painter');

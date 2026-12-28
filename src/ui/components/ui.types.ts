@@ -49,6 +49,97 @@ export interface HangarViewOptions extends LoadoutOptions {
   readonly reloadFactor: number;
 }
 
+/** Online match modes offered by the lobby dialog. */
+export type OnlineMode = 'duel' | 'siege';
+
+/** UI-facing lifecycle of the online session (pure view state, no sockets). */
+export type OnlinePhase =
+  | 'unavailable'
+  | 'preparing'
+  | 'ready'
+  | 'searching'
+  | 'waiting'
+  | 'starting'
+  | 'syncing'
+  | 'playing'
+  | 'result'
+  | 'error';
+
+export interface OnlineNoticeView {
+  /** Stable machine code from our own tables; never a token or raw server body. */
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface OnlineParticipantView {
+  readonly playerId: string;
+  /** Human label: «Вы» for the local player, otherwise «Игрок N». */
+  readonly label: string;
+  readonly ready: boolean;
+  readonly leader: boolean;
+  readonly self: boolean;
+}
+
+/** Server-authoritative rating slice for the local player. */
+export interface OnlineRatingView {
+  readonly status: 'applied' | 'duplicate' | 'failed' | 'not_applicable';
+  readonly delta: number | null;
+  readonly ratingBefore: number | null;
+  readonly ratingAfter: number | null;
+  readonly tierName: string | null;
+}
+
+/** Authoritative match_end result rewritten from the local player's side. */
+export interface OnlineResultView {
+  readonly mode: OnlineMode;
+  readonly outcome: 'victory' | 'defeat' | 'draw' | 'annulled';
+  readonly serverOutcome: 'A' | 'B' | 'draw' | 'annulled';
+  readonly reason: 'completed' | 'forfeit' | 'aborted';
+  readonly title: string;
+  readonly detail: string;
+  readonly score: readonly number[];
+  readonly ownScore: number | null;
+  readonly opponentScore: number | null;
+  readonly rating: OnlineRatingView;
+}
+
+/** Snapshot rendered by the hangar's online dialog. */
+export interface OnlinePanelView {
+  readonly phase: OnlinePhase;
+  readonly configured: boolean;
+  readonly mode: OnlineMode;
+  readonly selfPlayerId: string | null;
+  readonly participants: readonly OnlineParticipantView[];
+  readonly maxPlayers: number;
+  readonly selfReady: boolean;
+  readonly canSelectMode: boolean;
+  readonly canFind: boolean;
+  readonly canReady: boolean;
+  readonly canLeave: boolean;
+  readonly statusText: string;
+  readonly leadText: string;
+  readonly error: OnlineNoticeView | null;
+  readonly result: OnlineResultView | null;
+}
+
+/** Actions the hangar forwards from the online dialog to the app controller. */
+export interface HangarOnline {
+  view(): OnlinePanelView;
+  subscribe(listener: () => void): () => void;
+  /** Dialog opened: warm the guest identity (idempotent for result/error states). */
+  open(): void;
+  /** Dialog closed by the user: leave the room/queue and release the socket. */
+  close(): void;
+  selectMode(mode: OnlineMode): void;
+  find(): void;
+  retry(): void;
+  setReady(ready: boolean): void;
+  /** Cancel matchmaking / leave the current room and stay in the dialog. */
+  leave(): void;
+  /** Result screen → mode selection, keeping the authenticated socket for a rematch. */
+  returnToLobby(): void;
+}
+
 /** Dependencies injected by the composition root into hangar(). */
 export interface HangarDeps {
   readonly play: PlayHandler;
@@ -58,6 +149,8 @@ export interface HangarDeps {
   readonly platform: HangarPlatform;
   readonly career: CareerStore;
   readonly onPreview: () => void;
+  /** Online lobby bridge; absent only in isolated UI harnesses. */
+  readonly online?: HangarOnline;
 }
 
 /** Shared state/actions passed from the hangar controller to its screens. */
@@ -91,8 +184,10 @@ export interface HangarActions extends TrainingActions {
 /** Public controller surface consumed by the app runtime. */
 export interface HangarUI {
   hide(): void;
-  pause(trial: TrialRun | null, campaign?: PauseCampaignContext): void;
+  pause(trial: TrialRun | null, campaign?: PauseCampaignContext, online?: boolean): void;
   lobby(): void;
+  /** Re-opens the online dialog (used for the authoritative result / error screens). */
+  showOnline?(): void;
   readonly trialBest: readonly number[] | undefined;
   finish(state: MatchState): void;
   setMute(mute: boolean): void;

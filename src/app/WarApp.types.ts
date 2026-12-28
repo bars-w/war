@@ -9,6 +9,7 @@ import type { CommandState, InputCommands } from '../input/commands';
 import type { HangarDeps, HangarPlatform, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewCombat, ViewDraw } from './GameView.types';
+import type { WarOnlineDeps } from './online-controller';
 
 export type WarUnsubscribe = () => void;
 export type WarAudioScene = 'lobby' | 'pause' | 'match';
@@ -139,4 +140,6 @@ export interface WarAppDeps {
   readonly now: () => number;
   readonly randomSeed: () => number;
   readonly reload: () => void;
+  /** Online mode wiring; absent only in tests that exercise offline play in isolation. */
+  readonly online?: WarOnlineDeps;
 }

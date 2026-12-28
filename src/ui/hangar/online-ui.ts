@@ -1,0 +1,429 @@
+import type {
+  OnlineMode,
+  OnlineNoticeView,
+  OnlinePanelView,
+  OnlinePhase,
+  OnlineResultView,
+} from '../components/ui.types';
+
+/** Callbacks wired by the hangar to the app-level online bridge. */
+export interface OnlineViewActions {
+  selectMode(mode: OnlineMode): void;
+  find(): void;
+  retry(): void;
+  setReady(ready: boolean): void;
+  leaveRoom(): void;
+  returnToLobby(): void;
+  /** Close the dialog (the hangar decides how to cancel persistence checks etc.). */
+  close(): void;
+}
+
+const SKELETON = [
+  '<div id="onlinePanel" data-phase="idle" data-mode="duel">',
+  '  <p id="onlineLead" class="online-lead"></p>',
+  '  <div id="onlineModes" class="online-modes" role="group" aria-label="Сетевой режим">',
+  '    <button id="onlineDuel" type="button" data-mode="duel" aria-pressed="true">',
+  '      <span class="online-mode-mark" aria-hidden="true">1×1</span>',
+  '      <b>Дуэль 1×1</b>',
+  '      <small>Рейтинговый поединок · 2 оператора</small>',
+  '    </button>',
+  '    <button id="onlineSiege" type="button" data-mode="siege" aria-pressed="false">',
+  '      <span class="online-mode-mark" aria-hidden="true">2–4</span>',
+  '      <b>Совместная осада</b>',
+  '      <small>Кооператив · боты после 5,5 с</small>',
+  '    </button>',
+  '  </div>',
+  '  <div id="onlineStatus" class="online-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="onlineStatusText"></span></div>',
+  '  <section id="onlineRoom" class="online-room" aria-label="Состав комнаты" hidden>',
+  '    <small id="onlineRoomMeta" class="online-room-meta"></small>',
+  '    <ul id="onlinePlayers" class="online-players"></ul>',
+  '  </section>',
+  '  <div id="onlineError" class="online-error" role="alert" hidden>',
+  '    <p id="onlineErrorText"></p>',
+  '    <code id="onlineErrorCode"></code>',
+  '  </div>',
+  '  <section id="onlineResult" class="online-result" aria-label="Результат матча" hidden></section>',
+  '  <div id="onlineActions" class="online-actions">',
+  '    <button id="onlineFind" type="button" class="primary">Найти игру</button>',
+  '    <button id="onlineRetry" type="button" class="primary">Повторить поиск</button>',
+  '    <button id="onlineReady" type="button">Готов</button>',
+  '    <button id="onlineLeaveRoom" type="button">Покинуть комнату</button>',
+  '    <button id="onlineRequeue" type="button" class="primary">В лобби</button>',
+  '    <button id="onlineClose" type="button">В ангар</button>',
+  '  </div>',
+  '</div>',
+].join('');
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function setText(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function closeLabel(phase: OnlinePhase): string {
+  if (phase === 'result') return 'Вернуться в ангар';
+  if (phase === 'searching' || phase === 'preparing') return 'Отменить поиск';
+  return 'В ангар';
+}
+
+function statusTone(view: OnlinePanelView): string {
+  if (view.phase === 'error' || view.phase === 'unavailable') return 'error';
+  if (view.phase === 'result') return 'result';
+  if (view.phase === 'ready') return 'ready';
+  if (view.phase === 'waiting' || view.phase === 'starting') return 'warn';
+  return 'busy';
+}
+
+function ratingDetails(result: OnlineResultView): { readonly value: string; readonly detail: string } {
+  const rating = result.rating;
+  if (rating.status === 'failed') {
+    return {
+      value: '—',
+      detail: 'Сервер не смог обновить рейтинг. Результат боя не изменится, попробуйте позже.',
+    };
+  }
+  if (rating.status === 'not_applicable') {
+    return {
+      value: '—',
+      detail:
+        result.mode === 'siege'
+          ? 'За совместную осаду рейтинг не начисляется.'
+          : 'Рейтинг за этот матч не начислен.',
+    };
+  }
+  const value = rating.delta === null ? '—' : (rating.delta > 0 ? '+' : '') + String(rating.delta);
+  if (rating.status === 'duplicate') {
+    return {
+      value,
+      detail:
+        rating.ratingBefore !== null && rating.ratingAfter !== null
+          ? 'Рейтинг уже учтён ранее: ' +
+            String(rating.ratingBefore) +
+            ' → ' +
+            String(rating.ratingAfter) +
+            '.'
+          : 'Рейтинг уже был учтён ранее.',
+    };
+  }
+  return {
+    value,
+    detail:
+      rating.ratingBefore !== null && rating.ratingAfter !== null
+        ? 'Рейтинг: ' + String(rating.ratingBefore) + ' → ' + String(rating.ratingAfter) + '.'
+        : 'Рейтинг обновлён сервером.',
+  };
+}
+
+function resultMarkup(result: OnlineResultView): string {
+  const rating = ratingDetails(result);
+  const modeTitle = result.mode === 'duel' ? 'Дуэль 1×1' : 'Совместная осада';
+  const reason =
+    result.reason === 'forfeit'
+      ? 'Досрочное завершение'
+      : result.reason === 'aborted'
+        ? 'Прервано сервером'
+        : 'Матч завершён';
+  const score =
+    (result.ownScore === null ? '—' : String(result.ownScore)) +
+    ' : ' +
+    (result.opponentScore === null ? '—' : String(result.opponentScore));
+  return [
+    '<small class="online-result-kicker">' + escapeHtml(modeTitle + ' · ' + reason) + '</small>',
+    '<strong id="onlineResultTitle" class="online-result-title" data-outcome="' +
+      escapeHtml(result.outcome) +
+      '">' +
+      escapeHtml(result.title) +
+      '</strong>',
+    '<p id="onlineResultDetail" class="online-result-detail">' + escapeHtml(result.detail) + '</p>',
+    '<div class="online-result-score"><small>' +
+      (result.mode === 'duel' ? 'Вы : соперник' : 'Команда : враги') +
+      '</small><b id="onlineResultScore">' +
+      escapeHtml(score) +
+      '</b></div>',
+    '<div id="onlineRating" class="online-rating" data-rating-status="' +
+      escapeHtml(result.rating.status) +
+      '">',
+    '  <div class="online-rating-copy"><small>Серверный рейтинг</small>',
+    '    <b id="onlineRatingValue">' + escapeHtml(rating.value) + '</b>',
+    '    <span id="onlineRatingDetail">' + escapeHtml(rating.detail) + '</span>',
+    '  </div>',
+    '  <code id="onlineRatingStatus" title="Статус начисления рейтинга">' +
+      escapeHtml(result.rating.status) +
+      '</code>',
+    '</div>',
+  ].join('');
+}
+
+/**
+ * DOM view of the online dialog. The skeleton is built once per dialog open;
+ * render() only patches text, attributes and small inner regions so keyboard
+ * focus on action buttons survives status updates.
+ */
+export class OnlineView {
+  private readonly root: HTMLElement;
+  private readonly actions: OnlineViewActions;
+  private readonly panel: HTMLElement;
+  private readonly lead: HTMLElement;
+  private readonly modesWrap: HTMLElement;
+  private readonly modeButtons: readonly HTMLButtonElement[];
+  private readonly status: HTMLElement;
+  private readonly statusText: HTMLElement;
+  private readonly room: HTMLElement;
+  private readonly roomMeta: HTMLElement;
+  private readonly players: HTMLElement;
+  private readonly errorBox: HTMLElement;
+  private readonly errorText: HTMLElement;
+  private readonly errorCode: HTMLElement;
+  private readonly resultBox: HTMLElement;
+  private readonly findBtn: HTMLButtonElement;
+  private readonly retryBtn: HTMLButtonElement;
+  private readonly readyBtn: HTMLButtonElement;
+  private readonly leaveBtn: HTMLButtonElement;
+  private readonly requeueBtn: HTMLButtonElement;
+  private readonly closeBtn: HTMLButtonElement;
+  private lastPhase: OnlinePhase | null = null;
+  private disposed = false;
+
+  constructor(root: HTMLElement, actions: OnlineViewActions) {
+    this.root = root;
+    this.actions = actions;
+    root.innerHTML = SKELETON;
+    this.panel = this.query('#onlinePanel', HTMLElement);
+    this.lead = this.query('#onlineLead', HTMLElement);
+    this.modesWrap = this.query('#onlineModes', HTMLElement);
+    this.modeButtons = [
+      this.query('#onlineDuel', HTMLButtonElement),
+      this.query('#onlineSiege', HTMLButtonElement),
+    ];
+    this.status = this.query('#onlineStatus', HTMLElement);
+    this.statusText = this.query('#onlineStatusText', HTMLElement);
+    this.room = this.query('#onlineRoom', HTMLElement);
+    this.roomMeta = this.query('#onlineRoomMeta', HTMLElement);
+    this.players = this.query('#onlinePlayers', HTMLElement);
+    this.errorBox = this.query('#onlineError', HTMLElement);
+    this.errorText = this.query('#onlineErrorText', HTMLElement);
+    this.errorCode = this.query('#onlineErrorCode', HTMLElement);
+    this.resultBox = this.query('#onlineResult', HTMLElement);
+    this.findBtn = this.query('#onlineFind', HTMLButtonElement);
+    this.retryBtn = this.query('#onlineRetry', HTMLButtonElement);
+    this.readyBtn = this.query('#onlineReady', HTMLButtonElement);
+    this.leaveBtn = this.query('#onlineLeaveRoom', HTMLButtonElement);
+    this.requeueBtn = this.query('#onlineRequeue', HTMLButtonElement);
+    this.closeBtn = this.query('#onlineClose', HTMLButtonElement);
+
+    this.findBtn.addEventListener('click', () => this.actions.find());
+    this.retryBtn.addEventListener('click', () => this.actions.retry());
+    this.readyBtn.addEventListener('click', () => {
+      const ready = this.readyBtn.dataset.ready === 'true';
+      this.actions.setReady(!ready);
+    });
+    this.leaveBtn.addEventListener('click', () => this.actions.leaveRoom());
+    this.requeueBtn.addEventListener('click', () => this.actions.returnToLobby());
+    this.closeBtn.addEventListener('click', () => this.actions.close());
+    for (const button of this.modeButtons) {
+      button.addEventListener('click', () => {
+        this.actions.selectMode(button.dataset.mode === 'siege' ? 'siege' : 'duel');
+      });
+    }
+  }
+
+  render(view: OnlinePanelView): void {
+    if (this.disposed) return;
+    const previousPhase = this.lastPhase;
+    const advanced = previousPhase !== view.phase;
+    this.lastPhase = view.phase;
+
+    this.panel.dataset.phase = view.phase;
+    this.panel.dataset.mode = view.mode;
+    this.panel.dataset.configured = String(view.configured);
+    setText(this.lead, view.leadText);
+
+    for (const button of this.modeButtons) {
+      const mode: OnlineMode = button.dataset.mode === 'siege' ? 'siege' : 'duel';
+      const selected = view.mode === mode;
+      if (button.hasAttribute('aria-pressed') !== selected) {
+        button.setAttribute('aria-pressed', String(selected));
+      } else if (button.getAttribute('aria-pressed') !== String(selected)) {
+        button.setAttribute('aria-pressed', String(selected));
+      }
+      button.disabled = !view.canSelectMode;
+    }
+    this.modesWrap.setAttribute('aria-disabled', String(!view.canSelectMode));
+
+    setText(this.statusText, view.statusText);
+    this.status.dataset.tone = statusTone(view);
+    this.status.hidden = view.phase === 'result' || view.phase === 'playing';
+
+    const showRoom = (view.phase === 'waiting' || view.phase === 'starting') && view.participants.length > 0;
+    this.room.hidden = !showRoom;
+    if (showRoom) {
+      const modeTitle = view.mode === 'duel' ? 'Дуэль 1×1' : 'Совместная осада';
+      setText(
+        this.roomMeta,
+        modeTitle + ' · ' + String(view.participants.length) + ' / ' + String(view.maxPlayers) + ' в комнате',
+      );
+      const signature = view.participants
+        .map((participant) => {
+          return [participant.label, participant.ready, participant.leader, participant.self].join(':');
+        })
+        .join('|');
+      if (this.players.dataset.signature !== signature) {
+        this.players.dataset.signature = signature;
+        this.players.innerHTML = view.participants
+          .map((participant) => {
+            const classes = ['online-player'];
+            if (participant.self) classes.push('is-self');
+            if (participant.ready) classes.push('is-ready');
+            return (
+              '<li class="' +
+              classes.join(' ') +
+              '">' +
+              '<span class="online-player-mark" aria-hidden="true">' +
+              (participant.self ? '◆' : '◇') +
+              '</span>' +
+              '<b class="online-player-name">' +
+              escapeHtml(participant.label) +
+              '</b>' +
+              (participant.leader ? '<small class="online-player-leader">лидер комнаты</small>' : '') +
+              '<span class="online-player-state">' +
+              (participant.ready ? 'Готов' : 'Не готов') +
+              '</span>' +
+              '</li>'
+            );
+          })
+          .join('');
+      }
+    } else {
+      this.players.dataset.signature = '';
+    }
+
+    this.renderNotice(view.error);
+
+    const result = view.phase === 'result' ? view.result : null;
+    this.resultBox.hidden = result === null;
+    if (result !== null) {
+      const signature =
+        result.outcome +
+        '|' +
+        result.reason +
+        '|' +
+        result.title +
+        '|' +
+        result.detail +
+        '|' +
+        String(result.ownScore) +
+        '|' +
+        String(result.opponentScore) +
+        '|' +
+        result.rating.status +
+        '|' +
+        String(result.rating.delta) +
+        '|' +
+        String(result.rating.ratingBefore) +
+        '|' +
+        String(result.rating.ratingAfter);
+      if (this.resultBox.dataset.signature !== signature) {
+        this.resultBox.dataset.signature = signature;
+        this.resultBox.dataset.outcome = result.outcome;
+        this.resultBox.innerHTML = resultMarkup(result);
+      }
+    } else {
+      this.resultBox.dataset.signature = '';
+    }
+
+    this.findBtn.hidden = view.phase !== 'ready';
+    this.findBtn.disabled = !view.canFind;
+    this.retryBtn.hidden = !(view.phase === 'error' && view.configured);
+    this.retryBtn.disabled = !view.configured;
+    this.readyBtn.hidden = view.phase !== 'waiting';
+    this.readyBtn.disabled = !view.canReady;
+    this.readyBtn.dataset.ready = String(view.selfReady);
+    setText(this.readyBtn, view.selfReady ? 'Отменить готовность' : 'Готов');
+    this.readyBtn.classList.toggle('primary', !view.selfReady);
+    this.leaveBtn.hidden = !view.canLeave;
+    setText(this.leaveBtn, view.phase === 'starting' ? 'Отменить запуск' : 'Покинуть комнату');
+    this.requeueBtn.hidden = view.phase !== 'result';
+    const canDismiss = view.phase !== 'syncing' && view.phase !== 'playing';
+    this.closeBtn.hidden = !canDismiss;
+    setText(this.closeBtn, closeLabel(view.phase));
+
+    this.repairFocus(previousPhase, view.phase, advanced);
+  }
+
+  /** Focuses the first available action; used right after opening the dialog. */
+  focusPrimary(): void {
+    if (this.disposed) return;
+    const candidates = [
+      this.findBtn,
+      this.retryBtn,
+      this.readyBtn,
+      this.requeueBtn,
+      this.leaveBtn,
+      this.closeBtn,
+    ];
+    for (const button of candidates) {
+      if (!button.hidden && !button.disabled) {
+        button.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.panel.parentNode === this.root) this.panel.remove();
+  }
+
+  private renderNotice(notice: OnlineNoticeView | null): void {
+    this.errorBox.hidden = notice === null;
+    if (notice === null) {
+      setText(this.errorText, '');
+      setText(this.errorCode, '');
+      return;
+    }
+    setText(this.errorText, notice.message);
+    setText(this.errorCode, 'Код: ' + notice.code);
+  }
+
+  private repairFocus(previousPhase: OnlinePhase | null, phase: OnlinePhase, advanced: boolean): void {
+    const active = document.activeElement;
+    const lost =
+      active instanceof HTMLElement &&
+      this.root.contains(active) &&
+      (active.hidden || (active instanceof HTMLButtonElement && active.disabled));
+    if (advanced && previousPhase === 'searching' && phase === 'waiting') {
+      this.readyBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (
+      advanced &&
+      phase === 'ready' &&
+      (previousPhase === 'preparing' ||
+        previousPhase === 'searching' ||
+        previousPhase === 'waiting' ||
+        previousPhase === 'starting')
+    ) {
+      this.findBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (advanced && phase === 'error' && !this.retryBtn.hidden && !this.retryBtn.disabled) {
+      this.retryBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (lost) this.focusPrimary();
+  }
+
+  private query<T extends Element>(selector: string, kind: new () => T): T {
+    const found = this.root.querySelector(selector);
+    if (!(found instanceof kind)) throw new Error('Missing online UI element: ' + selector);
+    return found;
+  }
+}

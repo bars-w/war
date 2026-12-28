@@ -4,6 +4,7 @@ import { bindInventory } from '../inventory/dialogs';
 import { bindTransfer, downloadCorruptSave, downloadProfile } from '../settings/transfer';
 import { metaViews } from './meta-ui';
 import { campaignViews } from './campaign-ui';
+import { OnlineView } from './online-ui';
 import { requireCampaignMission } from '../../features/campaign/campaign';
 import { accountRank, heroRank } from '../../features/career/meta';
 import { training } from './training';
@@ -65,7 +66,16 @@ const hints: string =
   '<div class="bindings">' +
   controls.map(([k, a]) => '<div><kbd>' + k + '</kbd>' + a + '</div>').join('') +
   '</div>';
-export function hangar({ play, leave, resume, audio, platform, career, onPreview }: HangarDeps): HangarUI {
+export function hangar({
+  play,
+  leave,
+  resume,
+  audio,
+  platform,
+  career,
+  onPreview,
+  online,
+}: HangarDeps): HangarUI {
   let tab = 0;
   let slot = 1;
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -74,6 +84,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   let storageNoticeDismissed = false;
   let unbindCareer: (() => void) | undefined;
   let campaignAttempt: CampaignMission | null = null;
+  let onlineView: OnlineView | undefined;
+  let unbindOnline: (() => void) | undefined;
   const launch: PlayHandler = (kind, missionId) => {
     campaignAttempt = kind === 'campaign' && missionId ? requireCampaignMission(missionId) : null;
     play(kind, missionId);
@@ -149,6 +161,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
   function closeNow(): void {
+    onlineView?.dispose();
+    onlineView = undefined;
     $('base').hidden = false;
     $('base').inert = false;
     $('overlay').hidden = true;
@@ -168,9 +182,15 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       syncPersistenceDialog(true);
       return;
     }
+    const wasOnline = dialog === 'online';
     closeNow();
+    if (wasOnline) online?.close();
   }
   function pop(type: string, title: string, html = ''): void {
+    if (type !== 'online') {
+      onlineView?.dispose();
+      onlineView = undefined;
+    }
     dialog = type;
     $('backDialog').hidden = true;
     $('backDialog').onclick = null;
@@ -185,6 +205,39 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     $('box').scrollTop = 0;
     $('close').onclick = type === 'pause' ? resume : () => close();
     blurActive();
+  }
+  function syncOnline(): void {
+    if (!online || !onlineView || dialog !== 'online') return;
+    onlineView.render(online.view());
+  }
+  function mountOnlineView(): void {
+    onlineView?.dispose();
+    onlineView = undefined;
+    if (!online) return;
+    onlineView = new OnlineView(panel, {
+      selectMode: (mode) => online.selectMode(mode),
+      find: () => online.find(),
+      retry: () => online.retry(),
+      setReady: (ready) => online.setReady(ready),
+      leaveRoom: () => online.leave(),
+      returnToLobby: () => online.returnToLobby(),
+      close: () => close(),
+    });
+  }
+  function openOnlineDialog(): void {
+    pop('online', 'Сетевой бой');
+    mountOnlineView();
+    if (!online) {
+      onlineView?.dispose();
+      onlineView = undefined;
+      panel.innerHTML = '<p>Онлайн-сервер не настроен. Одиночные режимы и карьера доступны как обычно.</p>';
+      $('close').focus({ preventScroll: true });
+      return;
+    }
+    onlineView?.render(online.view());
+    online.open();
+    onlineView?.render(online.view());
+    onlineView?.focusPrimary();
   }
   function hide(): void {
     closeNow();
@@ -454,6 +507,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   const trialReport = bindModes(actions);
   $('medals').onclick = () => meta.awards();
   $('go').onclick = () => launch();
+  $('online').innerHTML = icon('pulse') + 'Онлайн';
+  $('online').onclick = () => openOnlineDialog();
   $('sound').onclick = audio;
   const transfer = bindTransfer({
     platform,
@@ -765,7 +820,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     if (tab === 1) training(actions);
     meta.draw(tab);
   }
-  function pause(trial: TrialRun | null, campaign?: PauseCampaignContext): void {
+  function pause(trial: TrialRun | null, campaign?: PauseCampaignContext, onlineMatch = false): void {
     const p = career.view;
     const radioLog =
       campaign?.log && campaign.log.length
@@ -779,24 +834,28 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     $('base').hidden = true;
     pop(
       'pause',
-      campaign ? 'Смена на паузе' : trial ? 'Забег на паузе' : 'Пауза',
-      trial
-        ? `<p>Пройдите точки по порядку. Текущее время\u3000<b>${timeLabel(Math.round(trial.elapsed * 1000))}</b></p>
-      <div class="guide"><kbd>A / D</kbd> Бег\u3000<kbd>Пробел</kbd> Прыжок\u3000<kbd>S</kbd> Пригнуться</div><p>Удерживайте M для просмотра карты. Нажмите T во время забега, чтобы начать заново.</p>`
-        : campaign
-          ? '<div class="campaign-pause"><p><b>' +
-            campaign.title +
-            '</b></p><p>' +
-            campaign.goal +
-            '</p>' +
+      onlineMatch ? 'Сетевой бой на паузе' : campaign ? 'Смена на паузе' : trial ? 'Забег на паузе' : 'Пауза',
+      onlineMatch
+        ? '<p>Матч идёт на сервере: пауза не останавливает бой.</p>' +
             hints +
-            radioLog +
-            '<p class="guide">Выход до завершения смены не сохраняет её прохождение. Награды за бой не начисляются.</p></div>'
-          : hints +
-            '<p>' +
-            rules[p.gameType].detail +
-            '</p>' +
-            '<p class="guide">При выходе до конца матча награды не начисляются.</p>',
+            '<p class="guide">Выход прервёт матч. Награды локальной карьеры за онлайн не начисляются.</p>'
+        : trial
+          ? `<p>Пройдите точки по порядку. Текущее время\u3000<b>${timeLabel(Math.round(trial.elapsed * 1000))}</b></p>
+      <div class="guide"><kbd>A / D</kbd> Бег\u3000<kbd>Пробел</kbd> Прыжок\u3000<kbd>S</kbd> Пригнуться</div><p>Удерживайте M для просмотра карты. Нажмите T во время забега, чтобы начать заново.</p>`
+          : campaign
+            ? '<div class="campaign-pause"><p><b>' +
+              campaign.title +
+              '</b></p><p>' +
+              campaign.goal +
+              '</p>' +
+              hints +
+              radioLog +
+              '<p class="guide">Выход до завершения смены не сохраняет её прохождение. Награды за бой не начисляются.</p></div>'
+            : hints +
+              '<p>' +
+              rules[p.gameType].detail +
+              '</p>' +
+              '<p class="guide">При выходе до конца матча награды не начисляются.</p>',
     );
     panel.append(
       button('resume', 'Продолжить', resume, 'primary'),
@@ -818,6 +877,9 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       if (!disposed) syncPersistenceDialog();
     });
   });
+  unbindOnline = online?.subscribe(() => {
+    if (!disposed) syncOnline();
+  });
   syncStorage();
   switchTab(0);
   syncPersistenceDialog(true);
@@ -830,6 +892,19 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       close();
       $('menu').hidden = false;
       switchTab(0);
+    },
+    showOnline(): void {
+      if (disposed || !online) return;
+      if (requiresResolution()) {
+        syncPersistenceDialog(true);
+        return;
+      }
+      pop('online', 'Сетевой бой');
+      mountOnlineView();
+      onlineView?.render(online.view());
+      online.open();
+      onlineView?.render(online.view());
+      onlineView?.focusPrimary();
     },
     get trialBest() {
       const p = career.view;
@@ -919,6 +994,10 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       disposed = true;
       unbindCareer?.();
       unbindCareer = undefined;
+      unbindOnline?.();
+      unbindOnline = undefined;
+      onlineView?.dispose();
+      onlineView = undefined;
       clearTimeout(timeout);
       document.removeEventListener('click', blurClickedControl);
       if (shakeToggle instanceof HTMLInputElement) shakeToggle.onchange = null;
