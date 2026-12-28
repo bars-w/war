@@ -20,6 +20,8 @@ export interface RosterOptions {
   kit?: LoadoutOptions;
   level: LevelConfig;
   W: number;
+  /** Fighter indexes controlled by humans; human-replaced allies lose the bot handicap. */
+  humans?: ReadonlySet<number>;
 }
 
 export interface RosterResult {
@@ -37,6 +39,7 @@ export function createRoster({
   kit,
   level,
   W,
+  humans,
 }: RosterOptions): RosterResult {
   function spawn(a: Fighter): void {
     let max = a.bonus?.max ?? required(vitality[a.h], 'hero vitality');
@@ -177,7 +180,8 @@ export function createRoster({
     a.builds = a.support = a.kills = a.deaths = a.damage = a.captures = 0;
     if (round?.siege && a.r) configureRobot(a, round);
     // The player is the main damage dealer. Friendly NPCs cover and support.
-    if (round?.siege && i && !a.r) a.force = required(damageScale[a.h], 'hero damage scale') * 0.6;
+    if (round?.siege && i && !a.r && !humans?.has(i))
+      a.force = required(damageScale[a.h], 'hero damage scale') * 0.6;
     spawn(a);
     return a;
   });
