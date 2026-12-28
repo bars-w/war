@@ -154,6 +154,7 @@ describe('built artifacts', () => {
       'crystals_240',
       'crystals_600',
       'paint_polar_night',
+      'AUDIO_STATE_CHANGED',
       '@playgama/bridge',
       'commerce-playgama',
       'commerce-controller',
@@ -205,6 +206,7 @@ describe('built artifacts', () => {
       'crystals_240',
       'crystals_600',
       'paint_polar_night',
+      'AUDIO_STATE_CHANGED',
       '@playgama/bridge',
       'commerce-playgama',
       'commerce-controller',
@@ -334,6 +336,8 @@ describe('built artifacts', () => {
         'crystals_240',
         'crystals_600',
         'paint_polar_night',
+        'AUDIO_STATE_CHANGED',
+        'audioState',
       ]) {
         expect(appTexts, 'missing Playgama commerce marker: ' + marker).toContain(marker);
       }

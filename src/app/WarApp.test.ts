@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceProgress } from '../assets/ResourceManager';
-import type { PlayOptions } from '../audio/audio.types';
+import type { AudioSuppressionReason, PlayOptions } from '../audio/audio.types';
 import { Rng } from '../core/Rng';
 import type { GameLoopOptions } from '../core/GameLoop';
 import type { Loadout } from '../data/data';
@@ -13,6 +13,7 @@ import type {
 import type { MatchState, TrialRun } from '../features/battle/match/model';
 import type { CareerStorage, CareerStore, CareerStoreOptions } from '../features/career/career.store';
 import type { AimFrame, InputCommands, InputFrame } from '../input/commands';
+import type { WebPlatformAudioState } from '../platform/contracts/web-platform';
 import type { HangarBonus, HangarDeps, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
 import type { HudAim } from '../ui/hud/hud.types';
 import type { ViewCombat, ViewDraw, ViewOptions, ViewState } from './GameView.types';
@@ -67,7 +68,13 @@ function makeSnapshot(trial: TrialRun | null = null, score: number[] = [3, 1]): 
     trial,
     score,
     P: [],
-    p: { jet: false, dead: 0, ground: true, h: 0, land: 0, y: 0, crouch: 0 },
+    p: { jet: false, dead: 0, ground: true, h: 0, land: 0, y: 0, crouch: 0, x: 0, activeCD: [0] },
+    t: 0,
+    shots: 0,
+    captures: 0,
+    gameType: 'domination',
+    modeLimit: 300,
+    control: { points: [] },
   } as unknown as MatchState;
 }
 
@@ -77,6 +84,8 @@ interface HarnessOptions {
   readonly battles?: readonly BattleConfig[];
   readonly platformInit?: () => Promise<void>;
   readonly commerce?: WarAppDeps['commerce'];
+  readonly audioState?: WebPlatformAudioState;
+  readonly legacyAudio?: boolean;
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -111,6 +120,7 @@ function createHarness(options: HarnessOptions = {}) {
       },
       onChange(): void {},
     },
+    ...(options.audioState ? { audioState: options.audioState } : {}),
   };
 
   // --- audio ------------------------------------------------------------
@@ -122,6 +132,7 @@ function createHarness(options: HarnessOptions = {}) {
     scenes: [] as WarAudioScene[],
     movement: [] as Array<{ readonly p: unknown; readonly phase: number | null | undefined }>,
     boss: [] as boolean[],
+    suppressions: [] as Array<{ readonly reason: AudioSuppressionReason; readonly suppressed: boolean }>,
   };
   const audio: WarAudio = {
     enable(): void {
@@ -143,6 +154,13 @@ function createHarness(options: HarnessOptions = {}) {
     movement(p: unknown, phase?: number | null): void {
       audioCalls.movement.push({ p, phase });
     },
+    ...(options.legacyAudio === true
+      ? {}
+      : {
+          setSuppressed(reason: AudioSuppressionReason, suppressed: boolean): void {
+            audioCalls.suppressions.push({ reason, suppressed });
+          },
+        }),
     dispose(): void {
       audioDisposeCount += 1;
     },
@@ -594,6 +612,53 @@ async function startMatch(h: ReturnType<typeof createHarness>): Promise<void> {
   await startHangar(h);
   h.hangarDeps().play();
   await h.flush();
+}
+
+function createHostAudioState(initial: boolean) {
+  let enabled = initial;
+  let reads = 0;
+  const listeners = new Set<(enabled: boolean) => void>();
+  const port: WebPlatformAudioState = {
+    isEnabled(): boolean {
+      reads += 1;
+      return enabled;
+    },
+    subscribe(listener: (enabled: boolean) => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  return {
+    port,
+    emit(next: boolean): void {
+      enabled = next;
+      for (const listener of [...listeners]) listener(next);
+    },
+    reads: () => reads,
+    listenerCount: () => listeners.size,
+  };
+}
+
+function emptyCommerceUi(): HangarCommerce {
+  return {
+    view: () => ({
+      visible: false,
+      status: 'unavailable',
+      purchasesAvailable: false,
+      catalog: 'unavailable',
+      products: [],
+      rewarded: null,
+      notice: null,
+      restoring: false,
+      balance: 0,
+    }),
+    subscribe: () => () => {},
+    open: () => {},
+    buy: () => {},
+    watchRewarded: () => {},
+  };
 }
 
 describe('WarApp', () => {
@@ -1070,6 +1135,308 @@ describe('WarApp', () => {
       expect(rejected.hangarDeps().commerce).toBeDefined();
       expect(rejected.loadingCalls.failures).toHaveLength(0);
       rejected.app.dispose();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('fires the commerce natural-break hook only after an offline match finishes in the menu', async () => {
+    const notifications: Array<{ readonly finishCalls: number }> = [];
+    let captured: CommerceCreateOptions | undefined;
+    const h = createHarness({
+      battles: [{ snapshot: makeSnapshot(), finishAfterSteps: 4 }],
+      commerce: (options) => {
+        captured = options;
+        return {
+          ui: emptyCommerceUi(),
+          start: () => Promise.resolve(),
+          dispose: () => {},
+          notifyNaturalBreak: () => {
+            notifications.push({ finishCalls: h.uiCalls.finish.length });
+          },
+        };
+      },
+    });
+    await h.app.init();
+    expect(captured).toBeDefined();
+    expect(notifications).toEqual([]);
+
+    h.hangarDeps().onPreview();
+    await h.flush();
+    expect(notifications).toEqual([]);
+
+    // Loading a match must never trigger the interstitial hook.
+    h.hangarDeps().play();
+    expect(h.loadingCalls.shown).toContain('Подготовка боя');
+    h.tick(1 / 60);
+    expect(notifications).toEqual([]);
+    await h.flush();
+    expect(h.inputHost().playing()).toBe(true);
+    expect(notifications).toEqual([]);
+
+    // Active simulation (3 of 4 steps) and pause must not trigger it either.
+    h.tick(1 / 180);
+    h.tick(1 / 180);
+    h.tick(1 / 180);
+    expect(h.battleInstances[0]?.steps).toHaveLength(3);
+    expect(notifications).toEqual([]);
+    h.inputHost().toggle('Escape');
+    expect(h.uiCalls.pause).toHaveLength(1);
+    h.tick(1 / 180);
+    expect(h.battleInstances[0]?.steps).toHaveLength(3);
+    expect(notifications).toEqual([]);
+    const gate = captured?.isSafeToShowInterstitial;
+    expect(gate?.()).toBe(false);
+
+    h.inputHost().toggle('Escape');
+    expect(h.inputHost().playing()).toBe(true);
+    // Playing is never a safe interstitial window.
+    expect(gate?.()).toBe(false);
+    expect(notifications).toEqual([]);
+
+    // The final step ends the match; the hook fires after ui.finish(), in the menu.
+    h.tick(1 / 180);
+    expect(h.inputHost().playing()).toBe(false);
+    expect(h.uiCalls.finish).toHaveLength(1);
+    expect(notifications).toEqual([{ finishCalls: 1 }]);
+    expect(gate?.()).toBe(true);
+    h.tick(1 / 60);
+    expect(notifications).toHaveLength(1);
+    h.app.dispose();
+    expect(gate?.()).toBe(false);
+  });
+
+  it('never fires the natural-break hook when leaving a campaign mid-run, pausing or losing the context', async () => {
+    const notify = vi.fn();
+    const h = createHarness({
+      commerce: () => ({
+        ui: emptyCommerceUi(),
+        start: () => Promise.resolve(),
+        dispose: () => {},
+        notifyNaturalBreak: notify,
+      }),
+    });
+    await startHangar(h);
+    h.hangarDeps().play('campaign', 'first-watch');
+    await h.flush();
+    expect(h.inputHost().playing()).toBe(true);
+    expect(notify).not.toHaveBeenCalled();
+
+    h.inputHost().toggle('Escape');
+    expect(h.uiCalls.pause).toHaveLength(1);
+    h.tick(1 / 60);
+    expect(notify).not.toHaveBeenCalled();
+    h.hangarDeps().leave();
+    await h.flush();
+    expect(h.inputHost().playing()).toBe(false);
+    expect(notify).not.toHaveBeenCalled();
+
+    h.hangarDeps().play();
+    await h.flush();
+    expect(h.inputHost().playing()).toBe(true);
+    h.triggerContextLost();
+    expect(notify).not.toHaveBeenCalled();
+    h.app.dispose();
+  });
+
+  it('suppresses audio on ad activity, restores once per ad, and clears suppression on dispose', async () => {
+    let captured: CommerceCreateOptions | undefined;
+    const h = createHarness({
+      commerce: (options) => {
+        captured = options;
+        return {
+          ui: emptyCommerceUi(),
+          start: () => Promise.resolve(),
+          dispose: () => {
+            // Mirrors the real controller: disposal ends an open ad once.
+            options.onAdActivity?.(false);
+          },
+          notifyNaturalBreak: () => {},
+        };
+      },
+    });
+    await startHangar(h);
+    expect(h.audioCalls.suppressions).toEqual([]);
+    expect(() => {
+      captured?.onAdActivity?.(true);
+    }).not.toThrow();
+    expect(h.audioCalls.suppressions).toEqual([{ reason: 'ad', suppressed: true }]);
+    captured?.onAdActivity?.(true);
+    expect(h.audioCalls.suppressions).toHaveLength(1);
+    captured?.onAdActivity?.(false);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'ad', suppressed: true },
+      { reason: 'ad', suppressed: false },
+    ]);
+    captured?.onAdActivity?.(false);
+    expect(h.audioCalls.suppressions).toHaveLength(2);
+
+    // A second ad is still open during teardown: WarApp releases it exactly once.
+    captured?.onAdActivity?.(true);
+    expect(h.audioCalls.suppressions).toHaveLength(3);
+    h.app.dispose();
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'ad', suppressed: true },
+      { reason: 'ad', suppressed: false },
+      { reason: 'ad', suppressed: true },
+      { reason: 'ad', suppressed: false },
+    ]);
+    expect(h.audioDisposeCount()).toBe(1);
+    captured?.onAdActivity?.(true);
+    captured?.onAdActivity?.(false);
+    expect(h.audioCalls.suppressions).toHaveLength(4);
+  });
+
+  it('clears ad audio suppression when leaving the match flow to the menu', async () => {
+    let captured: CommerceCreateOptions | undefined;
+    const h = createHarness({
+      commerce: (options) => {
+        captured = options;
+        return {
+          ui: emptyCommerceUi(),
+          start: () => Promise.resolve(),
+          dispose: () => {},
+          notifyNaturalBreak: () => {},
+        };
+      },
+    });
+    await startHangar(h);
+    captured?.onAdActivity?.(true);
+    expect(h.audioCalls.suppressions).toEqual([{ reason: 'ad', suppressed: true }]);
+    h.hangarDeps().leave();
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'ad', suppressed: true },
+      { reason: 'ad', suppressed: false },
+    ]);
+    captured?.onAdActivity?.(false);
+    expect(h.audioCalls.suppressions).toHaveLength(2);
+    h.app.dispose();
+  });
+
+  it('applies the initial host audio state, follows changes and never touches the user mute flag', async () => {
+    const host = createHostAudioState(false);
+    const h = createHarness({ audioState: host.port });
+    await h.app.init();
+    await h.flush();
+    expect(host.reads()).toBe(1);
+    expect(host.listenerCount()).toBe(1);
+    expect(h.audioCalls.suppressions).toEqual([{ reason: 'host', suppressed: true }]);
+
+    h.inputHost().sound();
+    expect(h.uiCalls.setMute).toEqual([true]);
+    expect(h.audioCalls.suppressions).toEqual([{ reason: 'host', suppressed: true }]);
+
+    host.emit(true);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'host', suppressed: false },
+    ]);
+    expect(h.uiCalls.setMute).toEqual([true]);
+    host.emit(true);
+    expect(h.audioCalls.suppressions).toHaveLength(2);
+    host.emit(false);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'host', suppressed: false },
+      { reason: 'host', suppressed: true },
+    ]);
+    expect(h.uiCalls.setMute).toEqual([true]);
+
+    h.app.dispose();
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'host', suppressed: false },
+      { reason: 'host', suppressed: true },
+      { reason: 'host', suppressed: false },
+    ]);
+    expect(host.listenerCount()).toBe(0);
+    expect(h.audioDisposeCount()).toBe(1);
+    host.emit(true);
+    expect(h.audioCalls.suppressions).toHaveLength(4);
+  });
+
+  it('keeps host and ad suppression independent in WarApp orchestration', async () => {
+    const host = createHostAudioState(false);
+    let captured: CommerceCreateOptions | undefined;
+    const h = createHarness({
+      audioState: host.port,
+      commerce: (options) => {
+        captured = options;
+        return {
+          ui: emptyCommerceUi(),
+          start: () => Promise.resolve(),
+          dispose: () => {},
+          notifyNaturalBreak: () => {},
+        };
+      },
+    });
+    await startHangar(h);
+    expect(h.audioCalls.suppressions).toEqual([{ reason: 'host', suppressed: true }]);
+    captured?.onAdActivity?.(true);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'ad', suppressed: true },
+    ]);
+    host.emit(true);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'ad', suppressed: true },
+      { reason: 'host', suppressed: false },
+    ]);
+    captured?.onAdActivity?.(false);
+    expect(h.audioCalls.suppressions).toEqual([
+      { reason: 'host', suppressed: true },
+      { reason: 'ad', suppressed: true },
+      { reason: 'host', suppressed: false },
+      { reason: 'ad', suppressed: false },
+    ]);
+    h.app.dispose();
+  });
+
+  it('keeps working with legacy WarAudio and a missing or throwing host audio port', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let captured: CommerceCreateOptions | undefined;
+      const h = createHarness({
+        legacyAudio: true,
+        commerce: (options) => {
+          captured = options;
+          return {
+            ui: emptyCommerceUi(),
+            start: () => Promise.resolve(),
+            dispose: () => {},
+            notifyNaturalBreak: () => {},
+          };
+        },
+      });
+      await startHangar(h);
+      expect(() => {
+        captured?.onAdActivity?.(true);
+        captured?.onAdActivity?.(false);
+      }).not.toThrow();
+      h.app.dispose();
+      expect(h.audioDisposeCount()).toBe(1);
+
+      const throwing = createHarness({
+        audioState: {
+          isEnabled(): boolean {
+            throw new Error('host blocked');
+          },
+          subscribe(): () => void {
+            throw new Error('host blocked');
+          },
+        },
+      });
+      await throwing.app.init();
+      await throwing.flush();
+      expect(throwing.loadingCalls.failures).toHaveLength(0);
+      expect(throwing.audioCalls.suppressions).toEqual([]);
+      throwing.app.dispose();
+      const plain = createHarness();
+      await plain.app.init();
+      await plain.flush();
+      expect(plain.audioCalls.suppressions).toEqual([]);
+      plain.app.dispose();
     } finally {
       errors.mockRestore();
     }

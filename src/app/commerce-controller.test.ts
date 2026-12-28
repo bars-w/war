@@ -15,7 +15,7 @@ import type {
   ServiceStatus,
   StoreProduct,
 } from '../platform/contracts/commerce';
-import { CommerceController } from './commerce-controller';
+import { CommerceController, DEFAULT_INTERSTITIAL_COOLDOWN_MS } from './commerce-controller';
 
 const NOW = Date.UTC(2026, 11, 28, 12, 0, 0);
 const grantMap: CommerceGrantMap = {
@@ -91,6 +91,8 @@ class FakeAds implements AdsPort {
   caps: AdCapabilities = { interstitial: true, rewarded: true, banner: false };
   rewardedImpl: (requestId: string) => Promise<AdOutcome> = (requestId) =>
     Promise.resolve({ requestId, status: 'completed' });
+  interstitialImpl: (requestId: string) => Promise<AdOutcome> = (requestId) =>
+    Promise.resolve({ requestId, status: 'completed' });
   readonly rewardedCalls: string[] = [];
   readonly interstitialCalls: string[] = [];
 
@@ -99,7 +101,7 @@ class FakeAds implements AdsPort {
   }
   showInterstitial(requestId: string): Promise<AdOutcome> {
     this.interstitialCalls.push(requestId);
-    return Promise.resolve({ requestId, status: 'unavailable' });
+    return this.interstitialImpl(requestId);
   }
   showRewarded(requestId: string): Promise<AdOutcome> {
     this.rewardedCalls.push(requestId);
@@ -140,6 +142,11 @@ function setup(
     storage?: MemoryStorage;
     ids?: string[];
     safe?: () => boolean;
+    safeInterstitial?: () => boolean;
+    cooldownMs?: number;
+    now?: () => number;
+    onAdActivity?: (active: boolean) => void;
+    interstitialImpl?: (requestId: string) => Promise<AdOutcome>;
     onDispose?: () => void;
   } = {},
 ) {
@@ -147,6 +154,7 @@ function setup(
   const career = overrides.career ?? new CareerStore(storage, { now: () => NOW });
   const purchases = overrides.purchases ?? new FakePurchases();
   const ads = overrides.ads ?? new FakeAds();
+  if (overrides.interstitialImpl) ads.interstitialImpl = overrides.interstitialImpl;
   const ids = overrides.ids ? [...overrides.ids] : ['req-1', 'req-2', 'req-3', 'req-4', 'req-5'];
   let nextId = 0;
   const controller = new CommerceController({
@@ -157,6 +165,10 @@ function setup(
     rewarded,
     createRequestId: () => ids[Math.min(nextId++, ids.length - 1)] ?? 'req-fallback',
     ...(overrides.safe ? { isSafeToShowRewarded: overrides.safe } : {}),
+    ...(overrides.safeInterstitial ? { isSafeToShowInterstitial: overrides.safeInterstitial } : {}),
+    ...(overrides.cooldownMs !== undefined ? { interstitialCooldownMs: overrides.cooldownMs } : {}),
+    ...(overrides.now ? { now: overrides.now } : {}),
+    ...(overrides.onAdActivity ? { onAdActivity: overrides.onAdActivity } : {}),
     ...(overrides.onDispose ? { onDispose: overrides.onDispose } : {}),
   });
   return { storage, career, purchases, ads, controller };
@@ -619,5 +631,356 @@ describe('CommerceController rewarded ads', () => {
     controller.open();
     await flush();
     expect(listener.mock.calls.length).toBe(count);
+  });
+});
+
+describe('CommerceController natural-break interstitial', () => {
+  it('never shows on start/open and shows the first interstitial only after a natural break', async () => {
+    const activity: boolean[] = [];
+    const { controller, ads } = setup({ onAdActivity: (active) => activity.push(active) });
+    expect(DEFAULT_INTERSTITIAL_COOLDOWN_MS).toBe(180_000);
+
+    controller.notifyNaturalBreak();
+    await controller.start();
+    controller.open();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    expect(activity).toEqual([]);
+    expect(controller.view().notice).toBeNull();
+
+    let release: ((outcome: AdOutcome) => void) | undefined;
+    ads.interstitialImpl = () =>
+      new Promise<AdOutcome>((resolve) => {
+        release = resolve;
+      });
+    controller.notifyNaturalBreak();
+    expect(ads.interstitialCalls).toEqual(['req-1']);
+    expect(activity).toEqual([true]);
+    expect(controller.view().rewarded).toMatchObject({ busy: true, canWatch: false });
+    // A second break while the first ad is still open is ignored.
+    controller.notifyNaturalBreak();
+    expect(ads.interstitialCalls).toEqual(['req-1']);
+    expect(activity).toEqual([true]);
+
+    release?.({ requestId: 'req-1', status: 'completed' });
+    await flush();
+    expect(activity).toEqual([true, false]);
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+    expect(controller.view().notice).toBeNull();
+  });
+
+  it('enforces the cooldown between interstitial attempts and uses fresh request ids', async () => {
+    let now = 1_000_000;
+    const activity: boolean[] = [];
+    const { controller, ads } = setup({
+      now: () => now,
+      onAdActivity: (active) => activity.push(active),
+      ids: ['int-1', 'int-2', 'int-3'],
+    });
+    await controller.start();
+
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual(['int-1']);
+    expect(activity).toEqual([true, false]);
+
+    now += DEFAULT_INTERSTITIAL_COOLDOWN_MS - 1;
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual(['int-1']);
+
+    now += 1;
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual(['int-1', 'int-2']);
+    expect(activity).toEqual([true, false, true, false]);
+
+    now += 1_000;
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toHaveLength(2);
+  });
+
+  it('accepts a custom cooldown and falls back to the default for invalid values', async () => {
+    let now = 50_000;
+    const custom = setup({ now: () => now, cooldownMs: 500 });
+    await custom.controller.start();
+    custom.controller.notifyNaturalBreak();
+    await flush();
+    now += 499;
+    custom.controller.notifyNaturalBreak();
+    await flush();
+    expect(custom.ads.interstitialCalls).toHaveLength(1);
+    now += 1;
+    custom.controller.notifyNaturalBreak();
+    await flush();
+    expect(custom.ads.interstitialCalls).toHaveLength(2);
+
+    for (const invalid of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      let clock = 10_000;
+      const fallback = setup({ now: () => clock, cooldownMs: invalid });
+      await fallback.controller.start();
+      fallback.controller.notifyNaturalBreak();
+      await flush();
+      clock += DEFAULT_INTERSTITIAL_COOLDOWN_MS - 1;
+      fallback.controller.notifyNaturalBreak();
+      await flush();
+      expect(fallback.ads.interstitialCalls, String(invalid)).toHaveLength(1);
+      clock += 1;
+      fallback.controller.notifyNaturalBreak();
+      await flush();
+      expect(fallback.ads.interstitialCalls, String(invalid)).toHaveLength(2);
+    }
+  });
+
+  it('settles dismissed, failed, unavailable and rejected outcomes quietly and consumes the cooldown', async () => {
+    let now = 0;
+    const activity: boolean[] = [];
+    let status: AdOutcome['status'] = 'dismissed';
+    const { controller, ads } = setup({
+      now: () => now,
+      onAdActivity: (active) => activity.push(active),
+      interstitialImpl: (requestId) => Promise.resolve({ requestId, status, errorCode: 'sdk_failed' }),
+    });
+    await controller.start();
+
+    for (const next of ['dismissed', 'failed', 'unavailable', 'completed'] as const) {
+      status = next;
+      controller.notifyNaturalBreak();
+      await flush();
+      expect(controller.view().notice).toBeNull();
+      expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+      // Immediate retry is blocked by cooldown even after a non-completed ad.
+      const calls = ads.interstitialCalls.length;
+      controller.notifyNaturalBreak();
+      await flush();
+      expect(ads.interstitialCalls).toHaveLength(calls);
+      now += DEFAULT_INTERSTITIAL_COOLDOWN_MS;
+    }
+    expect(ads.interstitialCalls).toHaveLength(4);
+    expect(activity.filter((_, index) => index % 2 === 0)).toEqual([true, true, true, true]);
+    expect(activity.filter((_, index) => index % 2 === 1)).toEqual([false, false, false, false]);
+
+    ads.interstitialImpl = () => Promise.reject(new Error('port exploded'));
+    expect(() => {
+      controller.notifyNaturalBreak();
+    }).not.toThrow();
+    await flush();
+    expect(activity.slice(-2)).toEqual([true, false]);
+    expect(controller.view().notice).toBeNull();
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+    const callsAfterReject = ads.interstitialCalls.length;
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toHaveLength(callsAfterReject);
+  });
+
+  it('skips without side effects when not ready, unsupported, gated, failing closed or given an invalid id', async () => {
+    const activity: boolean[] = [];
+    let allowed = false;
+    const { controller, ads } = setup({
+      onAdActivity: (active) => activity.push(active),
+      safeInterstitial: () => allowed,
+      now: () => 1_000,
+    });
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+
+    await controller.start();
+    ads.caps = { interstitial: false, rewarded: true, banner: false };
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    expect(activity).toEqual([]);
+
+    ads.caps = { interstitial: true, rewarded: true, banner: false };
+    ads.status = 'initializing';
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    ads.status = 'ready';
+
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    expect(activity).toEqual([]);
+
+    allowed = true;
+    // None of the skipped transitions consumed the cooldown: the first real
+    // attempt is allowed immediately.
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual(['req-1']);
+    expect(activity).toEqual([true, false]);
+
+    const invalidId = setup({ ids: [''] });
+    await invalidId.controller.start();
+    invalidId.controller.notifyNaturalBreak();
+    await flush();
+    expect(invalidId.ads.interstitialCalls).toEqual([]);
+
+    let throws = true;
+    const throwingGate = setup({
+      safeInterstitial: () => {
+        if (throws) throw new Error('gate failed');
+        return true;
+      },
+    });
+    await throwingGate.controller.start();
+    expect(() => {
+      throwingGate.controller.notifyNaturalBreak();
+    }).not.toThrow();
+    await flush();
+    expect(throwingGate.ads.interstitialCalls).toEqual([]);
+    throws = false;
+    throwingGate.controller.notifyNaturalBreak();
+    await flush();
+    expect(throwingGate.ads.interstitialCalls).toEqual(['req-1']);
+
+    const badClock = setup({
+      now: () => {
+        throw new Error('clock failed');
+      },
+    });
+    await badClock.controller.start();
+    expect(() => {
+      badClock.controller.notifyNaturalBreak();
+    }).not.toThrow();
+    await flush();
+    expect(badClock.ads.interstitialCalls).toEqual([]);
+  });
+
+  it('does not interrupt an active purchase or rewarded ad and blocks overlapping storefront actions', async () => {
+    let now = 0;
+    const activity: boolean[] = [];
+    const { controller, ads, purchases, career } = setup({
+      now: () => now,
+      onAdActivity: (active) => activity.push(active),
+    });
+    await controller.start();
+
+    const purchaseGate = deferred<PurchaseOutcome>();
+    purchases.purchaseImpl = () => purchaseGate.promise;
+    controller.buy('crystals_80');
+    expect(controller.view().rewarded).toMatchObject({ canWatch: false });
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    expect(activity).toEqual([]);
+    purchaseGate.resolve(bought80('tx-busy'));
+    await flush();
+    expect(career.view.meta.crystals).toBe(80);
+    expect(controller.view().rewarded).toMatchObject({ canWatch: true });
+
+    const rewardGate = deferred<AdOutcome>();
+    ads.rewardedImpl = () => rewardGate.promise;
+    controller.watchRewarded();
+    expect(activity).toEqual([true]);
+    now += 180_000;
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+    controller.buy('crystals_80');
+    expect(purchases.purchaseCalls).toHaveLength(1);
+    rewardGate.resolve({ requestId: 'req-1', status: 'completed' });
+    await flush();
+    expect(activity).toEqual([true, false]);
+    expect(career.view.meta.crystals).toBe(95);
+
+    const interstitialGate = deferred<AdOutcome>();
+    ads.interstitialImpl = () => interstitialGate.promise;
+    controller.notifyNaturalBreak();
+    expect(ads.interstitialCalls).toHaveLength(1);
+    expect(activity).toEqual([true, false, true]);
+    controller.buy('crystals_80');
+    controller.watchRewarded();
+    expect(purchases.purchaseCalls).toHaveLength(1);
+    expect(ads.rewardedCalls).toHaveLength(1);
+    expect(controller.view().products.find((item) => item.id === 'crystals_80')).toMatchObject({
+      canBuy: false,
+    });
+    interstitialGate.resolve({ requestId: 'req-2', status: 'completed' });
+    await flush();
+    expect(activity).toEqual([true, false, true, false]);
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+  });
+
+  it('ignores late interstitial outcomes after dispose and emits the end of ad activity exactly once', async () => {
+    const gate = deferred<AdOutcome>();
+    const activity: boolean[] = [];
+    const onDispose = vi.fn();
+    const { controller, ads, career } = setup({
+      onAdActivity: (active) => activity.push(active),
+      onDispose,
+      interstitialImpl: () => gate.promise,
+    });
+    await controller.start();
+    controller.notifyNaturalBreak();
+    expect(ads.interstitialCalls).toEqual(['req-1']);
+    expect(activity).toEqual([true]);
+
+    controller.dispose();
+    controller.dispose();
+    expect(activity).toEqual([true, false]);
+    expect(onDispose).toHaveBeenCalledTimes(1);
+    gate.resolve({ requestId: 'req-1', status: 'completed' });
+    await flush();
+    expect(activity).toEqual([true, false]);
+    expect(controller.view().notice).toBeNull();
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toHaveLength(1);
+    expect(career.view.meta.crystals).toBe(0);
+  });
+
+  it('emits exactly one activity pair for rewarded ads including failures and disposal', async () => {
+    const activity: boolean[] = [];
+    const { controller, ads } = setup({ onAdActivity: (active) => activity.push(active) });
+    await controller.start();
+
+    ads.rewardedImpl = () => Promise.reject(new Error('port exploded'));
+    expect(() => {
+      controller.watchRewarded();
+    }).not.toThrow();
+    expect(activity).toEqual([true]);
+    await flush();
+    expect(activity).toEqual([true, false]);
+    expect(controller.view().notice?.tone).toBe('error');
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+
+    const gate = deferred<AdOutcome>();
+    ads.rewardedImpl = () => gate.promise;
+    controller.watchRewarded();
+    controller.watchRewarded();
+    expect(ads.rewardedCalls).toHaveLength(2);
+    expect(activity).toEqual([true, false, true]);
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toEqual([]);
+
+    controller.dispose();
+    expect(activity).toEqual([true, false, true, false]);
+    gate.resolve({ requestId: 'req-2', status: 'completed' });
+    await flush();
+    expect(activity).toEqual([true, false, true, false]);
+  });
+
+  it('keeps ad flows and state consistent when the activity callback throws', async () => {
+    const { controller, ads, career } = setup({
+      onAdActivity: () => {
+        throw new Error('audio failed');
+      },
+    });
+    await controller.start();
+    controller.watchRewarded();
+    await flush();
+    expect(career.view.meta.crystals).toBe(15);
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+    controller.notifyNaturalBreak();
+    await flush();
+    expect(ads.interstitialCalls).toHaveLength(1);
+    expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+    expect(controller.view().notice).toEqual({ tone: 'success', message: 'Награда +15 ◆ начислена.' });
   });
 });

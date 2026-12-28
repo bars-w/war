@@ -14,6 +14,7 @@ import type {
   PlaygamaPurchase,
 } from '../platform/playgama/playgama-payments-adapter';
 import { PLAYGAMA_GRANT_MAP, PLAYGAMA_REWARDED_AD, createPlaygamaCommerceRuntime } from './commerce-playgama';
+import type { PlaygamaCommerceRuntimeOverrides } from './commerce-playgama';
 import { createWarCommerce } from './commerce-none';
 import { CAREER_PROFILE_KEY } from '../features/career/career.store';
 
@@ -36,9 +37,11 @@ class FakeAdvertisement implements PlaygamaAdvertisementApi {
   interstitialState: PlaygamaAdvertisementApi['interstitialState'] = 'closed';
   rewardedState: PlaygamaAdvertisementApi['rewardedState'] = 'closed';
   bannerState: PlaygamaAdvertisementApi['bannerState'] = 'hidden';
+  readonly interstitialPlacements: Array<string | null | undefined> = [];
   readonly rewardedPlacements: Array<string | null | undefined> = [];
   private readonly listeners = new Map<string, Set<PlaygamaAdStateListener>>();
   rewardMode: 'rewarded' | 'dismissed' | 'failed' | 'silent' = 'rewarded';
+  interstitialMode: 'completed' | 'failed' | 'silent' = 'completed';
 
   on(eventName: string, listener: PlaygamaAdStateListener): void {
     const set = this.listeners.get(eventName) ?? new Set<PlaygamaAdStateListener>();
@@ -55,8 +58,18 @@ class FakeAdvertisement implements PlaygamaAdvertisementApi {
     for (const listener of [...(this.listeners.get(eventName) ?? [])]) listener(state);
   }
   showInterstitial(placement?: string | null): void {
-    void placement;
-    this.emit('interstitial_state_changed', 'failed');
+    this.interstitialPlacements.push(placement);
+    if (this.interstitialMode === 'silent') return;
+    if (this.interstitialMode === 'failed') {
+      this.interstitialState = 'failed';
+      this.emit('interstitial_state_changed', 'failed');
+      this.interstitialState = 'closed';
+      return;
+    }
+    this.interstitialState = 'opened';
+    this.emit('interstitial_state_changed', 'opened');
+    this.interstitialState = 'closed';
+    this.emit('interstitial_state_changed', 'closed');
   }
   showRewarded(placement?: string | null): void {
     this.rewardedPlacements.push(placement);
@@ -155,7 +168,11 @@ async function flush(): Promise<void> {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
 }
 
-function setup(storage = new MemoryStorage(), bridge = new FakeBridge()) {
+function setup(
+  storage = new MemoryStorage(),
+  bridge = new FakeBridge(),
+  overrides: Partial<PlaygamaCommerceRuntimeOverrides> = {},
+) {
   const career = new CareerStore(storage, { now: () => NOW });
   let requestCounter = 0;
   const runtime = createPlaygamaCommerceRuntime(
@@ -163,6 +180,7 @@ function setup(storage = new MemoryStorage(), bridge = new FakeBridge()) {
     {
       bridge,
       createRequestId: () => 'req-' + String(++requestCounter),
+      ...overrides,
     },
   );
   return { storage, bridge, career, runtime, controller: runtime.ui };
@@ -395,6 +413,123 @@ describe('Playgama commerce composition', () => {
     expect(noBridge.ui.view().visible).toBe(false);
     noBridge.ui.buy('crystals_80');
     noBridge.ui.watchRewarded();
+    noBridge.dispose();
+    runtime.dispose();
+  });
+
+  it('shows the interstitial only on natural breaks, respects cooldown and reports ad activity', async () => {
+    let now = 2_000_000;
+    const activity: boolean[] = [];
+    const { bridge, runtime } = setup(new MemoryStorage(), new FakeBridge(), {
+      now: () => now,
+      onAdActivity: (active) => activity.push(active),
+    });
+    bridge.advertisement.isInterstitialSupported = true;
+    await runtime.start();
+    expect(bridge.advertisement.interstitialPlacements).toEqual([]);
+    expect(activity).toEqual([]);
+
+    runtime.ui.open();
+    runtime.ui.watchRewarded();
+    await flush();
+    expect(bridge.advertisement.rewardedPlacements).toEqual(['rewarded_crystals']);
+    expect(bridge.advertisement.interstitialPlacements).toEqual([]);
+    expect(activity).toEqual([true, false]);
+    activity.length = 0;
+
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toEqual([undefined]);
+    expect(bridge.advertisement.interstitialState).toBe('closed');
+    expect(activity).toEqual([true, false]);
+    expect(runtime.ui.view().notice).toEqual({ tone: 'success', message: 'Награда +15 ◆ начислена.' });
+
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(1);
+    expect(activity).toEqual([true, false]);
+
+    now += 179_999;
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(1);
+    now += 1;
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(2);
+    expect(activity).toEqual([true, false, true, false]);
+    runtime.dispose();
+  });
+
+  it('threads the WarApp interstitial gate and ad activity callback through composition', async () => {
+    const activity: boolean[] = [];
+    let safe = false;
+    const bridge = new FakeBridge();
+    bridge.advertisement.isInterstitialSupported = true;
+    const career = new CareerStore(new MemoryStorage(), { now: () => NOW });
+    let counter = 0;
+    const runtime = createPlaygamaCommerceRuntime(
+      {
+        career,
+        isSafeToShowInterstitial: () => safe,
+        onAdActivity: (active) => activity.push(active),
+      },
+      { bridge, createRequestId: () => 'req-' + String(++counter) },
+    );
+    await runtime.start();
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toEqual([]);
+    expect(activity).toEqual([]);
+    safe = true;
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toEqual([undefined]);
+    expect(activity).toEqual([true, false]);
+    runtime.dispose();
+  });
+
+  it('swallows failed interstitials quietly, keeps the storefront usable and still consumes cooldown', async () => {
+    let now = 5_000;
+    const activity: boolean[] = [];
+    const { bridge, runtime } = setup(new MemoryStorage(), new FakeBridge(), {
+      now: () => now,
+      onAdActivity: (active) => activity.push(active),
+    });
+    bridge.advertisement.isInterstitialSupported = true;
+    bridge.advertisement.interstitialMode = 'failed';
+    await runtime.start();
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(1);
+    expect(activity).toEqual([true, false]);
+    expect(runtime.ui.view().notice).toBeNull();
+    expect(runtime.ui.view().rewarded).toMatchObject({ busy: false, canWatch: true });
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(1);
+    now += 180_000;
+    bridge.advertisement.interstitialMode = 'completed';
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toHaveLength(2);
+    expect(activity).toEqual([true, false, true, false]);
+    runtime.dispose();
+  });
+
+  it('does nothing on natural break when interstitial is unsupported or the bridge is null', async () => {
+    const activity: boolean[] = [];
+    const { bridge, runtime } = setup(new MemoryStorage(), new FakeBridge(), {
+      onAdActivity: (active) => activity.push(active),
+    });
+    await runtime.start();
+    runtime.notifyNaturalBreak?.();
+    await flush();
+    expect(bridge.advertisement.interstitialPlacements).toEqual([]);
+    expect(activity).toEqual([]);
+    expect(() => runtime.notifyNaturalBreak?.()).not.toThrow();
+    const noBridge = createPlaygamaCommerceRuntime({ career: {} as CareerStore }, { bridge: null });
+    expect(() => noBridge.notifyNaturalBreak?.()).not.toThrow();
     noBridge.dispose();
     runtime.dispose();
   });

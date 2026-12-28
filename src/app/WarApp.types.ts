@@ -1,11 +1,12 @@
 import type { ResourceProgress } from '../assets/ResourceManager';
 import type { MovementState } from '../audio/audio';
-import type { PlayOptions } from '../audio/audio.types';
+import type { AudioSuppressionReason, PlayOptions } from '../audio/audio.types';
 import type { GameLoopOptions } from '../core/GameLoop';
 import type { BattleServices, BattleSetup, BattleSystem } from '../features/battle/battle.system';
 import type { MatchState } from '../features/battle/match/model';
 import type { CareerStorage, CareerStore, CareerStoreOptions } from '../features/career/career.store';
 import type { CommandState, InputCommands } from '../input/commands';
+import type { WebPlatformAudioState } from '../platform/contracts/web-platform';
 import type { HangarDeps, HangarPlatform, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewCombat, ViewDraw } from './GameView.types';
@@ -25,6 +26,11 @@ export interface WarAudio {
   /** Optional dedicated boss layer (separate from the regular score rotation). */
   boss?(active: boolean): void;
   movement(p: MovementState, phase?: number | null): void;
+  /**
+   * Optional temporary suppression (ads/host mute). Must not change the user's
+   * mute preference. Older audio facades without this method keep working.
+   */
+  setSuppressed?(reason: AudioSuppressionReason, suppressed: boolean): void;
   /** Optional final teardown supplied by the browser audio facade. */
   dispose?(): void;
 }
@@ -47,6 +53,11 @@ export interface WarPlatform {
     onPause(handler: () => void): WarUnsubscribe;
   };
   readonly fullscreen: HangarPlatform['fullscreen'];
+  /**
+   * Optional host audio state. Only adapters backed by a host that reports
+   * audio mute expose it (web/VK omit it and stay audible by default).
+   */
+  readonly audioState?: WebPlatformAudioState;
 }
 
 /** DOM-bound loading panel operations from `src/app/loading.ts`. */

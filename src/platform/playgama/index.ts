@@ -13,18 +13,26 @@
  * - `ready()` reports `game_ready` to the host; WarApp calls it after the first
  *   playable hangar frame is rendered.
  *
- * This module covers init, language capture, storage, pause and an honest
- * fullscreen limitation. Playgama multiplayer and rating UI are composed in
- * app/online-playgama.ts + playgama-online-driver.ts through the separate
- * Bridge-only adapters. Ads and payments are composed in
+ * This module covers init, language capture, storage, pause, host audio state
+ * and an honest fullscreen limitation. Playgama multiplayer and rating UI are
+ * composed in app/online-playgama.ts + playgama-online-driver.ts through the
+ * separate Bridge-only adapters. Ads and payments are composed in
  * app/commerce-playgama.ts after `init()` resolved; the commerce journal is
- * stored inside the synced profile. Audio-state reactions and English
- * localization are not wired here.
+ * stored inside the synced profile. English localization is not wired here.
+ *
+ * Host audio state: after `initialize()` the adapter reads
+ * `platform.isAudioEnabled` and subscribes to
+ * `EVENT_NAME.AUDIO_STATE_CHANGED` (Bridge 2.5.3 emits the aggregated enabled
+ * boolean, including host mute, visibility and fullscreen-ad state). The typed
+ * `audioState` port is optional on the platform contract; a missing event or
+ * property safely defaults to `enabled = true` and never fails initialization.
+ * The adapter owns the single Bridge listener and releases it in `dispose()`.
  */
 
 import officialBridge from '@playgama/bridge';
 import type {
   WebPlatformCapabilities,
+  WebPlatformAudioState,
   WebPlatformContract,
   WebPlatformFullscreen,
   WebPlatformLifecycle,
@@ -48,7 +56,11 @@ export interface PlaygamaPlatformEventsApi {
  * instance satisfies it; unit tests inject a fake with the same public shape.
  */
 export interface PlaygamaBridgeLike {
-  readonly EVENT_NAME: { readonly PAUSE_STATE_CHANGED: string };
+  readonly EVENT_NAME: {
+    readonly PAUSE_STATE_CHANGED: string;
+    /** Optional on minimal fakes; the official 2.5.3 runtime always exposes it. */
+    readonly AUDIO_STATE_CHANGED?: string;
+  };
   initialize(): Promise<void>;
   readonly storage: PlaygamaBridgeStorage;
   readonly platform: PlaygamaPlatformEventsApi;
@@ -109,6 +121,11 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
   private platformIdValue: string | null = null;
   private readyStateValue: PlaygamaReadyState = 'idle';
   private readyErrorValue: string | null = null;
+  private audioEventName = '';
+  private audioEnabledValue = true;
+  private audioBridgeListener: ((enabled: boolean) => void) | null = null;
+  private audioDisposed = false;
+  private readonly audioListeners = new Set<(enabled: boolean) => void>();
 
   constructor(options: PlaygamaPlatformOptions = {}) {
     this.injectedBridge = options.bridge;
@@ -235,9 +252,101 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
     this.platformIdValue = platformId;
     this.readyStateValue = 'idle';
     this.readyErrorValue = null;
+    this.attachAudioState(bridge, platformApi);
     this.logger.info(
       `[playgama] Bridge initialized: platform=${platformId} language=${this.languageValue} preloadedKeys=${storage.status.preloadedKeys}`,
     );
+  }
+
+  /**
+   * Reads the initial host audio state and subscribes to changes. Optional by
+   * design: a missing property/event or a throwing subscription leaves the
+   * adapter fully usable with the safe default `enabled = true`.
+   */
+  private attachAudioState(bridge: PlaygamaBridgeLike, platform: PlaygamaPlatformEventsApi): void {
+    if (this.audioDisposed) return;
+    let enabled = true;
+    let eventName = '';
+    try {
+      const initial: unknown = platform.isAudioEnabled;
+      if (typeof initial === 'boolean') enabled = initial;
+    } catch {
+      // Unreadable host property: keep the safe default.
+    }
+    try {
+      const candidate: unknown = bridge.EVENT_NAME.AUDIO_STATE_CHANGED;
+      if (typeof candidate === 'string' && candidate.length > 0) eventName = candidate;
+    } catch {
+      // Event names unavailable: initial state still applies, updates are skipped.
+    }
+    this.audioEnabledValue = enabled;
+    this.audioEventName = eventName;
+    if (eventName.length === 0) return;
+    const listener = (next: boolean): void => {
+      if (this.audioDisposed) return;
+      // Bridge 2.5.3 emits a boolean; ignore malformed payloads defensively.
+      if (typeof next === 'boolean') this.updateAudioEnabled(next);
+    };
+    try {
+      platform.on(eventName, listener);
+      this.audioBridgeListener = listener;
+    } catch (error: unknown) {
+      this.logger.warn(`[playgama] audio state subscription failed: ${describePlaygamaError(error)}`);
+    }
+  }
+
+  private updateAudioEnabled(next: boolean): void {
+    if (this.audioEnabledValue === next) return;
+    this.audioEnabledValue = next;
+    for (const listener of [...this.audioListeners]) {
+      try {
+        listener(next);
+      } catch {
+        // A game listener must never break the Bridge event emitter.
+      }
+    }
+  }
+
+  private subscribeAudioState(listener: (enabled: boolean) => void): () => void {
+    if (this.audioDisposed || typeof listener !== 'function') return () => {};
+    this.audioListeners.add(listener);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.audioListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Host audio state port consumed by WarApp. `isEnabled()` is `true` before
+   * init and after a missing-property read; `subscribe` does not replay the
+   * current value (read `isEnabled()` once after init, then subscribe).
+   */
+  readonly audioState: WebPlatformAudioState = {
+    isEnabled: (): boolean => this.audioEnabledValue,
+    subscribe: (listener: (enabled: boolean) => void): (() => void) => this.subscribeAudioState(listener),
+  };
+
+  /**
+   * Releases the Bridge audio-state listener and local subscribers. Safe to
+   * call repeatedly and before/after init; the adapter otherwise stays inert.
+   */
+  dispose(): void {
+    if (this.audioDisposed) return;
+    this.audioDisposed = true;
+    const listener = this.audioBridgeListener;
+    this.audioBridgeListener = null;
+    const platform = this.platformRef;
+    if (listener !== null && platform && this.audioEventName.length > 0) {
+      try {
+        platform.off(this.audioEventName, listener);
+      } catch (error: unknown) {
+        this.logger.warn(`[playgama] audio state unsubscribe failed: ${describePlaygamaError(error)}`);
+      }
+    }
+    this.audioListeners.clear();
+    this.audioEnabledValue = true;
   }
 
   private resolveBridge(): PlaygamaBridgeLike {

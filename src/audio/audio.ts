@@ -4,6 +4,7 @@ import type {
   AudioBufferLike,
   AudioContextLike,
   AudioSettingsStorage,
+  AudioSuppressionReason,
   BufferSourceLike,
   GainLike,
   Mixer,
@@ -49,7 +50,10 @@ let loading: Promise<void> | null | undefined;
 let mute = false,
   scene: AudioScene = 'lobby',
   foot: boolean | undefined;
-const silent = (): boolean => mute || document.hidden;
+// Independent temporary reasons. They never modify `mute` (the user's choice)
+// and multiple reasons must all be released before sound returns.
+const suppressed: Record<AudioSuppressionReason, boolean> = { ad: false, host: false };
+const silent = (): boolean => mute || document.hidden || suppressed.ad || suppressed.host;
 
 function apply(): void {
   if (!mix || !ac) return;
@@ -158,6 +162,20 @@ export function toggleMute(): boolean {
   if (mute) apply();
   else enable();
   return mute;
+}
+
+/**
+ * Temporarily silences (or releases) the whole mix for an external reason.
+ * Idempotent per reason, independent between reasons, and never changes the
+ * user's mute flag or fader levels. Safe before `enable()` and after `dispose()`.
+ */
+export function setSuppressed(reason: AudioSuppressionReason, value: boolean): void {
+  if (reason !== 'ad' && reason !== 'host') return;
+  const next = value === true;
+  if (suppressed[reason] === next) return;
+  suppressed[reason] = next;
+  apply();
+  if (!silent()) loadEffects();
 }
 
 export function snd(name: string, options?: PlayOptions): void {
@@ -330,6 +348,8 @@ export function dispose(): void {
   track = undefined;
   loading = null;
   mute = false;
+  suppressed.ad = false;
+  suppressed.host = false;
   scene = 'lobby';
   foot = undefined;
   if (context && typeof context.close === 'function') {

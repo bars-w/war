@@ -8,6 +8,7 @@ import {
   audioScene,
   bossMusic,
   movement,
+  setSuppressed,
   dispose as disposeAudio,
 } from '../audio/audio';
 import { GameLoop } from '../core/GameLoop';
@@ -164,6 +165,7 @@ const audio: WarAudio = {
   audioScene,
   boss: bossMusic,
   movement,
+  setSuppressed,
   dispose: disposeAudio,
 };
 const warPlatform: WarPlatform = platform;

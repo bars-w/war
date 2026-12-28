@@ -118,6 +118,8 @@ class FakePlatform implements PlaygamaPlatformEventsApi {
   readonly offCalls: string[] = [];
   readonly listeners = new Map<string, Set<(paused: boolean) => void>>();
   messageHandler: ((message: string) => unknown) | null = null;
+  /** Simulates a host runtime that rejects subscription to one event. */
+  throwOnEvent: string | null = null;
 
   sendMessage(message: string): unknown {
     this.sendCalls.push(message);
@@ -127,6 +129,7 @@ class FakePlatform implements PlaygamaPlatformEventsApi {
 
   on(eventName: string, callback: (paused: boolean) => void): void {
     this.onCalls.push({ eventName, callback });
+    if (this.throwOnEvent === eventName) throw new Error('event subscription rejected');
     const listeners = this.listeners.get(eventName) ?? new Set<(paused: boolean) => void>();
     listeners.add(callback);
     this.listeners.set(eventName, listeners);
@@ -147,7 +150,10 @@ class FakePlatform implements PlaygamaPlatformEventsApi {
 }
 
 class FakeBridge implements PlaygamaBridgeLike {
-  readonly EVENT_NAME = { PAUSE_STATE_CHANGED: 'pause_state_changed' } as const;
+  readonly EVENT_NAME: {
+    readonly PAUSE_STATE_CHANGED: string;
+    readonly AUDIO_STATE_CHANGED?: string;
+  };
   readonly events: string[] = [];
   initializeCalls = 0;
   initializeError: Error | null = null;
@@ -155,7 +161,11 @@ class FakeBridge implements PlaygamaBridgeLike {
   readonly storage: FakeStorage;
   readonly platform = new FakePlatform();
 
-  constructor() {
+  constructor(options: { readonly audioEvent?: boolean } = {}) {
+    this.EVENT_NAME =
+      options.audioEvent === true
+        ? { PAUSE_STATE_CHANGED: 'pause_state_changed', AUDIO_STATE_CHANGED: 'audio_state_changed' }
+        : { PAUSE_STATE_CHANGED: 'pause_state_changed' };
     this.storage = new FakeStorage(this.events);
   }
 
@@ -697,5 +707,139 @@ describe('Playgama ready, pause and fullscreen', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(fake.platform.sendCalls).toEqual([]);
     expect(fake.platform.onCalls).toEqual([]);
+  });
+});
+
+describe('Playgama host audio state', () => {
+  it('reads isAudioEnabled after init, forwards AUDIO_STATE_CHANGED and unsubscribes cleanly', async () => {
+    const fake = new FakeBridge({ audioEvent: true });
+    fake.platform.isAudioEnabled = false;
+    const { adapter } = setup(fake);
+    expect(adapter.audioState.isEnabled()).toBe(true);
+
+    await adapter.init();
+    expect(adapter.audioState.isEnabled()).toBe(false);
+    expect(fake.platform.onCalls.filter((call) => call.eventName === 'audio_state_changed')).toHaveLength(1);
+    expect(fake.platform.listenerCount('audio_state_changed')).toBe(1);
+
+    const listener = vi.fn();
+    const unsubscribe = adapter.audioState.subscribe(listener);
+    expect(listener).not.toHaveBeenCalled();
+
+    fake.platform.emit('audio_state_changed', true);
+    expect(adapter.audioState.isEnabled()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenLastCalledWith(true);
+    fake.platform.emit('audio_state_changed', true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // A throwing game listener must not break the Bridge emitter or other subscribers.
+    adapter.audioState.subscribe(() => {
+      throw new Error('bad listener');
+    });
+    const second = vi.fn();
+    adapter.audioState.subscribe(second);
+    fake.platform.emit('audio_state_changed', false);
+    expect(adapter.audioState.isEnabled()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith(false);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenLastCalledWith(false);
+
+    fake.platform.emit('audio_state_changed', 'not-a-boolean' as unknown as boolean);
+    expect(adapter.audioState.isEnabled()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    unsubscribe();
+    fake.platform.emit('audio_state_changed', true);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(adapter.audioState.isEnabled()).toBe(true);
+    expect(second).toHaveBeenLastCalledWith(true);
+
+    // Pause handling keeps working alongside the audio-state listener.
+    const pause = vi.fn();
+    const stopPause = adapter.lifecycle.onPause(pause);
+    fake.platform.emit('pause_state_changed', true);
+    expect(pause).toHaveBeenCalledTimes(1);
+    stopPause();
+    adapter.dispose();
+  });
+
+  it('dispose removes the Bridge audio listener and ignores later events or subscriptions', async () => {
+    const fake = new FakeBridge({ audioEvent: true });
+    const { adapter } = setup(fake);
+    await adapter.init();
+    const listener = vi.fn();
+    adapter.audioState.subscribe(listener);
+
+    adapter.dispose();
+    adapter.dispose();
+    expect(fake.platform.offCalls).toContain('audio_state_changed');
+    expect(fake.platform.listenerCount('audio_state_changed')).toBe(0);
+    expect(adapter.audioState.isEnabled()).toBe(true);
+
+    fake.platform.emit('audio_state_changed', false);
+    expect(listener).not.toHaveBeenCalled();
+    const late = vi.fn();
+    const unsubscribe = adapter.audioState.subscribe(late);
+    unsubscribe();
+    fake.platform.emit('audio_state_changed', false);
+    expect(late).not.toHaveBeenCalled();
+    expect(adapter.audioState.isEnabled()).toBe(true);
+  });
+
+  it('defaults safely when the audio event is unavailable or the property is missing', async () => {
+    const plain = new FakeBridge();
+    plain.platform.isAudioEnabled = false;
+    const { adapter } = setup(plain);
+    await adapter.init();
+    expect(adapter.audioState.isEnabled()).toBe(false);
+    expect(plain.platform.onCalls.filter((call) => call.eventName === 'audio_state_changed')).toEqual([]);
+    const listener = vi.fn();
+    adapter.audioState.subscribe(listener);
+    plain.platform.isAudioEnabled = true;
+    plain.platform.emit('audio_state_changed', true);
+    expect(listener).not.toHaveBeenCalled();
+    expect(adapter.audioState.isEnabled()).toBe(false);
+    adapter.dispose();
+
+    const missing = new FakeBridge({ audioEvent: true });
+    Object.defineProperty(missing.platform, 'isAudioEnabled', {
+      get: () => undefined,
+      configurable: true,
+    });
+    const second = setup(missing);
+    await expect(second.adapter.init()).resolves.toBeUndefined();
+    expect(second.adapter.audioState.isEnabled()).toBe(true);
+    second.adapter.dispose();
+  });
+
+  it('does not fail init when audio subscription throws or the property getter is unreadable', async () => {
+    const throwing = new FakeBridge({ audioEvent: true });
+    throwing.platform.throwOnEvent = 'audio_state_changed';
+    const first = setup(throwing);
+    await expect(first.adapter.init()).resolves.toBeUndefined();
+    expect(first.adapter.status.phase).toBe('ready');
+    expect(first.adapter.audioState.isEnabled()).toBe(true);
+    expect(first.logger.warn).toHaveBeenCalled();
+    expect(throwing.platform.listenerCount('audio_state_changed')).toBe(0);
+    expect(() => {
+      first.adapter.dispose();
+    }).not.toThrow();
+
+    const unreadable = new FakeBridge({ audioEvent: true });
+    Object.defineProperty(unreadable.platform, 'isAudioEnabled', {
+      get: () => {
+        throw new Error('blocked');
+      },
+      configurable: true,
+    });
+    const second = setup(unreadable);
+    await expect(second.adapter.init()).resolves.toBeUndefined();
+    expect(second.adapter.audioState.isEnabled()).toBe(true);
+    unreadable.platform.emit('audio_state_changed', false);
+    expect(second.adapter.audioState.isEnabled()).toBe(false);
+    second.adapter.dispose();
   });
 });

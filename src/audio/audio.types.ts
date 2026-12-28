@@ -107,6 +107,13 @@ export interface Placement {
 export type MixerChannel = 'music' | 'sfx' | 'clicks';
 export type MixerVolumes = Record<MixerChannel, number>;
 
+/**
+ * Independent reasons for temporarily silencing the whole mix without touching
+ * the user's persisted mute preference: a fullscreen ad is running (`ad`) or
+ * the host platform reported that game audio must be muted (`host`).
+ */
+export type AudioSuppressionReason = 'ad' | 'host';
+
 export interface Mixer {
   readonly bus: Record<MixerChannel, GainLike>;
   readonly score: GainLike;

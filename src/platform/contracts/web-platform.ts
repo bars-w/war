@@ -18,6 +18,23 @@ export interface WebPlatformCapabilities {
   readonly fullscreen: boolean;
 }
 
+/**
+ * Optional host-controlled audio state. The host may mute the game (for
+ * example while an ad is on screen or from its own player toggle); the game
+ * silences itself without changing the user's mute preference. The port is
+ * platform-neutral: web/VK adapters simply omit it and the game stays audible.
+ */
+export interface WebPlatformAudioState {
+  /** Last known host state; `false` means the game must be silent. */
+  isEnabled(): boolean;
+  /**
+   * Subscribes to host state changes. The initial value is not replayed: read
+   * `isEnabled()` once after initialization, then subscribe. The returned
+   * unsubscribe function is idempotent.
+   */
+  subscribe(listener: (enabled: boolean) => void): () => void;
+}
+
 export interface WebPlatformContract {
   init(): Promise<void>;
   ready(): void;
@@ -25,4 +42,5 @@ export interface WebPlatformContract {
   readonly lifecycle: WebPlatformLifecycle;
   readonly fullscreen: WebPlatformFullscreen;
   readonly capabilities: WebPlatformCapabilities;
+  readonly audioState?: WebPlatformAudioState;
 }

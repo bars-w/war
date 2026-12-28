@@ -8,7 +8,7 @@
  * classes contain no product ids. The provisional ids below must exist in the
  * Playgama developer cabinet before real payments/ads can succeed.
  */
-import { CommerceController } from './commerce-controller';
+import { CommerceController, DEFAULT_INTERSTITIAL_COOLDOWN_MS } from './commerce-controller';
 import type { CommerceCreateOptions, CreateWarCommerce, WarCommerce } from './commerce-types';
 import {
   createPlaygamaCommerce,
@@ -49,6 +49,10 @@ export interface PlaygamaCommerceRuntimeOverrides {
   readonly rewarded?: PlaygamaCommerceRewardedConfig;
   readonly createRequestId?: () => string;
   readonly isSafeToShowRewarded?: () => boolean;
+  readonly isSafeToShowInterstitial?: () => boolean;
+  readonly interstitialCooldownMs?: number;
+  readonly now?: () => number;
+  readonly onAdActivity?: (active: boolean) => void;
 }
 
 const EMPTY_VIEW: CommerceView = {
@@ -73,6 +77,7 @@ function unavailableRuntime(): WarCommerce {
       watchRewarded: () => {},
     },
     start: () => Promise.resolve(),
+    notifyNaturalBreak: () => {},
     dispose: () => {},
   };
 }
@@ -91,6 +96,8 @@ export function createPlaygamaCommerceRuntime(
     ads: { placements: { rewarded: rewarded.placement } },
   });
   const safeToShow = overrides.isSafeToShowRewarded ?? options.isSafeToShowRewarded;
+  const safeToShowInterstitial = overrides.isSafeToShowInterstitial ?? options.isSafeToShowInterstitial;
+  const onAdActivity = overrides.onAdActivity ?? options.onAdActivity;
   const controller = new CommerceController({
     ads,
     purchases: payments,
@@ -99,6 +106,10 @@ export function createPlaygamaCommerceRuntime(
     rewarded: { productId: rewarded.productId, amount: rewarded.amount },
     ...(overrides.createRequestId !== undefined ? { createRequestId: overrides.createRequestId } : {}),
     ...(safeToShow !== undefined ? { isSafeToShowRewarded: safeToShow } : {}),
+    ...(safeToShowInterstitial !== undefined ? { isSafeToShowInterstitial: safeToShowInterstitial } : {}),
+    interstitialCooldownMs: overrides.interstitialCooldownMs ?? DEFAULT_INTERSTITIAL_COOLDOWN_MS,
+    ...(overrides.now !== undefined ? { now: overrides.now } : {}),
+    ...(onAdActivity !== undefined ? { onAdActivity } : {}),
     onDispose: () => {
       try {
         ads.dispose();
@@ -144,6 +155,10 @@ export function createPlaygamaCommerceRuntime(
       watchRewarded: () => controller.watchRewarded(),
     },
     start: beginInit,
+    notifyNaturalBreak: () => {
+      if (disposed) return;
+      controller.notifyNaturalBreak();
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;

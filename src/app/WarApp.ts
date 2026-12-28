@@ -1,5 +1,6 @@
 import { PauseState, type PauseReason } from '../core/PauseState';
 import { Rng } from '../core/Rng';
+import type { AudioSuppressionReason } from '../audio/audio.types';
 import { required } from '../features/battle/match/model';
 import type { MatchState } from '../features/battle/match/model';
 import { CampaignDirector } from '../features/campaign/director';
@@ -51,6 +52,8 @@ export class WarApp {
   private initPromise: Promise<void> | undefined;
   private online: WarOnlineDriver | undefined;
   private commerce: WarCommerce | undefined;
+  private adSuppressed = false;
+  private hostAudioSuppressed = false;
   private onlineMatch: OnlineMatchSession | undefined;
   private onlinePending: OnlineMatchSession | undefined;
   private onlineConnectionNotice: OnlineMatchConnectionNotice | null = null;
@@ -154,6 +157,8 @@ export class WarApp {
     } catch (error: unknown) {
       console.error(error);
     }
+    this.clearAdSuppression();
+    this.clearHostAudioSuppression();
     const view = this.render;
     this.render = undefined;
     try {
@@ -198,6 +203,7 @@ export class WarApp {
     try {
       await this.deps.platform.init();
       if (this.disposed) return;
+      this.attachHostAudioState();
       this.deps.installFonts();
       const careerRandom = new Rng(this.deps.randomSeed());
       const career = this.deps.createCareer(this.deps.platform.storage, {
@@ -209,6 +215,11 @@ export class WarApp {
           const commerce = this.deps.commerce({
             career,
             isSafeToShowRewarded: () => !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
+            isSafeToShowInterstitial: () =>
+              !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
+            onAdActivity: (active) => {
+              this.handleAdActivity(active);
+            },
           });
           if (commerce) {
             this.commerce = commerce;
@@ -300,6 +311,84 @@ export class WarApp {
     required(this.ui, 'hangar UI').setMute(this.mute);
   }
 
+  /**
+   * Optional host audio port (absent on web/VK): the initial value is read
+   * right after platform init, then updates are applied as temporary
+   * suppression without touching the user's mute preference.
+   */
+  private attachHostAudioState(): void {
+    const port = this.deps.platform.audioState;
+    if (!port) return;
+    let enabled = true;
+    try {
+      const initial: unknown = port.isEnabled();
+      if (typeof initial === 'boolean') enabled = initial;
+    } catch (error: unknown) {
+      console.error(error);
+    }
+    this.applyHostAudio(enabled);
+    try {
+      const unsubscribe = port.subscribe((next) => {
+        if (this.disposed) return;
+        if (typeof next === 'boolean') this.applyHostAudio(next);
+      });
+      this.subscriptions.push(unsubscribe);
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
+  private applyHostAudio(enabled: boolean): void {
+    const suppress = enabled === false;
+    if (this.hostAudioSuppressed === suppress) return;
+    this.hostAudioSuppressed = suppress;
+    this.setAudioSuppressed('host', suppress);
+  }
+
+  private clearHostAudioSuppression(): void {
+    if (!this.hostAudioSuppressed) return;
+    this.hostAudioSuppressed = false;
+    this.setAudioSuppressed('host', false);
+  }
+
+  /** Commerce reported a fullscreen ad start/end; idempotent and failure-safe. */
+  private handleAdActivity(active: boolean): void {
+    if (this.disposed) return;
+    const next = active === true;
+    if (this.adSuppressed === next) return;
+    this.adSuppressed = next;
+    this.setAudioSuppressed('ad', next);
+  }
+
+  private clearAdSuppression(): void {
+    if (!this.adSuppressed) return;
+    this.adSuppressed = false;
+    this.setAudioSuppressed('ad', false);
+  }
+
+  private setAudioSuppressed(reason: AudioSuppressionReason, suppressed: boolean): void {
+    try {
+      this.deps.audio.setSuppressed?.(reason, suppressed);
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
+  /**
+   * The only interstitial trigger: a match ended and the app is in the menu.
+   * Never fired on boot, loading, entering a match or pausing.
+   */
+  private notifyNaturalBreak(): void {
+    if (this.disposed || this.state.mode !== 'menu' || this.pause.isPaused) return;
+    const commerce = this.commerce;
+    if (!commerce) return;
+    try {
+      commerce.notifyNaturalBreak?.();
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  }
+
   private resume(): void {
     if (this.disposed) return;
     this.pause.clear();
@@ -313,6 +402,7 @@ export class WarApp {
 
   private leave(): void {
     if (this.disposed) return;
+    this.clearAdSuppression();
     this.state.invalidate();
     this.pause.clear();
     this.match?.dispose();
@@ -648,6 +738,7 @@ export class WarApp {
     if (ui === undefined) return;
     ui.lobby();
     ui.showOnline?.();
+    this.notifyNaturalBreak();
   }
 
   /** Presentational teardown for aborted/failed/disconnected matches (no fake result). */
@@ -788,6 +879,7 @@ export class WarApp {
           this.director = undefined;
           this.fieldFeedback = undefined;
           active.dispose();
+          this.notifyNaturalBreak();
         }
       }
       const state: ViewState = this.match?.snapshot ?? {};

@@ -22,6 +22,9 @@ import type {
   HangarCommerce,
 } from '../ui/components/ui.types';
 
+/** Default minimum interval between dispatched interstitial attempts. */
+export const DEFAULT_INTERSTITIAL_COOLDOWN_MS = 180_000;
+
 export interface CommerceControllerOptions {
   readonly ads: AdsPort;
   readonly purchases: PurchasesPort;
@@ -34,6 +37,18 @@ export interface CommerceControllerOptions {
   readonly createRequestId?: () => string;
   /** App gate: rewarded ads are only allowed while the menu is a safe place. */
   readonly isSafeToShowRewarded?: () => boolean;
+  /** App gate: natural-break interstitials are only allowed in the safe menu. */
+  readonly isSafeToShowInterstitial?: () => boolean;
+  /** Minimum interval between dispatched interstitial attempts. Default 180 s. */
+  readonly interstitialCooldownMs?: number;
+  /** Injectable wall clock in milliseconds for deterministic cooldown tests. */
+  readonly now?: () => number;
+  /**
+   * Called with `true` when a fullscreen ad (rewarded or interstitial) starts
+   * and exactly once with `false` when it settles, fails or the controller is
+   * disposed. Used to temporarily suppress game audio.
+   */
+  readonly onAdActivity?: (active: boolean) => void;
   /** Releases platform adapters/listeners owned by the composition. */
   readonly onDispose?: () => void;
 }
@@ -74,6 +89,13 @@ function hasControlCharacters(value: string): boolean {
   return false;
 }
 
+function normalizeCooldown(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return DEFAULT_INTERSTITIAL_COOLDOWN_MS;
+  }
+  return value;
+}
+
 /**
  * Platform-neutral orchestration of the premium storefront and rewarded ads.
  *
@@ -92,6 +114,10 @@ export class CommerceController implements HangarCommerce {
   private readonly rewardedConfig: CommerceRewardConfig;
   private readonly createRequestId: () => string;
   private readonly isSafeToShowRewarded: (() => boolean) | undefined;
+  private readonly isSafeToShowInterstitial: (() => boolean) | undefined;
+  private readonly interstitialCooldownMs: number;
+  private readonly now: () => number;
+  private readonly onAdActivity: ((active: boolean) => void) | undefined;
   private readonly onDispose: (() => void) | undefined;
   private readonly listeners = new Set<() => void>();
 
@@ -107,6 +133,8 @@ export class CommerceController implements HangarCommerce {
   private paymentBusy = false;
   private busyProductId: string | null = null;
   private adBusy = false;
+  private adActivity = false;
+  private lastInterstitialAt: number | null = null;
   private notice: CommerceNoticeView | null = null;
   private lastRestoreFailed = false;
 
@@ -118,6 +146,10 @@ export class CommerceController implements HangarCommerce {
     this.rewardedConfig = options.rewarded;
     this.createRequestId = options.createRequestId ?? defaultRequestId;
     this.isSafeToShowRewarded = options.isSafeToShowRewarded;
+    this.isSafeToShowInterstitial = options.isSafeToShowInterstitial;
+    this.interstitialCooldownMs = normalizeCooldown(options.interstitialCooldownMs);
+    this.now = options.now ?? Date.now;
+    this.onAdActivity = options.onAdActivity;
     this.onDispose = options.onDispose;
   }
 
@@ -158,6 +190,8 @@ export class CommerceController implements HangarCommerce {
           canWatch:
             !this.disposed &&
             !this.adBusy &&
+            !this.paymentBusy &&
+            !this.restoring &&
             this.ads.status === 'ready' &&
             this.adCapabilities().rewarded &&
             (this.isSafeToShowRewarded ? this.isSafeToShowRewarded() : true),
@@ -213,7 +247,7 @@ export class CommerceController implements HangarCommerce {
 
   /** Explicit user purchase action from the storefront. */
   buy(productId: string): void {
-    if (this.disposed || this.paymentBusy || this.restoring) return;
+    if (this.disposed || this.paymentBusy || this.restoring || this.adBusy) return;
     const caps = this.purchaseCapabilities();
     if (!caps.purchase || this.purchases.status !== 'ready') return;
     if (this.grantSpec(productId) === null) return;
@@ -250,7 +284,7 @@ export class CommerceController implements HangarCommerce {
 
   /** Explicit user action: show a rewarded ad and grant only on confirmed completion. */
   watchRewarded(): void {
-    if (this.disposed || this.adBusy) return;
+    if (this.disposed || this.adBusy || this.paymentBusy || this.restoring) return;
     if (this.isSafeToShowRewarded && !this.isSafeToShowRewarded()) return;
     if (this.ads.status !== 'ready' || !this.adCapabilities().rewarded) return;
     const product = this.rewardProduct();
@@ -272,6 +306,7 @@ export class CommerceController implements HangarCommerce {
       return;
     }
     this.adBusy = true;
+    this.beginAdActivity();
     this.notice = { tone: 'busy', message: 'Показ рекламы…' };
     this.emit();
     void (async () => {
@@ -289,11 +324,67 @@ export class CommerceController implements HangarCommerce {
           this.notice = { tone: 'error', message: 'Не удалось начислить награду. Баланс не изменён.' };
         }
       } finally {
-        if (!this.disposed) {
-          this.adBusy = false;
-          this.emit();
-        }
+        if (!this.disposed) this.finishAd();
       }
+    })();
+  }
+
+  /**
+   * Natural-break hook called by the app after a match has finished and the
+   * game has returned to the menu. This is the only place an interstitial can
+   * be triggered: never on boot, `start()`, `open()`, loading or pause.
+   *
+   * Shows only when the controller is ready, ads are ready with interstitial
+   * capability, no ad/purchase/restore is in flight, the app gate allows it and
+   * the cooldown since the previous dispatched attempt has elapsed. Outcomes
+   * (completed/dismissed/failed/unavailable) are deliberately swallowed: the
+   * cooldown is stamped on settle and the player returns to the menu silently.
+   */
+  notifyNaturalBreak(): void {
+    if (this.disposed || !this.started || this.phase !== 'ready') return;
+    if (this.adBusy || this.paymentBusy || this.restoring) return;
+    if (this.ads.status !== 'ready' || this.adCapabilities().interstitial !== true) return;
+    if (this.isSafeToShowInterstitial !== undefined) {
+      try {
+        if (!this.isSafeToShowInterstitial()) return;
+      } catch {
+        return;
+      }
+    }
+    const now = this.readNow();
+    if (now === null) return;
+    if (this.lastInterstitialAt !== null && now - this.lastInterstitialAt < this.interstitialCooldownMs) {
+      return;
+    }
+    let requestId: string;
+    try {
+      requestId = this.createRequestId();
+    } catch {
+      return;
+    }
+    if (
+      typeof requestId !== 'string' ||
+      requestId.trim().length === 0 ||
+      requestId.length > 160 ||
+      hasControlCharacters(requestId)
+    ) {
+      return;
+    }
+    this.adBusy = true;
+    this.beginAdActivity();
+    this.emit();
+    void (async () => {
+      try {
+        await this.ads.showInterstitial(requestId);
+      } catch {
+        // An unavailable or failed interstitial must never disturb the menu.
+      }
+      if (this.disposed) return;
+      // Any dispatched attempt consumes the cooldown, including failed,
+      // dismissed and unavailable outcomes, so repeated breaks cannot hammer
+      // the ad SDK. Pre-check rejections above never reach this point.
+      this.lastInterstitialAt = this.readNow() ?? now;
+      this.finishAd();
     })();
   }
 
@@ -303,10 +394,47 @@ export class CommerceController implements HangarCommerce {
     this.listeners.clear();
     this.catalogInFlight = null;
     this.restoreInFlight = null;
+    this.adBusy = false;
+    this.endAdActivity();
     try {
       this.onDispose?.();
     } catch {
       // Disposal must never throw into app teardown.
+    }
+  }
+
+  private finishAd(): void {
+    this.adBusy = false;
+    this.endAdActivity();
+    this.emit();
+  }
+
+  private beginAdActivity(): void {
+    if (this.adActivity) return;
+    this.adActivity = true;
+    try {
+      this.onAdActivity?.(true);
+    } catch {
+      // Audio/app notifications must never break an ad flow.
+    }
+  }
+
+  private endAdActivity(): void {
+    if (!this.adActivity) return;
+    this.adActivity = false;
+    try {
+      this.onAdActivity?.(false);
+    } catch {
+      // Audio/app notifications must never break teardown or an ad outcome.
+    }
+  }
+
+  private readNow(): number | null {
+    try {
+      const value = this.now();
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    } catch {
+      return null;
     }
   }
 
@@ -587,6 +715,7 @@ export class CommerceController implements HangarCommerce {
       this.purchases.status === 'ready' &&
       !this.paymentBusy &&
       !this.restoring &&
+      !this.adBusy &&
       !owned &&
       !this.disposed;
     return {
