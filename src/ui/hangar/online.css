@@ -98,7 +98,7 @@
   height: 3.1cqw;
   border: 1px solid #75eeff52;
   background: #082033;
-  color: var(--ice);
+  color: #e8fcff;
   font: 1.04cqw tech;
   letter-spacing: 0.02em;
 }
@@ -444,4 +444,110 @@
 #box #onlinePanel #onlineActions #onlineReady:not(.primary) {
   border-color: #ffc46b80;
   color: #ffe1b3;
+}
+
+.online-profile {
+  padding: 0.7cqw 0.9cqw 0.75cqw;
+  background: linear-gradient(135deg, #102b3d, #081825);
+  border: 1px solid var(--edge);
+  border-left: 0.22cqw solid var(--amber);
+}
+
+.online-profile-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.8cqw;
+}
+
+.online-profile-label {
+  color: #9fc3d4;
+  font: bold 0.84cqw Arial;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.online-profile-score {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55cqw;
+}
+
+.online-profile-score b {
+  color: white;
+  font: 1.85cqw tech;
+  letter-spacing: 0.02em;
+}
+
+.online-profile-score small {
+  color: #cfe1ec;
+  font: 0.92cqw Arial;
+}
+
+#box #onlinePanel .online-profile-note {
+  margin: 0.32cqw 0 0;
+  color: #ffe2b3;
+  font-size: 0.95cqw;
+  line-height: 1.38;
+}
+
+.online-leaderboard {
+  margin-top: 0.55cqw;
+  padding-top: 0.48cqw;
+  border-top: 1px solid #ffffff1a;
+}
+
+.online-leaderboard-label {
+  display: block;
+  margin-bottom: 0.3cqw;
+  color: #9fc3d4;
+  font: bold 0.82cqw Arial;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.online-leaderboard-rows {
+  display: grid;
+  gap: 0.24cqw;
+  max-height: 9.6cqw;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.online-leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55cqw;
+  min-height: 2.05cqw;
+  padding: 0.16cqw 0.55cqw;
+  background: #0d233488;
+  border: 1px solid #ffffff10;
+}
+
+.online-leaderboard-row.is-self {
+  background: #103045;
+  border-color: var(--ice);
+}
+
+.online-leaderboard-rank {
+  min-width: 2.05cqw;
+  color: #9fc3d4;
+  font: 0.88cqw Consolas, 'Courier New', monospace;
+}
+
+.online-leaderboard-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: white;
+  font: 1.02cqw tech;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+.online-leaderboard-rating {
+  color: #ffe2b3;
+  font: 1.08cqw tech;
 }

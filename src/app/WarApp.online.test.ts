@@ -52,6 +52,7 @@ import type {
 import type { HudAim } from '../ui/hud/hud.types';
 import type { ViewCombat, ViewDraw, ViewState } from './GameView.types';
 import type { OnlineIdentityLike } from './online-controller';
+import { OnlineController } from './online-controller';
 import { WarApp } from './WarApp';
 import type {
   WarAppDeps,
@@ -697,33 +698,36 @@ function createHarness(
     now: () => 1_000_000,
     randomSeed: () => 123,
     reload(): void {},
-    online: {
-      serverUrl: options.serverUrl === undefined ? 'http://online.test' : options.serverUrl,
-      snapshotTimeoutMs: options.snapshotTimeoutMs ?? 5000,
-      inputClass: 'keyboard_mouse',
-      timers,
-      createAuth: () => ({}) as OnlineAuthApi,
-      createIdentity: () => identity,
-      createClient: (baseUrl): OnlineMatchClient => {
-        if (baseUrl !== 'http://online.test') throw new Error('Unexpected server URL: ' + baseUrl);
-        const client = new OnlineMatchClient({
-          ticketProvider,
-          transportFactory: (url) => {
-            const transport = options.transportFactory
-              ? options.transportFactory(url)
-              : new FakeTransport(url);
-            createdTransports.push(transport);
-            if (transport instanceof FakeTransport) transports.push(transport);
-            return transport;
-          },
-          timers,
-          inputIntervalMs: 0,
-          welcomeTimeoutMs: 3000,
-        });
-        clients.push(client);
-        return client;
-      },
-    },
+    online: (driverOptions) =>
+      new OnlineController({
+        serverUrl: options.serverUrl === undefined ? 'http://online.test' : options.serverUrl,
+        snapshotTimeoutMs: options.snapshotTimeoutMs ?? 5000,
+        inputClass: 'keyboard_mouse',
+        timers,
+        createAuth: () => ({}) as OnlineAuthApi,
+        createIdentity: () => identity,
+        createClient: (baseUrl): OnlineMatchClient => {
+          if (baseUrl !== 'http://online.test') throw new Error('Unexpected server URL: ' + baseUrl);
+          const client = new OnlineMatchClient({
+            ticketProvider,
+            transportFactory: (url) => {
+              const transport = options.transportFactory
+                ? options.transportFactory(url)
+                : new FakeTransport(url);
+              createdTransports.push(transport);
+              if (transport instanceof FakeTransport) transports.push(transport);
+              return transport;
+            },
+            timers,
+            inputIntervalMs: 0,
+            welcomeTimeoutMs: 3000,
+          });
+          clients.push(client);
+          return client;
+        },
+        storage: driverOptions.storage,
+        host: driverOptions.host,
+      }),
   };
   const matchAssetsCalls: Readonly<MatchState>[] = [];
   const app = new WarApp(deps);

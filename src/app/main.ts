@@ -1,3 +1,4 @@
+import { createWarOnline } from '@online';
 import platform from '@platform';
 import {
   enable,
@@ -20,7 +21,6 @@ import { createView } from './GameView';
 import * as loading from './loading';
 import { WarApp } from './WarApp';
 import { hudSize } from './WarApp.state';
-import { resolveOnlineRuntime } from './online-config';
 import type {
   WarAppDeps,
   WarAudio,
@@ -158,7 +158,6 @@ const audio: WarAudio = {
   dispose: disposeAudio,
 };
 const warPlatform: WarPlatform = platform;
-const online = resolveOnlineRuntime(warPlatform.onlineTransport, import.meta.env, window.location);
 const deps: WarAppDeps = {
   platform: warPlatform,
   audio,
@@ -178,7 +177,7 @@ const deps: WarAppDeps = {
   now: () => Date.now(),
   randomSeed: nextSeed,
   reload: () => location.reload(),
-  ...(online === undefined ? {} : { online }),
+  online: createWarOnline,
 };
 const app = new WarApp(deps);
 void app.init();

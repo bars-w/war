@@ -23,7 +23,8 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"],
     "paths": {
-      "@platform": ["./src/platform/web/index.ts"]
+      "@platform": ["./src/platform/web/index.ts"],
+      "@online": ["./src/app/online-own-server.ts"]
     }
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]

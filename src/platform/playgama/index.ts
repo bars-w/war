@@ -13,9 +13,11 @@
  * - `ready()` reports `game_ready` to the host; WarApp calls it after the first
  *   playable hangar frame is rendered.
  *
- * This slice covers init, language capture, storage, pause and an honest
- * fullscreen limitation. Ads, payments, rating UI, multiplayer, audio-state
- * reactions and English localization are intentionally not wired here.
+ * This module covers init, language capture, storage, pause and an honest
+ * fullscreen limitation. Playgama multiplayer and rating UI are composed in
+ * app/online-playgama.ts + playgama-online-driver.ts through the separate
+ * Bridge-only adapters. Ads, payments, audio-state reactions and English
+ * localization are not wired here.
  */
 
 import officialBridge from '@playgama/bridge';

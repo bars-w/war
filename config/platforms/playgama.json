@@ -10,5 +10,5 @@
   "auth": false,
   "cloudSaves": true,
   "maxBundleBytes": null,
-  "notes": "Isolated Playgama artifact built by npm run build:playgama into dist/playgama. Bridge initializes before the game loads, all progress/settings go through Bridge Storage, game_ready is sent at the first playable frame. Ads, payments, multiplayer and EN localization are not wired in this slice. Fullscreen is not exposed by Bridge 2.5.3 and is reported unavailable."
+  "notes": "Isolated Playgama artifact built by npm run build:playgama into dist/playgama. Bridge initializes before the game loads, all progress/settings go through Bridge Storage, game_ready is sent at the first playable frame. Online play uses Playgama Bridge Multiplayer (host-authoritative rooms, no own backend); personal duel Elo is stored in Bridge Storage and published to the duel_rating_net leaderboard. Multiplayer/SaaS requires a non-empty saas.publicToken in playgama-bridge-config.json, so a preview build reports the lobby as unavailable. Ads, payments and EN localization are not wired. Fullscreen is not exposed by Bridge 2.5.3 and is reported unavailable."
 }

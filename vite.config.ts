@@ -17,6 +17,13 @@ if (!/^[a-z][a-z0-9-]*$/.test(platformId)) {
 }
 
 const adapterPath = resolve(projectRoot, 'src/platform', platformId, 'index.ts');
+// Platform composition: Playgama uses its Bridge-only online driver; web/VK
+// keep the own-server controller, guest auth, tickets and WebSocket transport.
+const onlinePath = resolve(
+  projectRoot,
+  'src/app',
+  isPlaygama ? 'online-playgama.ts' : 'online-own-server.ts',
+);
 const configPath = resolve(projectRoot, 'config/platforms', `${platformId}.json`);
 if (!existsSync(adapterPath)) throw new Error(`Platform adapter not found: ${adapterPath}`);
 if (!existsSync(configPath)) throw new Error(`Platform config not found: ${configPath}`);
@@ -121,6 +128,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@platform': adapterPath,
+      '@online': onlinePath,
     },
   },
   define: {

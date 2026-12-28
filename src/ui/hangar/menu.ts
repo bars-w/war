@@ -219,6 +219,7 @@ export function hangar({
       find: () => online.find(),
       retry: () => online.retry(),
       setReady: (ready) => online.setReady(ready),
+      startMatch: () => online.startMatch?.(),
       leaveRoom: () => online.leave(),
       returnToLobby: () => online.returnToLobby(),
       close: () => close(),

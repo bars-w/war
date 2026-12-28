@@ -3,6 +3,7 @@ import type {
   OnlineNoticeView,
   OnlinePanelView,
   OnlinePhase,
+  OnlineProfileView,
   OnlineResultView,
 } from '../components/ui.types';
 
@@ -12,6 +13,7 @@ export interface OnlineViewActions {
   find(): void;
   retry(): void;
   setReady(ready: boolean): void;
+  startMatch?(): void;
   leaveRoom(): void;
   returnToLobby(): void;
   /** Close the dialog (the hangar decides how to cancel persistence checks etc.). */
@@ -21,6 +23,17 @@ export interface OnlineViewActions {
 const SKELETON = [
   '<div id="onlinePanel" data-phase="idle" data-mode="duel">',
   '  <p id="onlineLead" class="online-lead"></p>',
+  '  <section id="onlineProfile" class="online-profile" aria-label="Личный рейтинг" hidden>',
+  '    <div class="online-profile-head">',
+  '      <small id="onlineProfileLabel" class="online-profile-label"></small>',
+  '      <span class="online-profile-score"><b id="onlineProfileRating">—</b><small id="onlineProfileMatches"></small></span>',
+  '    </div>',
+  '    <p id="onlineProfileNote" class="online-profile-note" hidden></p>',
+  '    <div id="onlineLeaderboard" class="online-leaderboard" hidden>',
+  '      <small id="onlineLeaderboardLabel" class="online-leaderboard-label"></small>',
+  '      <ol id="onlineLeaderboardRows" class="online-leaderboard-rows"></ol>',
+  '    </div>',
+  '  </section>',
   '  <div id="onlineModes" class="online-modes" role="group" aria-label="Сетевой режим">',
   '    <button id="onlineDuel" type="button" data-mode="duel" aria-pressed="true">',
   '      <span class="online-mode-mark" aria-hidden="true">1×1</span>',
@@ -46,6 +59,7 @@ const SKELETON = [
   '  <div id="onlineActions" class="online-actions">',
   '    <button id="onlineFind" type="button" class="primary">Найти игру</button>',
   '    <button id="onlineRetry" type="button" class="primary">Повторить поиск</button>',
+  '    <button id="onlineStart" type="button" class="primary" hidden>Начать бой</button>',
   '    <button id="onlineReady" type="button">Готов</button>',
   '    <button id="onlineLeaveRoom" type="button">Покинуть комнату</button>',
   '    <button id="onlineRequeue" type="button" class="primary">В лобби</button>',
@@ -83,41 +97,44 @@ function statusTone(view: OnlinePanelView): string {
 
 function ratingDetails(result: OnlineResultView): { readonly value: string; readonly detail: string } {
   const rating = result.rating;
+  const note = typeof rating.note === 'string' && rating.note.length > 0 ? rating.note : null;
   if (rating.status === 'failed') {
     return {
       value: '—',
-      detail: 'Сервер не смог обновить рейтинг. Результат боя не изменится, попробуйте позже.',
+      detail: note ?? 'Сервер не смог обновить рейтинг. Результат боя не изменится, попробуйте позже.',
     };
   }
   if (rating.status === 'not_applicable') {
     return {
       value: '—',
       detail:
-        result.mode === 'siege'
+        note ??
+        (result.mode === 'siege'
           ? 'За совместную осаду рейтинг не начисляется.'
-          : 'Рейтинг за этот матч не начислен.',
+          : 'Рейтинг за этот матч не начислен.'),
     };
   }
   const value = rating.delta === null ? '—' : (rating.delta > 0 ? '+' : '') + String(rating.delta);
+  const suffix = note === null ? '' : ' ' + note;
   if (rating.status === 'duplicate') {
     return {
       value,
       detail:
-        rating.ratingBefore !== null && rating.ratingAfter !== null
+        (rating.ratingBefore !== null && rating.ratingAfter !== null
           ? 'Рейтинг уже учтён ранее: ' +
             String(rating.ratingBefore) +
             ' → ' +
             String(rating.ratingAfter) +
             '.'
-          : 'Рейтинг уже был учтён ранее.',
+          : 'Рейтинг уже был учтён ранее.') + suffix,
     };
   }
   return {
     value,
     detail:
-      rating.ratingBefore !== null && rating.ratingAfter !== null
+      (rating.ratingBefore !== null && rating.ratingAfter !== null
         ? 'Рейтинг: ' + String(rating.ratingBefore) + ' → ' + String(rating.ratingAfter) + '.'
-        : 'Рейтинг обновлён сервером.',
+        : 'Рейтинг обновлён сервером.') + suffix,
   };
 }
 
@@ -150,7 +167,9 @@ function resultMarkup(result: OnlineResultView): string {
     '<div id="onlineRating" class="online-rating" data-rating-status="' +
       escapeHtml(result.rating.status) +
       '">',
-    '  <div class="online-rating-copy"><small>Серверный рейтинг</small>',
+    '  <div class="online-rating-copy"><small>' +
+      escapeHtml(result.ratingLabel ?? 'Серверный рейтинг') +
+      '</small>',
     '    <b id="onlineRatingValue">' + escapeHtml(rating.value) + '</b>',
     '    <span id="onlineRatingDetail">' + escapeHtml(rating.detail) + '</span>',
     '  </div>',
@@ -175,6 +194,14 @@ export class OnlineView {
   private readonly modeButtons: readonly HTMLButtonElement[];
   private readonly status: HTMLElement;
   private readonly statusText: HTMLElement;
+  private readonly profile: HTMLElement;
+  private readonly profileLabel: HTMLElement;
+  private readonly profileRating: HTMLElement;
+  private readonly profileMatches: HTMLElement;
+  private readonly profileNote: HTMLElement;
+  private readonly leaderboard: HTMLElement;
+  private readonly leaderboardLabel: HTMLElement;
+  private readonly leaderboardRows: HTMLElement;
   private readonly room: HTMLElement;
   private readonly roomMeta: HTMLElement;
   private readonly players: HTMLElement;
@@ -184,6 +211,7 @@ export class OnlineView {
   private readonly resultBox: HTMLElement;
   private readonly findBtn: HTMLButtonElement;
   private readonly retryBtn: HTMLButtonElement;
+  private readonly startBtn: HTMLButtonElement;
   private readonly readyBtn: HTMLButtonElement;
   private readonly leaveBtn: HTMLButtonElement;
   private readonly requeueBtn: HTMLButtonElement;
@@ -204,6 +232,14 @@ export class OnlineView {
     ];
     this.status = this.query('#onlineStatus', HTMLElement);
     this.statusText = this.query('#onlineStatusText', HTMLElement);
+    this.profile = this.query('#onlineProfile', HTMLElement);
+    this.profileLabel = this.query('#onlineProfileLabel', HTMLElement);
+    this.profileRating = this.query('#onlineProfileRating', HTMLElement);
+    this.profileMatches = this.query('#onlineProfileMatches', HTMLElement);
+    this.profileNote = this.query('#onlineProfileNote', HTMLElement);
+    this.leaderboard = this.query('#onlineLeaderboard', HTMLElement);
+    this.leaderboardLabel = this.query('#onlineLeaderboardLabel', HTMLElement);
+    this.leaderboardRows = this.query('#onlineLeaderboardRows', HTMLElement);
     this.room = this.query('#onlineRoom', HTMLElement);
     this.roomMeta = this.query('#onlineRoomMeta', HTMLElement);
     this.players = this.query('#onlinePlayers', HTMLElement);
@@ -213,6 +249,7 @@ export class OnlineView {
     this.resultBox = this.query('#onlineResult', HTMLElement);
     this.findBtn = this.query('#onlineFind', HTMLButtonElement);
     this.retryBtn = this.query('#onlineRetry', HTMLButtonElement);
+    this.startBtn = this.query('#onlineStart', HTMLButtonElement);
     this.readyBtn = this.query('#onlineReady', HTMLButtonElement);
     this.leaveBtn = this.query('#onlineLeaveRoom', HTMLButtonElement);
     this.requeueBtn = this.query('#onlineRequeue', HTMLButtonElement);
@@ -220,6 +257,9 @@ export class OnlineView {
 
     this.findBtn.addEventListener('click', () => this.actions.find());
     this.retryBtn.addEventListener('click', () => this.actions.retry());
+    this.startBtn.addEventListener('click', () => {
+      this.actions.startMatch?.();
+    });
     this.readyBtn.addEventListener('click', () => {
       const ready = this.readyBtn.dataset.ready === 'true';
       this.actions.setReady(!ready);
@@ -260,6 +300,7 @@ export class OnlineView {
     setText(this.statusText, view.statusText);
     this.status.dataset.tone = statusTone(view);
     this.status.hidden = view.phase === 'result' || view.phase === 'playing';
+    this.renderProfile(view.profile ?? null, view.phase);
 
     const showRoom = (view.phase === 'waiting' || view.phase === 'starting') && view.participants.length > 0;
     this.room.hidden = !showRoom;
@@ -328,7 +369,11 @@ export class OnlineView {
         '|' +
         String(result.rating.ratingBefore) +
         '|' +
-        String(result.rating.ratingAfter);
+        String(result.rating.ratingAfter) +
+        '|' +
+        String(result.ratingLabel ?? '') +
+        '|' +
+        String(result.rating.note ?? '');
       if (this.resultBox.dataset.signature !== signature) {
         this.resultBox.dataset.signature = signature;
         this.resultBox.dataset.outcome = result.outcome;
@@ -342,6 +387,9 @@ export class OnlineView {
     this.findBtn.disabled = !view.canFind;
     this.retryBtn.hidden = !(view.phase === 'error' && view.configured);
     this.retryBtn.disabled = !view.configured;
+    this.startBtn.hidden = view.canStart !== true;
+    this.startBtn.disabled = view.canStart !== true;
+    setText(this.startBtn, view.mode === 'siege' ? 'Начать осаду' : 'Начать бой');
     this.readyBtn.hidden = view.phase !== 'waiting';
     this.readyBtn.disabled = !view.canReady;
     this.readyBtn.dataset.ready = String(view.selfReady);
@@ -363,6 +411,7 @@ export class OnlineView {
     const candidates = [
       this.findBtn,
       this.retryBtn,
+      this.startBtn,
       this.readyBtn,
       this.requeueBtn,
       this.leaveBtn,
@@ -391,6 +440,68 @@ export class OnlineView {
     }
     setText(this.errorText, notice.message);
     setText(this.errorCode, 'Код: ' + notice.code);
+  }
+
+  private renderProfile(profile: OnlineProfileView | null, phase: OnlinePhase): void {
+    const visible = profile !== null && phase !== 'error' && phase !== 'result';
+    this.profile.hidden = !visible;
+    if (profile === null || !visible) {
+      this.profile.dataset.signature = '';
+      return;
+    }
+    const leaderboard = profile.leaderboard ?? null;
+    const note = typeof profile.note === 'string' && profile.note.length > 0 ? profile.note : '';
+    const signature = [
+      profile.label,
+      String(profile.rating),
+      String(profile.matchesPlayed),
+      note,
+      leaderboard ? leaderboard.label : '',
+      ...(leaderboard?.entries ?? []).map((entry) =>
+        [entry.rank, entry.name, entry.rating, entry.self].join(':'),
+      ),
+    ].join('|');
+    if (this.profile.dataset.signature === signature) return;
+    this.profile.dataset.signature = signature;
+    this.profile.setAttribute('aria-label', profile.label);
+    setText(this.profileLabel, profile.label);
+    setText(this.profileRating, profile.rating === null ? '—' : String(profile.rating));
+    setText(
+      this.profileMatches,
+      profile.matchesPlayed === null ? '' : 'Матчей: ' + String(profile.matchesPlayed),
+    );
+    this.profileNote.hidden = note.length === 0;
+    setText(this.profileNote, note);
+
+    const rows = leaderboard?.entries ?? [];
+    const showTable = leaderboard !== null && leaderboard.entries.length > 0;
+    this.leaderboard.hidden = !showTable;
+    if (leaderboard !== null && showTable) {
+      setText(this.leaderboardLabel, leaderboard.label);
+      this.leaderboardRows.innerHTML = rows
+        .map((entry) => {
+          const classes = ['online-leaderboard-row'];
+          if (entry.self) classes.push('is-self');
+          return (
+            '<li class="' +
+            classes.join(' ') +
+            '">' +
+            '<span class="online-leaderboard-rank">#' +
+            escapeHtml(String(entry.rank)) +
+            '</span>' +
+            '<b class="online-leaderboard-name">' +
+            escapeHtml(entry.name) +
+            '</b>' +
+            '<span class="online-leaderboard-rating">' +
+            escapeHtml(String(entry.rating)) +
+            '</span>' +
+            '</li>'
+          );
+        })
+        .join('');
+    } else {
+      this.leaderboardRows.innerHTML = '';
+    }
   }
 
   private repairFocus(previousPhase: OnlinePhase | null, phase: OnlinePhase, advanced: boolean): void {

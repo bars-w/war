@@ -18,7 +18,7 @@ import {
   resultCue,
 } from './WarApp.state';
 import type { WarAppDeps, WarInputBinding, WarLoop } from './WarApp.types';
-import { OnlineController, type OnlineMatchSession, type OnlineMatchTerminal } from './online-controller';
+import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
 
 /**
  * Application runtime: owns the phase/token state, hangar and battle lifetimes,
@@ -46,7 +46,7 @@ export class WarApp {
   private lost = false;
   private disposed = false;
   private initPromise: Promise<void> | undefined;
-  private online: OnlineController | undefined;
+  private online: WarOnlineDriver | undefined;
   private onlineMatch: OnlineMatchSession | undefined;
   private onlinePending: OnlineMatchSession | undefined;
 
@@ -186,9 +186,7 @@ export class WarApp {
         random: () => careerRandom.next(),
       });
       if (this.deps.online) {
-        const onlineDeps = this.deps.online;
-        this.online = new OnlineController({
-          ...onlineDeps,
+        this.online = this.deps.online({
           storage: this.deps.platform.storage,
           host: {
             onMatchStart: (session) => {

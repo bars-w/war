@@ -9,8 +9,8 @@ import type { CommandState, InputCommands } from '../input/commands';
 import type { HangarDeps, HangarPlatform, HangarUI, HangarViewOptions } from '../ui/components/ui.types';
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewCombat, ViewDraw } from './GameView.types';
-import type { WarOnlineDeps } from './online-controller';
 import type { OnlineTransportKind } from './online-config';
+import type { CreateWarOnline } from './online-types';
 
 export type WarUnsubscribe = () => void;
 export type WarAudioScene = 'lobby' | 'pause' | 'match';
@@ -143,6 +143,10 @@ export interface WarAppDeps {
   readonly now: () => number;
   readonly randomSeed: () => number;
   readonly reload: () => void;
-  /** Online mode wiring; absent only in tests that exercise offline play in isolation. */
-  readonly online?: WarOnlineDeps;
+  /**
+   * Platform-selected online composition (own-server for web/VK, Playgama
+   * Bridge for the isolated Playgama artifact). Absent only in tests that
+   * exercise offline play in isolation.
+   */
+  readonly online?: CreateWarOnline;
 }

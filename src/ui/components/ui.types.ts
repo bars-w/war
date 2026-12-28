@@ -87,6 +87,31 @@ export interface OnlineRatingView {
   readonly ratingBefore: number | null;
   readonly ratingAfter: number | null;
   readonly tierName: string | null;
+  /** Optional platform-specific explanation shown instead of the default label copy. */
+  readonly note?: string | null;
+}
+
+/** One public ladder row supplied by a platform rating controller. */
+export interface OnlineLeaderboardEntryView {
+  readonly rank: number;
+  readonly name: string;
+  readonly rating: number;
+  readonly self: boolean;
+}
+
+/** Optional public rating table rendered in the dialog when a platform exposes it. */
+export interface OnlineLeaderboardView {
+  readonly label: string;
+  readonly entries: readonly OnlineLeaderboardEntryView[];
+}
+
+/** Optional personal rating card rendered in the dialog (platform ladder, never own-server Elo). */
+export interface OnlineProfileView {
+  readonly label: string;
+  readonly rating: number | null;
+  readonly matchesPlayed: number | null;
+  readonly note?: string | null;
+  readonly leaderboard?: OnlineLeaderboardView | null;
 }
 
 /** Authoritative match_end result rewritten from the local player's side. */
@@ -101,6 +126,8 @@ export interface OnlineResultView {
   readonly ownScore: number | null;
   readonly opponentScore: number | null;
   readonly rating: OnlineRatingView;
+  /** Heading above the rating block; defaults to the own-server label when omitted. */
+  readonly ratingLabel?: string | null;
 }
 
 /** Snapshot rendered by the hangar's online dialog. */
@@ -120,6 +147,10 @@ export interface OnlinePanelView {
   readonly leadText: string;
   readonly error: OnlineNoticeView | null;
   readonly result: OnlineResultView | null;
+  /** Platform personal rating card; absent for the own-server controller. */
+  readonly profile?: OnlineProfileView | null;
+  /** True when the local player may explicitly start the room (Playgama siege host). */
+  readonly canStart?: boolean;
 }
 
 /** Actions the hangar forwards from the online dialog to the app controller. */
@@ -134,6 +165,8 @@ export interface HangarOnline {
   find(): void;
   retry(): void;
   setReady(ready: boolean): void;
+  /** Explicit start for host-controlled rooms (Playgama siege). Optional for other transports. */
+  startMatch?(): void;
   /** Cancel matchmaking / leave the current room and stay in the dialog. */
   leave(): void;
   /** Result screen → mode selection, keeping the authenticated socket for a rematch. */

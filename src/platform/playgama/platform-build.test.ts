@@ -76,6 +76,37 @@ describe('Playgama build configuration contract', () => {
     expect(platformConfig.id).toBe('playgama');
   });
 
+  it('composes the platform-specific online driver through the @online alias', () => {
+    const viteConfig = readText(resolve(projectRoot, 'vite.config.ts'));
+    expect(viteConfig).toContain("'@online': onlinePath");
+    expect(viteConfig).toContain("isPlaygama ? 'online-playgama.ts' : 'online-own-server.ts'");
+    expect(viteConfig).toContain("resolve(projectRoot, 'src/platform', platformId, 'index.ts')");
+
+    const appEntry = readText(resolve(projectRoot, 'src/app/main.ts'));
+    expect(appEntry).toContain("import { createWarOnline } from '@online';");
+    expect(appEntry).toContain('online: createWarOnline');
+    expect(appEntry).not.toContain('VITE_ONLINE_SERVER_URL');
+    expect(appEntry).not.toContain('resolveOnlineRuntime');
+    expect(appEntry).not.toContain('online-controller');
+
+    // WarApp depends only on the platform-neutral driver contract.
+    const warApp = readText(resolve(projectRoot, 'src/app/WarApp.ts'));
+    expect(warApp).toContain("from './online-types'");
+    expect(warApp).not.toContain("from './online-controller'");
+    expect(warApp).not.toContain('HttpMatchTicketProvider');
+    expect(warApp).not.toContain('webSocketTransportFactory');
+
+    const ownServerEntry = readText(resolve(projectRoot, 'src/app/online-own-server.ts'));
+    expect(ownServerEntry).toContain("from './online-controller'");
+    expect(ownServerEntry).toContain('resolveOnlineServerUrl');
+    const playgamaEntry = readText(resolve(projectRoot, 'src/app/online-playgama.ts'));
+    expect(playgamaEntry).toContain('PlaygamaMultiplayerAdapter');
+    expect(playgamaEntry).toContain('openPlaygamaBridgeRatingSession');
+    expect(playgamaEntry).toContain('readRatingLeaderboard');
+    expect(playgamaEntry).not.toMatch(/from ['"][^'"]*online-controller/);
+    expect(playgamaEntry).not.toContain("from './online-config'");
+  });
+
   it('builds a release only with a token environment variable and never logs it from the script', () => {
     const script = readText(resolve(projectRoot, 'scripts/build-playgama.mjs'));
     expect(script).toContain("process.env.GAMEKIT_PLATFORM = 'playgama';");
@@ -112,8 +143,92 @@ describe('built artifacts', () => {
       expect(modules.some((id) => id.includes('/platform/playgama/'))).toBe(false);
       expect(modules.some((id) => id.includes('@playgama/bridge'))).toBe(false);
       expect(modules.some((id) => id.endsWith('/src/platform/web/index.ts'))).toBe(true);
+      expect(modules.some((id) => id.endsWith('/src/app/online-own-server.ts'))).toBe(true);
+      expect(modules.some((id) => id.endsWith('/src/app/online-controller.ts'))).toBe(true);
+      expect(modules.some((id) => id.includes('playgama-room-session'))).toBe(false);
+      expect(modules.some((id) => id.includes('playgama-host-match'))).toBe(false);
+      expect(modules.some((id) => id.includes('playgama-rating-session'))).toBe(false);
+      expect(modules.some((id) => id.includes('/src/platform/playgama/'))).toBe(false);
     }
   });
+
+  it.skipIf(!hasPlaygamaDist)(
+    'playgama artifact uses the Bridge multiplayer/rating composition and contains no own-server modules or markers',
+    () => {
+      const files = listFiles(playgamaDist);
+      const textFiles = files.filter(
+        (file) =>
+          TEXT_EXTENSIONS.has(extname(file).toLowerCase()) &&
+          posix(relative(playgamaDist, file)) !== 'playgama-bridge.js',
+      );
+      const forbiddenMarkers = [
+        '/matches/tickets',
+        'POST /matches/tickets',
+        'WebSocketTransport',
+        'webSocketTransportFactory',
+        'HttpMatchTicketProvider',
+        'sector07.online.recovery.v1',
+        'resolveOnlineServerUrl',
+        'resolveOnlineRuntime',
+        'VITE_ONLINE_SERVER_URL',
+      ];
+      const offenders: string[] = [];
+      for (const file of textFiles) {
+        const text = readText(file);
+        for (const marker of forbiddenMarkers) {
+          if (text.includes(marker)) {
+            offenders.push(posix(relative(playgamaDist, file)) + ':' + marker);
+          }
+        }
+      }
+      expect(offenders).toEqual([]);
+
+      const modulesPath = resolve(playgamaDist, '.vite/gamekit-modules.json');
+      expect(existsSync(modulesPath)).toBe(true);
+      const audit = readJson(modulesPath);
+      expect(isRecord(audit)).toBe(true);
+      if (!isRecord(audit) || !Array.isArray(audit.modules)) {
+        throw new Error('Playgama module audit has an unexpected shape');
+      }
+      expect(audit.platformId).toBe('playgama');
+      const modules = audit.modules.map((id) => posix(String(id)));
+      const required = [
+        '/src/app/online-playgama.ts',
+        '/src/app/playgama-online-driver.ts',
+        '/src/features/online/playgama-room-session.ts',
+        '/src/features/online/playgama-host-match.ts',
+        '/src/features/online/playgama-multiplayer-port.ts',
+        '/src/features/online/playgama-room-protocol.ts',
+        '/src/platform/playgama/multiplayer-adapter.ts',
+        '/src/platform/playgama/playgama-bridge-rating-adapter.ts',
+        '/src/features/rating/playgama-rating-session.ts',
+      ];
+      for (const suffix of required) {
+        expect(
+          modules.some((id) => id.endsWith(suffix)),
+          'missing Playgama module: ' + suffix,
+        ).toBe(true);
+      }
+      const forbidden = [
+        '/src/app/online-controller.ts',
+        '/src/app/online-own-server.ts',
+        '/src/app/online-config.ts',
+        '/src/platform/online/',
+        '/src/features/online/online-match-client.ts',
+        '/src/features/online/tickets.ts',
+        '/src/features/online/auth-client.ts',
+        '/src/features/online/auth-session.ts',
+        '/src/features/online/transport.ts',
+        '/src/platform/vk/',
+      ];
+      for (const suffix of forbidden) {
+        expect(
+          modules.some((id) => id.endsWith(suffix) || id.includes(suffix)),
+          'forbidden own-server module: ' + suffix,
+        ).toBe(false);
+      }
+    },
+  );
 
   it.skipIf(!hasPlaygamaDist)(
     'playgama artifact ships index.html, local Bridge runtime and generated config in its root',

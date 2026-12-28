@@ -35,10 +35,13 @@ export const LEGACY_KIT_KEY = 'dock3kit';
 export const SKIN_STORAGE_KEY = 'sector07.skin';
 export const SHAKE_STORAGE_KEY = 'sector07.shake';
 export const AUDIO_CHANNEL_KEYS = ['sector09.music', 'sector09.sfx', 'sector09.clicks'] as const;
-/** Android/VK guest recovery credential for the own-server online session (never an access token). */
-export const ONLINE_RECOVERY_STORAGE_KEY = 'sector07.online.recovery.v1';
-
-/** Every key served by the synchronous facade, in preload order (no duplicates). */
+/**
+ * Every key served by the synchronous facade, in preload order (no duplicates).
+ *
+ * The Playgama artifact has no own-server guest auth, so its recovery key is
+ * deliberately not preloaded or bundled here. The personal rating snapshot is
+ * loaded asynchronously by the Bridge rating adapter instead.
+ */
 export const PLAYGAMA_SYNC_STORAGE_KEYS: readonly string[] = Object.freeze([
   CAREER_PROFILE_KEY,
   CAREER_BACKUP_KEY,
@@ -48,7 +51,6 @@ export const PLAYGAMA_SYNC_STORAGE_KEYS: readonly string[] = Object.freeze([
   SKIN_STORAGE_KEY,
   SHAKE_STORAGE_KEY,
   ...AUDIO_CHANNEL_KEYS,
-  ONLINE_RECOVERY_STORAGE_KEY,
 ]);
 
 /** Minimal Bridge Storage surface used by the facade (matches @playgama/bridge 2.5.3). */
