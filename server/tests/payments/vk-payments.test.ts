@@ -331,8 +331,8 @@ describe('VK payments catalog and get_item response', () => {
     const parsed = loadVkPaymentsCatalogFile('config/vk-payments-catalog.example.json');
     expect(parsed.currency).toBe('VK');
     expect(parsed.products.map((product) => product.itemId)).toEqual([
-      'paint_aurora',
-      'paint_ember',
+      'paint_polar_night',
+      'paint_magma',
       'premium_credits_100',
     ]);
     expect(parsed.products[2]).toMatchObject({
@@ -343,8 +343,8 @@ describe('VK payments catalog and get_item response', () => {
     expect(parsed.products[1]).toMatchObject({
       price: 18,
       discount: 3,
-      description: 'Косметическая окраска брони «Закат».',
-      grant: { kind: 'entitlement', entitlementId: 'paint_ember' },
+      description: 'Косметическая окраска брони «Магма».',
+      grant: { kind: 'entitlement', entitlementId: 'paint:magma' },
     });
   });
 

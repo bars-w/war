@@ -3,35 +3,35 @@
   "currency": "VK",
   "products": [
     {
-      "itemId": "paint_aurora",
-      "title": "Аврора",
-      "description": "Косметическая окраска брони «Аврора».",
+      "itemId": "paint_polar_night",
+      "title": "Полярная ночь",
+      "description": "Косметическая окраска брони «Полярная ночь».",
       "titles": {
-        "en_US": "Aurora"
+        "en_US": "Polar Night"
       },
-      "photoUrl": "https://example.com/war/vk-payments/paint-aurora.png",
+      "photoUrl": "https://example.com/war/vk-payments/polar-night.png",
       "price": 15,
       "discount": 0,
       "expiration": 3600,
       "grant": {
         "kind": "entitlement",
-        "entitlementId": "paint_aurora"
+        "entitlementId": "paint:polar_night"
       }
     },
     {
-      "itemId": "paint_ember",
-      "title": "Закат",
-      "description": "Косметическая окраска брони «Закат».",
+      "itemId": "paint_magma",
+      "title": "Магма",
+      "description": "Косметическая окраска брони «Магма».",
       "titles": {
-        "en_US": "Ember"
+        "en_US": "Magma"
       },
-      "photoUrl": "https://example.com/war/vk-payments/paint-ember.png",
+      "photoUrl": "https://example.com/war/vk-payments/magma.png",
       "price": 18,
       "discount": 3,
       "expiration": 3600,
       "grant": {
         "kind": "entitlement",
-        "entitlementId": "paint_ember"
+        "entitlementId": "paint:magma"
       }
     },
     {

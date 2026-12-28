@@ -36,7 +36,7 @@
 - `parseVkFormUrlEncoded(raw)` — строгий PHP-совместимый декодер (`+`→пробел, percent-decoding до проверки подписи), UTF-8; лимит тела **32 KiB**, ≤64 полей, значение ≤8192 символов, ключ `[A-Za-z0-9_.-]{1,64}`; отклоняет пустое тело, пустые сегменты, отсутствие `=`, битый `%`/UTF-8, дубли ключей, NUL/управляющие символы; результат без прототипа (защита от `__proto__`).
 - `computeVkSignature` / `verifyVkSignature` — MD5 (Node `crypto`) отсортированных decoded-пар без `sig` + секрет; проверка формата `sig` (32 lowercase hex) и `timingSafeEqual`; пустой секрет запрещён; секрет/подпись не возвращаются в ошибках.
 - `parseVkNotification` — строгие парсеры `get_item(_test)` и `order_status_change(_test)`: только документированные поля (для `get_item` опциональный `site`; для `order_status_change` ровно 15 полей), безопасные целые (safe integers, canonical decimal без ведущих нулей), версия `N.N`, URL только http(s), непустые строки/контроль длины, `discount` `0..1000` и `< item_price`, `status` только `chargeable|refunded`, `notification_type` только четыре поддерживаемых значения; `site` допускается `VK` или отсутствует, явный `OK` отклоняется как неподдерживаемая площадка; `get_item_test`/`order_status_change_test` дают `environment:'test'`, остальные — `'live'`.
-- `parseVkPaymentsCatalog` / `loadVkPaymentsCatalogFile`: каталог — **только серверный**. Схема: `{version:1, currency:'VK', products:[{itemId,title,description?,titles?,photoUrl?,price,discount?,expiration?,grant}]}`; `description` — optional 1..160 printable characters (клиент может использовать `title` как fallback). `grant` — `entitlement` (`entitlementId`) для косметической окраски/предмета или `premium_currency` (`amount`) для внутренней премиум-валюты; никаких лутбоксов/наборов случайных наград и товаров, влияющих на баланс боя, в примере каталога нет. Проверяются уникальность `itemId`, длина/формат, title ≤48, цена `1..2147483647`, скидка, URL, срок кэша, суммы/вид grant. Ошибка `VkCatalogError` не эхо-воспроизводит содержимое файла. `config/vk-payments-catalog.example.json` — пример с `paint_aurora`, `paint_ember` (скидка 3) и `premium_credits_100`; **ID/цены/URL провизорны**, требуют настройки в кабинете VK и реальных ассетов.
+- `parseVkPaymentsCatalog` / `loadVkPaymentsCatalogFile`: каталог — **только серверный**. Схема: `{version:1, currency:'VK', products:[{itemId,title,description?,titles?,photoUrl?,price,discount?,expiration?,grant}]}`; `description` — optional 1..160 printable characters (клиент может использовать `title` как fallback). `grant` — `entitlement` (`entitlementId`) для косметической окраски/предмета или `premium_currency` (`amount`) для внутренней премиум-валюты; никаких лутбоксов/наборов случайных наград и товаров, влияющих на баланс боя, в примере каталога нет. Проверяются уникальность `itemId`, длина/формат, title ≤48, цена `1..2147483647`, скидка, URL, срок кэша, суммы/вид grant. Ошибка `VkCatalogError` не эхо-воспроизводит содержимое файла. `config/vk-payments-catalog.example.json` — пример с `paint_polar_night`, `paint_magma` (скидка 3) и `premium_credits_100`; **ID/цены/URL провизорны**, требуют настройки в кабинете VK и реальных ассетов.
 - `getVkItemResponse` — локализация заголовка по `lang` (`titles[lang] ?? title`), ответ ровно с `item_id/title/price/discount/photo_url?/expiration?` (`description` в ответ VK `get_item` не добавляется). `getVkPublicCatalog(catalog)` — клиентская live-проекция: `{environment:'live',currency:'VK',products:[{itemId,title,description?,photoUrl?,price,discount,expiration?,grant}]}`; внутренние `titles`/пути/секреты не попадают, grant повторно валидируется (только `entitlement` с `entitlementId` или `premium_currency` с положительным `amount`, лишние поля grant отклоняются).
 - `applyVkOrder(existing, event, newAppOrderId, nowIso)` — чистая машина состояний заказа:
   - ключ заказа — **(environment, orderId)** из-за официального предупреждения о совпадении test/live `order_id`;
@@ -91,14 +91,14 @@
   "currency": "VK",
   "products": [
     {
-      "itemId": "paint_ember",
+      "itemId": "paint_magma",
       "title": "Закат",
       "description": "Косметическая окраска брони «Закат».",
       "photoUrl": "https://example.com/war/vk-payments/paint-ember.png",
       "price": 18,
       "discount": 3,
       "expiration": 3600,
-      "grant": { "kind": "entitlement", "entitlementId": "paint_ember" }
+      "grant": { "kind": "entitlement", "entitlementId": "paint_magma" }
     },
     {
       "itemId": "premium_credits_100",
@@ -122,7 +122,7 @@
   "orders": [
     {
       "orderId": 2044861,
-      "itemId": "paint_ember",
+      "itemId": "paint_magma",
       "status": "chargeable",
       "amount": 18,
       "currency": "VK",
@@ -133,8 +133,8 @@
   "entitlements": [
     {
       "orderId": 2044861,
-      "itemId": "paint_ember",
-      "entitlementId": "paint_ember",
+      "itemId": "paint_magma",
+      "entitlementId": "paint_magma",
       "grantedAt": "2026-12-29T00:00:00.000Z"
     }
   ],

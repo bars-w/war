@@ -410,7 +410,7 @@ describe('VK payments HTTP callbacks', () => {
     try {
       const params = {
         app_id: String(APP_ID),
-        item: 'paint_aurora',
+        item: 'paint_polar_night',
         lang: 'en_US',
         notification_type: 'get_item',
         order_id: '2044594',
@@ -426,11 +426,11 @@ describe('VK payments HTTP callbacks', () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         response: {
-          item_id: 'paint_aurora',
-          title: 'Aurora',
+          item_id: 'paint_polar_night',
+          title: 'Polar Night',
           price: 15,
           discount: 0,
-          photo_url: 'https://example.com/war/vk-payments/paint-aurora.png',
+          photo_url: 'https://example.com/war/vk-payments/polar-night.png',
           expiration: 3600,
         },
       });
