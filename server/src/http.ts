@@ -10,6 +10,8 @@ import { TextDecoder } from 'node:util';
 import type { AuthService } from './auth/auth-service';
 import { isOpaqueToken } from './auth/tokens';
 import { verifyVkLaunchParams } from './auth/vk-launch-params';
+import { VK_PAYMENTS_MAX_BODY_BYTES, vkError, type VkNotificationResponse } from './payments/vk-payments';
+import type { VkPaymentsService } from './payments/vk-payments-service';
 import {
   parseMatchTicketRequest,
   type ActiveMatchLookup,
@@ -40,6 +42,14 @@ export interface HttpServerDependencies {
    * matchId or seat to the resume-ticket endpoint.
    */
   readonly activeMatchLookup?: ActiveMatchLookup;
+  /**
+   * VK Games payment callback service. When omitted the callback routes are
+   * not registered (404), so deployments without VK payments config are
+   * unchanged. Callbacks do not use Bearer auth or CORS Origin checks.
+   */
+  readonly vkPayments?: VkPaymentsService;
+  /** Callback URL prefix; defaults to `/vk/payments` (validated by loadConfig). */
+  readonly vkPaymentsPathPrefix?: string;
   /**
    * Exact browser Origins allowed by CORS. Omitted/empty disables CORS headers
    * and preflight handling; requests without Origin work in either mode.
@@ -450,6 +460,42 @@ async function handleAuthRoute(
   }
 }
 
+function isVkPaymentsCallbackPath(pathname: string, dependencies: HttpServerDependencies): boolean {
+  if (dependencies.vkPayments === undefined) return false;
+  const prefix = dependencies.vkPaymentsPathPrefix ?? '/vk/payments';
+  return pathname === `${prefix}/get_item` || pathname === `${prefix}/order_status_change`;
+}
+
+async function handleVkPaymentsCallback(
+  service: VkPaymentsService,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  const body = await readLimitedBody(request, VK_PAYMENTS_MAX_BODY_BYTES);
+  const contentType = request.headers['content-type'];
+  if (contentType !== undefined) {
+    const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/x-www-form-urlencoded') {
+      sendJson(response, 415, { error: 'unsupported_media_type' });
+      return;
+    }
+  }
+  let text: string;
+  try {
+    text = UTF8_DECODER.decode(body);
+  } catch {
+    sendJson(response, 200, vkError(11, 'Invalid request parameters', true));
+    return;
+  }
+  let result: VkNotificationResponse;
+  try {
+    result = await service.handleFormBody(text);
+  } catch {
+    result = vkError(2, 'Temporary server error', false);
+  }
+  sendJson(response, 200, result);
+}
+
 async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -461,7 +507,8 @@ async function handleRequest(
     sendJson(response, 400, { error: 'bad_request' });
     return;
   }
-  const requiredMethod = ROUTE_METHODS.get(pathname);
+  const vkPaymentsPath = isVkPaymentsCallbackPath(pathname, dependencies);
+  const requiredMethod = ROUTE_METHODS.get(pathname) ?? (vkPaymentsPath ? 'POST' : undefined);
   if (requiredMethod === undefined) {
     request.resume();
     sendJson(response, 404, { error: 'not_found' });
@@ -501,6 +548,20 @@ async function handleRequest(
       status: 'not_ready',
       reason: readiness.reason.trim() === '' ? 'not_ready' : readiness.reason,
     });
+    return;
+  }
+
+  if (vkPaymentsPath && dependencies.vkPayments !== undefined) {
+    try {
+      await handleVkPaymentsCallback(dependencies.vkPayments, request, response);
+    } catch (error) {
+      if (error instanceof HttpRequestError) {
+        if (error.code === 'payload_too_large') request.resume();
+        sendJson(response, error.statusCode, { error: error.code });
+        return;
+      }
+      throw error;
+    }
     return;
   }
 

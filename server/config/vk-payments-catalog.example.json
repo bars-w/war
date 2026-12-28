@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "currency": "VK",
+  "products": [
+    {
+      "itemId": "paint_aurora",
+      "title": "Аврора",
+      "titles": {
+        "en_US": "Aurora"
+      },
+      "photoUrl": "https://example.com/war/vk-payments/paint-aurora.png",
+      "price": 15,
+      "discount": 0,
+      "expiration": 3600,
+      "grant": {
+        "kind": "entitlement",
+        "entitlementId": "paint_aurora"
+      }
+    },
+    {
+      "itemId": "paint_ember",
+      "title": "Закат",
+      "titles": {
+        "en_US": "Ember"
+      },
+      "photoUrl": "https://example.com/war/vk-payments/paint-ember.png",
+      "price": 18,
+      "discount": 3,
+      "expiration": 3600,
+      "grant": {
+        "kind": "entitlement",
+        "entitlementId": "paint_ember"
+      }
+    },
+    {
+      "itemId": "premium_credits_100",
+      "title": "100 премиум-кредитов",
+      "titles": {
+        "en_US": "100 premium credits"
+      },
+      "photoUrl": "https://example.com/war/vk-payments/premium-credits-100.png",
+      "price": 7,
+      "discount": 0,
+      "expiration": 3600,
+      "grant": {
+        "kind": "premium_currency",
+        "amount": 100
+      }
+    }
+  ]
+}

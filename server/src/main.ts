@@ -14,6 +14,9 @@ import { AuthService } from './auth/auth-service';
 import { PostgresAuthRepository } from './auth/postgres-auth-repository';
 import { loadConfig, type ServerConfig, type ServerEnv } from './config';
 import { createHttpServer, type HttpAuthDependencies, type ReadinessStatus } from './http';
+import { loadVkPaymentsCatalogFile } from './payments/vk-payments';
+import { PostgresVkOrderRepository } from './payments/postgres-vk-order-repository';
+import { VkPaymentsService } from './payments/vk-payments-service';
 import { PostgresRatingRepository } from './postgres-rating-repository';
 import { createRealtimeGateway, type RealtimeGateway } from './realtime/gateway';
 import { InMemoryMatchTicketStore, MatchTicketService } from './realtime/match-tickets';
@@ -87,12 +90,37 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
   if (pool !== null && auth !== undefined) {
     ticketService = new MatchTicketService(new InMemoryMatchTicketStore(), auth.authService);
   }
+
+  let vkPayments: VkPaymentsService | null = null;
+  if (
+    config.vkPaymentsEnabled &&
+    pool !== null &&
+    config.vkAppId !== null &&
+    config.vkAppSecret !== null &&
+    config.vkPaymentsCatalogFile !== null
+  ) {
+    try {
+      const catalog = loadVkPaymentsCatalogFile(config.vkPaymentsCatalogFile);
+      vkPayments = new VkPaymentsService({
+        appId: config.vkAppId,
+        appSecret: config.vkAppSecret,
+        catalog,
+        repository: new PostgresVkOrderRepository(pool),
+      });
+    } catch (error) {
+      await pool.end().catch(() => undefined);
+      throw error;
+    }
+  }
+
   let realtime: RealtimeGateway | null = null;
   const server = createHttpServer({
     readinessCheck,
     auth,
     matchTickets: ticketService ?? undefined,
     activeMatchLookup: (playerId) => realtime?.getActiveMatchForPlayer(playerId) ?? null,
+    vkPayments: vkPayments ?? undefined,
+    vkPaymentsPathPrefix: config.vkPaymentsPathPrefix,
     corsAllowedOrigins: config.corsAllowedOrigins,
   });
   const closePool = async (): Promise<void> => {

@@ -18,6 +18,9 @@ describe('loadConfig', () => {
         'http://127.0.0.1:4174',
         'http://localhost:4174',
       ],
+      vkPaymentsEnabled: false,
+      vkPaymentsCatalogFile: null,
+      vkPaymentsPathPrefix: '/vk/payments',
     });
   });
 
@@ -43,6 +46,9 @@ describe('loadConfig', () => {
       sessionTtlSeconds: 3600,
       vkLaunchMaxAgeSeconds: 600,
       corsAllowedOrigins: ['https://game.example.test', 'https://admin.example.test:8443'],
+      vkPaymentsEnabled: false,
+      vkPaymentsCatalogFile: null,
+      vkPaymentsPathPrefix: '/vk/payments',
     });
   });
 
@@ -67,6 +73,9 @@ describe('loadConfig', () => {
       sessionTtlSeconds: 2592000,
       vkLaunchMaxAgeSeconds: null,
       corsAllowedOrigins: [],
+      vkPaymentsEnabled: false,
+      vkPaymentsCatalogFile: null,
+      vkPaymentsPathPrefix: '/vk/payments',
     });
   });
 
@@ -188,4 +197,84 @@ describe('loadConfig', () => {
       expect((caught as Error).message).not.toContain('do-not-print-me');
     },
   );
+});
+
+describe('VK payments config', () => {
+  it('enables VK payments only with explicit flag, app credentials and catalog file', () => {
+    const config = loadConfig({
+      VK_PAYMENTS_ENABLED: ' true ',
+      VK_APP_ID: '6736218',
+      VK_APP_SECRET: ' local-payment-secret ',
+      VK_PAYMENTS_CATALOG_FILE: ' config/vk-payments-catalog.json ',
+      VK_PAYMENTS_PATH_PREFIX: '/hooks/vk-payments',
+    });
+    expect(config.vkPaymentsEnabled).toBe(true);
+    expect(config.vkPaymentsCatalogFile).toBe('config/vk-payments-catalog.json');
+    expect(config.vkPaymentsPathPrefix).toBe('/hooks/vk-payments');
+    expect(config.vkAppSecret).toBe('local-payment-secret');
+  });
+
+  it('treats false, 0 and blank VK_PAYMENTS_ENABLED as disabled without requiring VK credentials/catalog', () => {
+    for (const value of ['false', 'FALSE', '0', '', '  ']) {
+      const config = loadConfig({ VK_PAYMENTS_ENABLED: value });
+      expect(config.vkPaymentsEnabled).toBe(false);
+      expect(config.vkPaymentsCatalogFile).toBeNull();
+    }
+    expect(
+      loadConfig({
+        VK_PAYMENTS_ENABLED: '1',
+        VK_APP_ID: '1',
+        VK_APP_SECRET: 's',
+        VK_PAYMENTS_CATALOG_FILE: 'c.json',
+      }).vkPaymentsEnabled,
+    ).toBe(true);
+  });
+
+  it.each(['yes', 'on', 'maybe', '2'])('rejects invalid VK_PAYMENTS_ENABLED %j', (value) => {
+    expect(() => loadConfig({ VK_PAYMENTS_ENABLED: value })).toThrow(ConfigError);
+  });
+
+  it.each([
+    {
+      label: 'missing app id',
+      env: { VK_APP_SECRET: 'do-not-print-me', VK_PAYMENTS_CATALOG_FILE: 'c.json' },
+    },
+    {
+      label: 'missing app secret',
+      env: { VK_APP_ID: '1', VK_PAYMENTS_CATALOG_FILE: 'c.json' },
+    },
+    {
+      label: 'missing catalog file',
+      env: { VK_APP_ID: '1', VK_APP_SECRET: 'do-not-print-me' },
+    },
+  ])('rejects enabled payments with $label without echoing secret', ({ env }) => {
+    let caught: unknown;
+    try {
+      loadConfig({ VK_PAYMENTS_ENABLED: 'true', ...env });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConfigError);
+    expect((caught as Error).message).toMatch(/VK_PAYMENTS_ENABLED requires/);
+    expect((caught as Error).message).not.toContain('do-not-print-me');
+  });
+
+  it.each([
+    'vk/payments',
+    '/',
+    '/vk/payments/',
+    '/vk//payments',
+    '/vk/payments/../x',
+    '/vk/payments?x=1',
+    '/vk/payments#x',
+    '/vk/payments/вы',
+  ])('rejects invalid VK_PAYMENTS_PATH_PREFIX %j', (value) => {
+    expect(() => loadConfig({ VK_PAYMENTS_PATH_PREFIX: value })).toThrow(ConfigError);
+  });
+
+  it('rejects control characters in VK_PAYMENTS_CATALOG_FILE and accepts blank as absent', () => {
+    expect(loadConfig({ VK_PAYMENTS_CATALOG_FILE: '   ' }).vkPaymentsCatalogFile).toBeNull();
+    expect(() => loadConfig({ VK_PAYMENTS_CATALOG_FILE: 'catalog\n.json' })).toThrow(ConfigError);
+    expect(() => loadConfig({ VK_PAYMENTS_CATALOG_FILE: 'x'.repeat(4097) })).toThrow(ConfigError);
+  });
 });

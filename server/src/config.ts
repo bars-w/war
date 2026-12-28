@@ -27,6 +27,12 @@ export interface ServerConfig {
    * no browser WebSocket Origin accepted); requests without Origin still work.
    */
   readonly corsAllowedOrigins: readonly string[];
+  /** VK Games vote payments callbacks are enabled only when this flag and all VK payment config are present. */
+  readonly vkPaymentsEnabled: boolean;
+  /** Path to the server-side VK payments catalog JSON, or null when not configured. */
+  readonly vkPaymentsCatalogFile: string | null;
+  /** URL prefix for VK payment callback routes (default `/vk/payments`). */
+  readonly vkPaymentsPathPrefix: string;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -113,6 +119,39 @@ function parseAppSecret(raw: string | undefined): string | null {
   return value === '' ? null : value;
 }
 
+function parseVkPaymentsEnabled(raw: string | undefined): boolean {
+  if (raw === undefined) return false;
+  const text = raw.trim().toLowerCase();
+  if (text === '' || text === 'false' || text === '0') return false;
+  if (text === 'true' || text === '1') return true;
+  throw new ConfigError('VK_PAYMENTS_ENABLED must be true or false');
+}
+
+function parseVkPaymentsCatalogFile(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const value = raw.trim();
+  if (value === '') return null;
+  if (value.length > 4096 || value.includes('\0') || value.includes('\r') || value.includes('\n')) {
+    throw new ConfigError('VK_PAYMENTS_CATALOG_FILE must be a valid file path');
+  }
+  return value;
+}
+
+function parseVkPaymentsPathPrefix(raw: string | undefined): string {
+  if (raw === undefined || raw.trim() === '') return '/vk/payments';
+  const value = raw.trim();
+  if (
+    !/^\/[A-Za-z0-9/_-]{1,120}$/.test(value) ||
+    value === '/' ||
+    value.endsWith('/') ||
+    value.includes('//') ||
+    value.split('/').includes('..')
+  ) {
+    throw new ConfigError('VK_PAYMENTS_PATH_PREFIX must be an absolute URL prefix without a trailing slash');
+  }
+  return value;
+}
+
 const EXACT_ORIGIN_PATTERN = /^https?:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/i;
 const CORS_ERROR_MESSAGE =
   'CORS_ALLOWED_ORIGINS must be a comma-separated list of exact http(s) origins without paths, credentials, queries, fragments or wildcards';
@@ -147,20 +186,34 @@ function parseCorsAllowedOrigins(raw: string | undefined): readonly string[] {
 
 /**
  * Reads HOST, PORT, DATABASE_URL, VK_APP_ID, VK_APP_SECRET, SESSION_TTL_SECONDS,
- * VK_LAUNCH_MAX_AGE_SECONDS and CORS_ALLOWED_ORIGINS. Never echoes secret
- * values or the rejected CORS list in errors.
+ * VK_LAUNCH_MAX_AGE_SECONDS, CORS_ALLOWED_ORIGINS, VK_PAYMENTS_ENABLED,
+ * VK_PAYMENTS_CATALOG_FILE and VK_PAYMENTS_PATH_PREFIX. Never echoes secret
+ * values or rejected origin/catalog data in errors.
  */
 export function loadConfig(env: ServerEnv = process.env): ServerConfig {
   const rawHost = env.HOST;
   const host = rawHost === undefined || rawHost.trim() === '' ? DEFAULT_HOST : rawHost.trim();
+  const vkAppId = parseOptionalPositiveInteger('VK_APP_ID', env.VK_APP_ID);
+  const vkAppSecret = parseAppSecret(env.VK_APP_SECRET);
+  const vkPaymentsEnabled = parseVkPaymentsEnabled(env.VK_PAYMENTS_ENABLED);
+  const vkPaymentsCatalogFile = parseVkPaymentsCatalogFile(env.VK_PAYMENTS_CATALOG_FILE);
+  const vkPaymentsPathPrefix = parseVkPaymentsPathPrefix(env.VK_PAYMENTS_PATH_PREFIX);
+  if (vkPaymentsEnabled && (vkAppId === null || vkAppSecret === null || vkPaymentsCatalogFile === null)) {
+    throw new ConfigError(
+      'VK_PAYMENTS_ENABLED requires VK_APP_ID, VK_APP_SECRET and VK_PAYMENTS_CATALOG_FILE',
+    );
+  }
   return {
     host,
     port: parsePort(env.PORT),
     databaseUrl: parseDatabaseUrl(env.DATABASE_URL),
-    vkAppId: parseOptionalPositiveInteger('VK_APP_ID', env.VK_APP_ID),
-    vkAppSecret: parseAppSecret(env.VK_APP_SECRET),
+    vkAppId,
+    vkAppSecret,
     sessionTtlSeconds: parseSessionTtl(env.SESSION_TTL_SECONDS),
     vkLaunchMaxAgeSeconds: parseLaunchMaxAge(env.VK_LAUNCH_MAX_AGE_SECONDS),
     corsAllowedOrigins: parseCorsAllowedOrigins(env.CORS_ALLOWED_ORIGINS),
+    vkPaymentsEnabled,
+    vkPaymentsCatalogFile,
+    vkPaymentsPathPrefix,
   };
 }
