@@ -5,10 +5,10 @@
   "base": "./",
   "orientation": "any",
   "sdk": "@vkontakte/vk-bridge@3.1.0 (bundled npm, no CDN)",
-  "ads": false,
+  "ads": true,
   "purchases": false,
-  "auth": false,
+  "auth": true,
   "cloudSaves": true,
   "maxBundleBytes": null,
-  "notes": "Isolated static VK Games artifact built by npm run build:vk into dist/vk with the bundled official @vkontakte/vk-bridge@3.1.0 (no CDN, no app id or secrets in the repository). Host dist/vk over HTTPS and launch it inside a registered VK Games app (iframe or mobile WebView); standalone browser preview fails intentionally. VKWebAppInit is acknowledged before storage preload. Dotted game keys map to valid VK variable names; large values use manifest-last chunks under VK Storage limits. Durability is confirmed only after VK returns result:true for every required call; pending and rejected writes are exposed in storage status. Fullscreen is not exposed by VK Bridge and is reported unavailable. Ads, purchases, auth, multiplayer and EN localization are not wired in this slice. Live VK environment verification is still pending."
+  "notes": "Isolated static VK Games artifact built by npm run build:vk into dist/vk with bundled official @vkontakte/vk-bridge@3.1.0 (no CDN, no app id or secrets). Host dist/vk over HTTPS inside a registered VK Games app (iframe or mobile WebView); standalone preview fails intentionally. VKWebAppInit is acknowledged before storage preload and VK launch params authenticate to the own server. Storage uses bounded chunks under VK limits; durability is confirmed only after result:true for every required call. Ads are wired through VkAdsAdapter + @commerce (rewarded_crystals +15 crystals in the store and natural-break interstitial with cooldown); VK Bridge has no separate reward completion signal, so real VK QA of early rewarded close is still required. Purchases, real VK QA and EN localization are not implemented/wired yet."
 }

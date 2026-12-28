@@ -27,10 +27,15 @@ export const DEFAULT_INTERSTITIAL_COOLDOWN_MS = 180_000;
 
 export interface CommerceControllerOptions {
   readonly ads: AdsPort;
-  readonly purchases: PurchasesPort;
+  /**
+   * Optional purchases port. Omitted for ads-only platforms (VK): the
+   * controller never loads a catalog, restores, buys or consumes then, and the
+   * storefront renders only the rewarded section.
+   */
+  readonly purchases?: PurchasesPort;
   readonly career: CareerStore;
-  /** Trusted SKU configuration from the platform composition. */
-  readonly grantMap: CommerceGrantMap;
+  /** Trusted SKU configuration from the platform composition; empty when purchases are absent. */
+  readonly grantMap?: CommerceGrantMap;
   /** Reward for one confirmed rewarded-ad completion. */
   readonly rewarded: CommerceRewardConfig;
   /** Injectable id generator for deterministic tests. */
@@ -73,6 +78,8 @@ const NO_AD_CAPABILITIES: AdCapabilities = Object.freeze({
   banner: false,
 });
 
+const EMPTY_GRANT_MAP: CommerceGrantMap = Object.freeze({});
+
 function defaultRequestId(): string {
   const cryptoRef = globalThis.crypto;
   if (cryptoRef && typeof cryptoRef.randomUUID === 'function') {
@@ -108,7 +115,7 @@ function normalizeCooldown(value: unknown): number {
  */
 export class CommerceController implements HangarCommerce {
   private readonly ads: AdsPort;
-  private readonly purchases: PurchasesPort;
+  private readonly purchases: PurchasesPort | null;
   private readonly career: CareerStore;
   private readonly grantMap: CommerceGrantMap;
   private readonly rewardedConfig: CommerceRewardConfig;
@@ -140,9 +147,9 @@ export class CommerceController implements HangarCommerce {
 
   constructor(options: CommerceControllerOptions) {
     this.ads = options.ads;
-    this.purchases = options.purchases;
+    this.purchases = options.purchases ?? null;
     this.career = options.career;
-    this.grantMap = options.grantMap;
+    this.grantMap = options.grantMap ?? EMPTY_GRANT_MAP;
     this.rewardedConfig = options.rewarded;
     this.createRequestId = options.createRequestId ?? defaultRequestId;
     this.isSafeToShowRewarded = options.isSafeToShowRewarded;
@@ -162,7 +169,7 @@ export class CommerceController implements HangarCommerce {
       if (this.disposed) return;
       this.phase = 'ready';
       this.emit();
-      await Promise.all([this.loadCatalog(), this.restorePurchases()]);
+      if (this.purchases !== null) await Promise.all([this.loadCatalog(), this.restorePurchases()]);
     })();
     this.startPromise = task;
     return task;
@@ -171,7 +178,9 @@ export class CommerceController implements HangarCommerce {
   view(): CommerceView {
     const caps = this.purchaseCapabilities();
     const purchasesAvailable =
-      this.purchases.status === 'ready' && (caps.catalog || caps.purchase || caps.restore);
+      this.purchases !== null &&
+      this.purchases.status === 'ready' &&
+      (caps.catalog || caps.purchase || caps.restore);
     const adsReady =
       this.ads.status === 'ready' && this.adCapabilities().rewarded && this.rewardProduct() !== null;
     const catalog: CommerceCatalogState =
@@ -205,6 +214,7 @@ export class CommerceController implements HangarCommerce {
     return {
       visible,
       status: this.phase === 'ready' ? (purchasesAvailable || adsReady ? 'ready' : 'unavailable') : 'loading',
+      adsOnly: this.purchases === null,
       purchasesAvailable,
       catalog,
       products,
@@ -223,6 +233,14 @@ export class CommerceController implements HangarCommerce {
     };
   }
 
+  /**
+   * Re-emits the current view after an external dependency changed (for
+   * example a rewarded/interstitial capability probe finished after a retry).
+   */
+  refresh(): void {
+    this.emit();
+  }
+
   /** Store opened or app warmed: idempotent restore + lazy catalog retry. */
   open(): void {
     if (this.disposed) return;
@@ -231,6 +249,7 @@ export class CommerceController implements HangarCommerce {
       return;
     }
     if (this.phase !== 'ready') return;
+    if (this.purchases === null) return;
     const caps = this.purchaseCapabilities();
     if (this.purchases.status === 'ready' && caps.restore) {
       void this.restorePurchases();
@@ -249,7 +268,8 @@ export class CommerceController implements HangarCommerce {
   buy(productId: string): void {
     if (this.disposed || this.paymentBusy || this.restoring || this.adBusy) return;
     const caps = this.purchaseCapabilities();
-    if (!caps.purchase || this.purchases.status !== 'ready') return;
+    const purchases = this.purchases;
+    if (!caps.purchase || purchases === null || purchases.status !== 'ready') return;
     if (this.grantSpec(productId) === null) return;
     if (this.catalogState !== 'ready' || !this.catalogProducts.some((product) => product.id === productId)) {
       return;
@@ -261,7 +281,7 @@ export class CommerceController implements HangarCommerce {
     void (async () => {
       let outcome: PurchaseOutcome;
       try {
-        outcome = await this.purchases.purchase(productId);
+        outcome = await purchases.purchase(productId);
       } catch {
         outcome = { status: 'failed', errorCode: 'exception' };
       }
@@ -574,7 +594,7 @@ export class CommerceController implements HangarCommerce {
       (result.applied || result.reason === 'duplicate_transaction');
     if (canConsume) {
       try {
-        await this.purchases.consume(grant);
+        if (this.purchases !== null) await this.purchases.consume(grant);
       } catch {
         // Credits are already recorded in the ledger; a failed consume is not
         // re-granted and will be retried best-effort on the next restore.
@@ -596,8 +616,9 @@ export class CommerceController implements HangarCommerce {
   private loadCatalog(): Promise<void> {
     if (this.catalogInFlight) return this.catalogInFlight;
     if (this.disposed) return Promise.resolve();
+    const purchases = this.purchases;
     const caps = this.purchaseCapabilities();
-    if (this.purchases.status !== 'ready' || !caps.catalog) {
+    if (purchases === null || purchases.status !== 'ready' || !caps.catalog) {
       this.catalogState = 'unavailable';
       this.catalogProducts = [];
       return Promise.resolve();
@@ -606,7 +627,7 @@ export class CommerceController implements HangarCommerce {
       let state: CommerceCatalogState;
       let products: readonly StoreProduct[];
       try {
-        const raw = await this.purchases.listProducts();
+        const raw = await purchases.listProducts();
         if (this.disposed) return;
         products = raw.filter((product) => this.grantSpec(product.id) !== null);
         state = products.length > 0 ? 'ready' : 'empty';
@@ -632,13 +653,14 @@ export class CommerceController implements HangarCommerce {
   private restorePurchases(): Promise<void> {
     if (this.restoreInFlight) return this.restoreInFlight;
     if (this.disposed) return Promise.resolve();
+    const purchases = this.purchases;
     const caps = this.purchaseCapabilities();
-    if (this.purchases.status !== 'ready' || !caps.restore) return Promise.resolve();
+    if (purchases === null || purchases.status !== 'ready' || !caps.restore) return Promise.resolve();
     this.restoring = true;
     this.emit();
     const task = Promise.resolve().then(async () => {
       try {
-        const grants = await this.purchases.restore();
+        const grants = await purchases.restore();
         if (this.disposed) return;
         let credited = 0;
         for (const grant of grants) {
@@ -712,6 +734,7 @@ export class CommerceController implements HangarCommerce {
         : '+' + spec.amount + ' ◆';
     const canBuy =
       caps.purchase &&
+      this.purchases !== null &&
       this.purchases.status === 'ready' &&
       !this.paymentBusy &&
       !this.restoring &&
@@ -733,6 +756,7 @@ export class CommerceController implements HangarCommerce {
   }
 
   private purchaseCapabilities(): PurchaseCapabilities {
+    if (this.purchases === null) return NO_PURCHASE_CAPABILITIES;
     try {
       return this.purchases.capabilities();
     } catch {

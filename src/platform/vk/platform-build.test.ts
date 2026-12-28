@@ -7,9 +7,11 @@ const projectRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url))
 const webDist = resolve(projectRoot, 'dist/web');
 const playgamaDist = resolve(projectRoot, 'dist/playgama');
 const vkDist = resolve(projectRoot, 'dist/vk');
+const androidDist = resolve(projectRoot, 'dist/android');
 const hasWebDist = existsSync(resolve(webDist, 'index.html'));
 const hasPlaygamaDist = existsSync(resolve(playgamaDist, 'index.html'));
 const hasVkDist = existsSync(resolve(vkDist, 'index.html'));
+const hasAndroidDist = existsSync(resolve(androidDist, 'index.html'));
 const TEXT_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt']);
 
 /**
@@ -22,12 +24,16 @@ const VK_RUNTIME_MARKERS: readonly RegExp[] = [
   /@vkontakte\/vk-bridge/i,
   /src[\\/]+platform[\\/]+vk[\\/]/i,
   /VkPlatformAdapter|VkSyncStorage/,
+  /VkAdsAdapter|VkAdsFactory|createVkAds/,
+  /vk-ads-adapter|vk-ads-factory|commerce-vk/,
+  /VKWebApp(?:Check|Show)NativeAds/i,
   /\bs07_(?:c2Vj[A-Za-z0-9_-]*|[A-Za-z0-9_-]{8,})/,
   /\bs07(?:s1|m1|c1):/,
 ];
 
 const VK_VENDOR_ONLY_MARKERS: readonly RegExp[] = [
   /VkPlatformAdapter|VkSyncStorage/,
+  /VkAdsAdapter|VkAdsFactory|vk-ads-(?:adapter|factory)|commerce-vk/,
   /src[\\/]+platform[\\/]+vk[\\/]/i,
   /\bs07(?:s1|m1|c1):/,
   /\bs07_c2Vj[A-Za-z0-9_-]*/,
@@ -113,9 +119,9 @@ describe('VK build configuration contract', () => {
     expect(config.base).toBe('./');
     expect(config.sdk).toBe('@vkontakte/vk-bridge@3.1.0 (bundled npm, no CDN)');
     expect(config.cloudSaves).toBe(true);
-    expect(config.ads).toBe(false);
+    expect(config.ads).toBe(true);
     expect(config.purchases).toBe(false);
-    expect(config.auth).toBe(false);
+    expect(config.auth).toBe(true);
     expect(typeof config.notes).toBe('string');
     const forbiddenKeys = Object.keys(config).filter((key) =>
       /secret|token|appid|clientid|password|key/i.test(key),
@@ -159,6 +165,50 @@ describe('VK build configuration contract', () => {
     expect(script).not.toMatch(/\b(?:child_process|execSync|spawnSync)\b/);
     expect(script).not.toMatch(/process\.env\.[A-Z_]*(?:TOKEN|SECRET|PASSWORD)/);
   });
+
+  it('selects the VK ads-only commerce composition via @commerce and keeps the SDK inside src/platform/vk', () => {
+    const viteConfig = readText(resolve(projectRoot, 'vite.config.ts'));
+    expect(viteConfig).toContain("'@commerce': commercePath");
+    expect(viteConfig).toContain("platformId === 'vk'");
+    expect(viteConfig).toContain("'commerce-vk.ts'");
+    expect(viteConfig).toContain("'commerce-playgama.ts'");
+    expect(viteConfig).toContain("'commerce-none.ts'");
+    expect(viteConfig).not.toContain('@vkontakte');
+
+    const commerceVk = readText(resolve(projectRoot, 'src/app/commerce-vk.ts'));
+    expect(commerceVk).toContain("from '../platform/vk/vk-ads-factory'");
+    expect(commerceVk).toContain('createVkAds');
+    expect(commerceVk).toContain('rewarded_ad');
+    expect(commerceVk).toContain('rewarded_crystals');
+    expect(commerceVk).toContain('notifyNaturalBreak');
+    expect(commerceVk).not.toContain('@vkontakte/vk-bridge');
+    expect(commerceVk).not.toContain("from '../platform/vk/vk-ads-adapter'");
+    expect(commerceVk).not.toContain('new VkAdsAdapter');
+
+    const factory = readText(resolve(projectRoot, 'src/platform/vk/vk-ads-factory.ts'));
+    expect(factory).toContain("from '@vkontakte/vk-bridge'");
+    expect(factory).toContain('new VkAdsAdapter');
+    expect(factory).toContain('officialVkAdsBridge');
+
+    const appEntry = readText(resolve(projectRoot, 'src/app/main.ts'));
+    const warApp = readText(resolve(projectRoot, 'src/app/WarApp.ts'));
+    for (const text of [appEntry, warApp]) {
+      expect(text).not.toContain('@vkontakte/vk-bridge');
+      expect(text).not.toContain('VkAdsAdapter');
+      expect(text).not.toContain('vk-ads-factory');
+      expect(text).not.toContain('commerce-vk');
+    }
+    expect(appEntry).toContain("import { createWarCommerce } from '@commerce';");
+    expect(appEntry).toContain('commerce: createWarCommerce');
+
+    // Default typecheck (web) alias stays the null stub; Vite selects per platform.
+    const tsconfig = readJson(resolve(projectRoot, 'tsconfig.json'));
+    expect(isRecord(tsconfig) && isRecord(tsconfig.compilerOptions)).toBe(true);
+    if (isRecord(tsconfig) && isRecord(tsconfig.compilerOptions)) {
+      const paths = tsconfig.compilerOptions.paths;
+      expect(isRecord(paths) && paths['@commerce']).toEqual(['./src/app/commerce-none.ts']);
+    }
+  });
 });
 
 describe('built artifacts', () => {
@@ -172,6 +222,10 @@ describe('built artifacts', () => {
     expect(audit.modules.some((id) => id.includes('/platform/vk/'))).toBe(false);
     expect(audit.modules.some((id) => id.includes('@vkontakte/vk-bridge'))).toBe(false);
     expect(audit.modules.some((id) => id.endsWith('/src/platform/web/index.ts'))).toBe(true);
+    expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-none.ts'))).toBe(true);
+    expect(audit.modules.some((id) => id.includes('/src/app/commerce-vk.ts'))).toBe(false);
+    expect(audit.modules.some((id) => id.includes('/src/platform/vk/vk-ads'))).toBe(false);
+    expect(audit.modules.some((id) => id.includes('/src/app/commerce-controller.ts'))).toBe(false);
   });
 
   it.skipIf(!hasPlaygamaDist)(
@@ -231,6 +285,10 @@ describe('built artifacts', () => {
       expect(runtime).toContain('VKWebAppStorageSet');
       expect(runtime).toContain('VKWebAppViewHide');
       expect(runtime).toMatch(/not running inside VK|VK Bridge runtime is unavailable/);
+      expect(runtime.includes('VKWebAppCheckNativeAds')).toBe(true);
+      expect(runtime.includes('VKWebAppShowNativeAds')).toBe(true);
+      expect(runtime.includes('rewarded_ad')).toBe(true);
+      expect(runtime.includes('Бесплатные кристаллы за просмотр')).toBe(true);
 
       const licensePath = resolve(vkDist, 'licenses/VK-BRIDGE-LICENSE.txt');
       expect(existsSync(licensePath)).toBe(true);
@@ -239,12 +297,42 @@ describe('built artifacts', () => {
       const audit = readAudit(vkDist);
       expect(audit.platformId).toBe('vk');
       expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/index.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-ads-adapter.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-ads-factory.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-vk.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-controller.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-none.ts'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('/src/app/commerce-playgama.ts'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('@vkontakte/vk-bridge'))).toBe(true);
       expect(audit.modules.some((id) => id.includes('/platform/playgama/'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('/platform/web/'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('@playgama/bridge'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('test-double') || id.includes('.test.'))).toBe(false);
       expect(audit.modules.some((id) => id.endsWith('/src/app/main.ts'))).toBe(true);
+      // VK keeps the own-server online composition and never bundles Playgama online modules.
+      expect(audit.modules.some((id) => id.endsWith('/src/app/online-own-server.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/online-controller.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.includes('playgama-room-session'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('playgama-rating-session'))).toBe(false);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/online-playgama.ts'))).toBe(false);
+    },
+  );
+
+  it.skipIf(!hasAndroidDist)(
+    'android artifact contains no VK ads adapter, VK commerce composition or VK Bridge SDK markers',
+    () => {
+      const files = listFiles(androidDist);
+      const relativeNames = files.map((file) => posix(relative(androidDist, file)));
+      expect(relativeNames.filter((name) => /vk-bridge|platform\/vk|vkontakte/i.test(name))).toEqual([]);
+      expect(markerOffenders(androidDist, files, VK_RUNTIME_MARKERS)).toEqual([]);
+      const audit = readAudit(androidDist);
+      expect(audit.platformId).toBe('android');
+      expect(audit.modules.some((id) => id.includes('/platform/vk/'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('@vkontakte/vk-bridge'))).toBe(false);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-vk.ts'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('vk-ads-'))).toBe(false);
+      expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-controller.ts'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('/platform/playgama/'))).toBe(false);
     },
   );
 });

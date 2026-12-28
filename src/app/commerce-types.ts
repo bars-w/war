@@ -34,7 +34,7 @@ export interface WarCommerce {
 }
 
 /**
- * Platform-selected commerce factory. Web/VK select a stub returning null, so
- * no commerce port, SDK or adapter can enter those artifacts.
+ * Platform-selected commerce factory. Web/Android select a stub returning
+ * null, so no commerce port, SDK or adapter can enter those artifacts.
  */
 export type CreateWarCommerce = (options: CommerceCreateOptions) => WarCommerce | null;

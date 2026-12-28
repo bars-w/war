@@ -1,6 +1,7 @@
 import type {
   CommerceNoticeView,
   CommerceProductView,
+  CommerceRewardedView,
   CommerceView,
   HangarCommerce,
 } from '../components/ui.types';
@@ -114,13 +115,50 @@ function productMarkup(product: CommerceProductView): string {
   );
 }
 
+function rewardButtonMarkup(rewarded: CommerceRewardedView): string {
+  return (
+    '<button type="button" class="commerce-reward-button" data-commerce-reward' +
+    (!rewarded.canWatch || rewarded.busy ? ' disabled' : '') +
+    ' aria-busy="' +
+    String(rewarded.busy) +
+    '">' +
+    (rewarded.busy ? 'Показ рекламы…' : 'Смотреть рекламу +' + rewarded.amount + ' ◆') +
+    '</button>'
+  );
+}
+
+/**
+ * Ads-only storefront (VK without VK Payments): no catalog, product cards,
+ * prices or buy buttons exist because there is no purchases port. VK Bridge
+ * exposes only `result: true` ("ad shown"), so the copy promises a confirmed
+ * show rather than an invented watched-to-the-end signal.
+ */
+function adsOnlyMarkup(view: CommerceView, rewarded: CommerceRewardedView): string {
+  return (
+    '<section class="commerce-panel commerce-panel-ads" aria-labelledby="commerceTitle">' +
+    '<div class="commerce-head"><div><h3 id="commerceTitle">Бесплатные кристаллы за просмотр</h3>' +
+    '<p>Награда начисляется после подтверждённого показа рекламы. Не влияет на бой.</p></div>' +
+    '<div class="commerce-balance" title="Баланс кристаллов"><span aria-hidden="true">◆</span> <b>' +
+    String(view.balance) +
+    '</b><small>на счету</small></div></div>' +
+    noticeMarkup(view.notice) +
+    '<div class="commerce-reward"><div><b>Реклама за кристаллы</b>' +
+    '<small>Смотрите ролик по желанию и получайте кристаллы на баланс.</small></div>' +
+    rewardButtonMarkup(rewarded) +
+    '</div></section>'
+  );
+}
+
 /**
  * Pure HTML for the optional premium section of the store. Returns an empty
- * string when commerce is unsupported/unavailable, so web/VK and previews
+ * string when commerce is unsupported/unavailable, so web/Android and previews
  * without payments/ads keep the original storefront untouched.
  */
 export function renderCommerceSection(view: CommerceView): string {
   if (!view.visible) return '';
+  if (view.adsOnly === true) {
+    return view.rewarded !== null ? adsOnlyMarkup(view, view.rewarded) : '';
+  }
   const products =
     view.products.length > 0
       ? '<div class="commerce-grid">' + view.products.map(productMarkup).join('') + '</div>'
@@ -128,13 +166,8 @@ export function renderCommerceSection(view: CommerceView): string {
   const rewarded = view.rewarded
     ? '<div class="commerce-reward">' +
       '<div><b>Бесплатные кристаллы за просмотр</b><small>Награда начисляется только после полного просмотра рекламы. Не влияет на бой.</small></div>' +
-      '<button type="button" class="commerce-reward-button" data-commerce-reward' +
-      (!view.rewarded.canWatch || view.rewarded.busy ? ' disabled' : '') +
-      ' aria-busy="' +
-      String(view.rewarded.busy) +
-      '">' +
-      (view.rewarded.busy ? 'Показ рекламы…' : 'Смотреть рекламу +' + view.rewarded.amount + ' ◆') +
-      '</button></div>'
+      rewardButtonMarkup(view.rewarded) +
+      '</div>'
     : '';
   const unavailableProducts =
     !view.purchasesAvailable && view.rewarded !== null

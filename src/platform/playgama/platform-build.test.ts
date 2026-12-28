@@ -85,7 +85,11 @@ describe('Playgama build configuration contract', () => {
     expect(viteConfig).toContain("'@online': onlinePath");
     expect(viteConfig).toContain("'@commerce': commercePath");
     expect(viteConfig).toContain("isPlaygama ? 'online-playgama.ts' : 'online-own-server.ts'");
-    expect(viteConfig).toContain("isPlaygama ? 'commerce-playgama.ts' : 'commerce-none.ts'");
+    expect(viteConfig).toContain("platformId === 'playgama'");
+    expect(viteConfig).toContain("platformId === 'vk'");
+    expect(viteConfig).toContain("'commerce-playgama.ts'");
+    expect(viteConfig).toContain("'commerce-vk.ts'");
+    expect(viteConfig).toContain("'commerce-none.ts'");
     expect(viteConfig).toContain("resolve(projectRoot, 'src/platform', platformId, 'index.ts')");
 
     const appEntry = readText(resolve(projectRoot, 'src/app/main.ts'));
@@ -201,7 +205,6 @@ describe('built artifacts', () => {
       'getCatalog',
       'consumePurchase',
       'isRewardedSupported',
-      'rewarded_crystals',
       'crystals_80',
       'crystals_240',
       'crystals_600',
@@ -209,7 +212,6 @@ describe('built artifacts', () => {
       'AUDIO_STATE_CHANGED',
       '@playgama/bridge',
       'commerce-playgama',
-      'commerce-controller',
     ];
     const offenders: string[] = [];
     for (const file of files) {
@@ -231,7 +233,6 @@ describe('built artifacts', () => {
       const modules = audit.modules.map((id) => posix(String(id)));
       for (const forbidden of [
         '/src/app/commerce-playgama.ts',
-        '/src/app/commerce-controller.ts',
         '/src/platform/playgama/',
         '/node_modules/@playgama/bridge/',
       ]) {
@@ -259,6 +260,11 @@ describe('built artifacts', () => {
         'resolveOnlineServerUrl',
         'resolveOnlineRuntime',
         'VITE_ONLINE_SERVER_URL',
+        'VkAdsAdapter',
+        'VKWebAppCheckNativeAds',
+        'VKWebAppShowNativeAds',
+        'commerce-vk',
+        'vk-ads-factory',
       ];
       const offenders: string[] = [];
       for (const file of textFiles) {
@@ -311,6 +317,7 @@ describe('built artifacts', () => {
         '/src/app/online-own-server.ts',
         '/src/app/online-config.ts',
         '/src/app/commerce-none.ts',
+        '/src/app/commerce-vk.ts',
         '/src/platform/online/',
         '/src/features/online/online-match-client.ts',
         '/src/features/online/tickets.ts',

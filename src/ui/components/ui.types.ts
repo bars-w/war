@@ -212,6 +212,12 @@ export interface CommerceView {
   /** False hides the whole section (unsupported platform, preview without payments/ads). */
   readonly visible: boolean;
   readonly status: 'loading' | 'ready' | 'unavailable';
+  /**
+   * True for an ads-only composition without a purchases port (VK): the UI
+   * renders only the rewarded block, never catalog/purchase markup. Absent
+   * (falsy) keeps the full storefront layout used by Playgama.
+   */
+  readonly adsOnly?: boolean;
   readonly purchasesAvailable: boolean;
   readonly catalog: CommerceCatalogState;
   readonly products: readonly CommerceProductView[];
@@ -247,7 +253,7 @@ export interface HangarDeps {
   readonly onPreview: () => void;
   /** Online lobby bridge; absent only in isolated UI harnesses. */
   readonly online?: HangarOnline;
-  /** Optional platform commerce controller; absent on web/VK. */
+  /** Optional platform commerce controller; absent on web/Android. */
   readonly commerce?: HangarCommerce;
 }
 
@@ -263,7 +269,7 @@ export interface TrainingActions {
   readonly close: () => void;
   readonly switchTab: SwitchTab;
   readonly toast: UiToast;
-  /** Optional premium storefront controller; absent on web/VK. */
+  /** Optional premium storefront controller; absent on web/Android. */
   readonly commerce?: HangarCommerce;
 }
 
