@@ -1,142 +1,188 @@
-import type { CampaignMission } from './campaign.types';
+import { getLocale, t } from '../../i18n';
+import type { Locale, MessageKey } from '../../i18n';
+import type {
+  CampaignBackdrop,
+  CampaignCondition,
+  CampaignMission,
+  CampaignMissionId,
+} from './campaign.types';
 
-/** Three linked missions of the vertical slice. Order is story order. */
-export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = [
+interface CampaignSlideSeed {
+  readonly kicker: MessageKey;
+  readonly title: MessageKey;
+  readonly text: MessageKey;
+  readonly backdrop: CampaignBackdrop;
+  readonly hero?: number;
+}
+interface CampaignLessonSeed {
+  readonly id: string;
+  readonly title: MessageKey;
+  readonly keys: MessageKey;
+  readonly body: MessageKey;
+  readonly done: CampaignCondition;
+}
+interface CampaignRadioSeed {
+  readonly id: string;
+  readonly speaker: MessageKey;
+  readonly text: MessageKey;
+  readonly when: CampaignCondition;
+}
+interface CampaignDebriefSeed {
+  readonly victoryTitle: MessageKey;
+  readonly victoryText: MessageKey;
+  readonly defeatTitle: MessageKey;
+  readonly defeatText: MessageKey;
+}
+interface CampaignMissionSeed {
+  readonly id: CampaignMissionId;
+  readonly index: number;
+  readonly title: MessageKey;
+  readonly mode: CampaignMission['mode'];
+  readonly levelId: string;
+  readonly rules: CampaignMission['rules'];
+  readonly difficulty: 0 | 1 | 2;
+  readonly premise: MessageKey;
+  readonly goal: MessageKey;
+  readonly opening: readonly CampaignSlideSeed[];
+  readonly lessons: readonly CampaignLessonSeed[];
+  readonly radio: readonly CampaignRadioSeed[];
+  readonly debrief: CampaignDebriefSeed;
+}
+
+/**
+ * Structural campaign definition. Every player-facing string is a typed
+ * catalog key resolved at build time by `localizedCampaignMissions(locale)`.
+ * Order, ids, rules, conditions, scenes and asset paths are unchanged.
+ */
+const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
     id: 'first-watch',
     index: 1,
-    title: 'Первая смена',
+    title: 'campaign.mission.first-watch.title',
     mode: 'domination',
     levelId: 'ridge',
     rules: { seconds: 360, limit: 300 },
     difficulty: 0,
-    premise:
-      '05:40. Метеостанция «Небесный рубеж» не выходит на связь. Стажёрская смена превращается в проверку на прочность.',
-    goal: 'Захватите и удерживайте узлы, пока счёт отряда не достигнет 300 очков.',
+    premise: 'campaign.mission.first-watch.premise',
+    goal: 'campaign.mission.first-watch.goal',
     opening: [
       {
-        kicker: 'СЕКТОР 07 · НЕБЕСНЫЙ РУБЕЖ · 05:40',
-        title: 'Первая смена',
-        text: 'Высотная обсерватория просыпается в тумане. На связь выходит Риф — оператор, который редко говорит лишнего.',
+        kicker: 'campaign.mission.first-watch.opening.0.kicker',
+        title: 'campaign.mission.first-watch.opening.0.title',
+        text: 'campaign.mission.first-watch.opening.0.text',
         backdrop: 'summit',
       },
       {
-        kicker: 'ЭФИР · КАНАЛ 03',
-        title: '«Сначала осмотрись»',
-        text: '«Смена, это Риф. Метеостанция молчит, турбины гудят не в такт. Возьми узлы под контроль — и не геройствуй без нужды».',
+        kicker: 'campaign.mission.first-watch.opening.1.kicker',
+        title: 'campaign.mission.first-watch.opening.1.title',
+        text: 'campaign.mission.first-watch.opening.1.text',
         backdrop: 'station',
         hero: 0,
       },
       {
-        kicker: 'ЗАДАЧА СМЕНЫ',
-        title: 'Удержать рубеж',
-        text: 'Три узла — A, B и C. Чем больше точек под контролем, тем быстрее растёт счёт. 300 очков закроют смену.',
+        kicker: 'campaign.mission.first-watch.opening.2.kicker',
+        title: 'campaign.mission.first-watch.opening.2.title',
+        text: 'campaign.mission.first-watch.opening.2.text',
         backdrop: 'ridge',
       },
     ],
     lessons: [
       {
         id: 'move',
-        title: 'ДВИЖЕНИЕ',
-        keys: 'A / D',
-        body: 'Пройдите вправо к метеостанции.',
+        title: 'campaign.mission.first-watch.lesson.move.title',
+        keys: 'campaign.mission.first-watch.lesson.move.keys',
+        body: 'campaign.mission.first-watch.lesson.move.body',
         done: { kind: 'moved', distance: 110 },
       },
       {
         id: 'jump',
-        title: 'МАНЁВР',
-        keys: 'ПРОБЕЛ',
-        body: 'Прыжок и особое движение бойца. Удерживайте клавишу или нажмите её в воздухе.',
+        title: 'campaign.mission.first-watch.lesson.jump.title',
+        keys: 'campaign.mission.first-watch.lesson.jump.keys',
+        body: 'campaign.mission.first-watch.lesson.jump.body',
         done: { kind: 'airborne' },
       },
       {
         id: 'fire',
-        title: 'ОГОНЬ',
-        keys: 'ЛКМ',
-        body: 'Наведите прицел мышью и откройте огонь.',
+        title: 'campaign.mission.first-watch.lesson.fire.title',
+        keys: 'campaign.mission.first-watch.lesson.fire.keys',
+        body: 'campaign.mission.first-watch.lesson.fire.body',
         done: { kind: 'shots', count: 1 },
       },
       {
         id: 'ability',
-        title: 'КЛАССОВЫЙ ИМПУЛЬС',
-        keys: 'Z',
-        body: 'Форсаж расходует энергию и даёт преимущество в бою.',
+        title: 'campaign.mission.first-watch.lesson.ability.title',
+        keys: 'campaign.mission.first-watch.lesson.ability.keys',
+        body: 'campaign.mission.first-watch.lesson.ability.body',
         done: { kind: 'ability' },
       },
       {
         id: 'zone',
-        title: 'ЗАХВАТ',
-        keys: 'A / D',
-        body: 'Встаньте в круг узла и дождитесь, пока он станет синим.',
+        title: 'campaign.mission.first-watch.lesson.zone.title',
+        keys: 'campaign.mission.first-watch.lesson.zone.keys',
+        body: 'campaign.mission.first-watch.lesson.zone.body',
         done: { kind: 'captures', count: 1 },
       },
     ],
     radio: [
       {
         id: 'welcome',
-        speaker: 'Риф',
-        text: 'Смена, это Риф. Метка на узле A — твоя первая цель. Осмотрись и подойди к кругу.',
+        speaker: 'campaign.mission.first-watch.radio.welcome.speaker',
+        text: 'campaign.mission.first-watch.radio.welcome.text',
         when: { kind: 'elapsed', seconds: 1 },
       },
       {
         id: 'moved',
-        speaker: 'Риф',
-        text: 'Метеостанция молчит. Слишком тихо для обычной смены.',
+        speaker: 'campaign.mission.first-watch.radio.moved.speaker',
+        text: 'campaign.mission.first-watch.radio.moved.text',
         when: { kind: 'moved', distance: 170 },
       },
       {
         id: 'first-capture',
-        speaker: 'Риф',
-        text: 'Узел наш. В одиночку он берётся три секунды, вдвоём — быстрее. Не дай отбить его.',
+        speaker: 'campaign.mission.first-watch.radio.first-capture.speaker',
+        text: 'campaign.mission.first-watch.radio.first-capture.text',
         when: { kind: 'captures', count: 1 },
       },
       {
         id: 'third',
-        speaker: 'Риф',
-        text: 'Треть счёта есть. Дальше будет шумнее.',
+        speaker: 'campaign.mission.first-watch.radio.third.speaker',
+        text: 'campaign.mission.first-watch.radio.third.text',
         when: { kind: 'score-ratio', ratio: 0.34 },
       },
       {
         id: 'final-push',
-        speaker: 'Риф',
-        text: 'Сигнал с турбин усиливается. Заканчивай с узлами — и уходи с открытой линии.',
+        speaker: 'campaign.mission.first-watch.radio.final-push.speaker',
+        text: 'campaign.mission.first-watch.radio.final-push.text',
         when: { kind: 'score-ratio', ratio: 0.68 },
       },
     ],
     debrief: {
-      victoryTitle: 'СМЕНА ПРИНЯТА',
-      victoryText:
-        'Узлы под контролем. Но когда выстрелы смолкают, с турбин приходит новый сигнал — низкий, ритмичный, будто кто-то стучит изнутри.',
-      defeatTitle: 'СМЕНА ПРЕРВАНА',
-      defeatText:
-        'Периметр потерян. Риф вытаскивает тебя на восстановление: «Не принимай это на свой счёт. Соберись — у нас ещё есть время».',
+      victoryTitle: 'campaign.mission.first-watch.debrief.victoryTitle',
+      victoryText: 'campaign.mission.first-watch.debrief.victoryText',
+      defeatTitle: 'campaign.mission.first-watch.debrief.defeatTitle',
+      defeatText: 'campaign.mission.first-watch.debrief.defeatText',
     },
   },
   {
     id: 'breach',
     index: 2,
-    title: 'Трещина',
+    title: 'campaign.mission.breach.title',
     mode: 'artifact',
     levelId: 'ridge',
-    rules: {
-      seconds: 480,
-      limit: 40,
-      surge: { interval: 16, warning: 2.6, damage: 28, push: 240 },
-    },
+    rules: { seconds: 480, limit: 40, surge: { interval: 16, warning: 2.6, damage: 28, push: 240 } },
     difficulty: 0,
-    premise: 'Под турбинным залом обнаружен источник помех. Артефакт отзывается на него и двигается сам.',
-    goal: 'Найдите метку ◆, удерживайте артефакт и прикрывайте носителя. Нужно 40 очков.',
+    premise: 'campaign.mission.breach.premise',
+    goal: 'campaign.mission.breach.goal',
     opening: [
       {
-        kicker: 'ТУРБИННЫЙ ЗАЛ · 22:15',
-        title: 'Трещина',
-        text: 'Сигнал идёт снизу. Инженеры клянутся, что двери шахты заварены изнутри. Риф не верит ни дверям, ни инженерам.',
+        kicker: 'campaign.mission.breach.opening.0.kicker',
+        title: 'campaign.mission.breach.opening.0.title',
+        text: 'campaign.mission.breach.opening.0.text',
         backdrop: 'rooms',
       },
       {
-        kicker: 'ЭФИР · КАНАЛ 03',
-        title: '«Что бы это ни было»',
-        text: '«Реликвия двигается сама. Каждые шесть секунд владения — одно очко. Найди метку, прикрой носителя и не отдавай её».',
+        kicker: 'campaign.mission.breach.opening.1.kicker',
+        title: 'campaign.mission.breach.opening.1.title',
+        text: 'campaign.mission.breach.opening.1.text',
         backdrop: 'station',
         hero: 2,
       },
@@ -144,63 +190,60 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = [
     lessons: [
       {
         id: 'artifact',
-        title: 'АРТЕФАКТ',
-        keys: 'M · КАРТА',
-        body: 'Найдите метку ◆ и удерживайте реликвию. Перед сбросом давления — присядьте (S / C).',
+        title: 'campaign.mission.breach.lesson.artifact.title',
+        keys: 'campaign.mission.breach.lesson.artifact.keys',
+        body: 'campaign.mission.breach.lesson.artifact.body',
         done: { kind: 'score-ratio', ratio: 0.05 },
       },
     ],
     radio: [
       {
         id: 'welcome',
-        speaker: 'Риф',
-        text: 'Под турбинами кто-то есть. Реликвия отзывается на движение — и она уже не лежит на месте.',
+        speaker: 'campaign.mission.breach.radio.welcome.speaker',
+        text: 'campaign.mission.breach.radio.welcome.text',
         when: { kind: 'elapsed', seconds: 1 },
       },
       {
         id: 'first-point',
-        speaker: 'Риф',
-        text: 'Первый импульс наш. Держи коридор свободным и не подставляй носителя под огонь.',
+        speaker: 'campaign.mission.breach.radio.first-point.speaker',
+        text: 'campaign.mission.breach.radio.first-point.text',
         when: { kind: 'score-ratio', ratio: 0.22 },
       },
       {
         id: 'surge',
-        speaker: 'Риф',
-        text: 'Сигнал усиливается. Ещё немного — и метка снова сорвётся с места.',
+        speaker: 'campaign.mission.breach.radio.surge.speaker',
+        text: 'campaign.mission.breach.radio.surge.text',
         when: { kind: 'score-ratio', ratio: 0.64 },
       },
     ],
     debrief: {
-      victoryTitle: 'ТРЕЩИНА ЗАКРЫТА',
-      victoryText:
-        'Сигнал стих, но пломба на турбине лопнула изнутри. В шахте что-то тяжёлое начало подниматься — медленно, уверенно, не обращая внимания на огонь.',
-      defeatTitle: 'МЕТКА УПУЩЕНА',
-      defeatText:
-        'Артефакт ушёл к противнику. Риф сбрасывает координаты шахты: «Он всё ещё там. Перегруппируйся и забери метку».',
+      victoryTitle: 'campaign.mission.breach.debrief.victoryTitle',
+      victoryText: 'campaign.mission.breach.debrief.victoryText',
+      defeatTitle: 'campaign.mission.breach.debrief.defeatTitle',
+      defeatText: 'campaign.mission.breach.debrief.defeatText',
     },
   },
   {
     id: 'colossus',
     index: 3,
-    title: 'Колосс',
+    title: 'campaign.mission.colossus.title',
     mode: 'survival',
     levelId: 'ridge',
     rules: { seconds: 480 },
     difficulty: 0,
-    premise:
-      'Из шахты поднимается «Колосс» — тяжёлая машина, ради которой обсерваторию и строили так высоко. Отряд должен выстоять пять волн и сбить его ядро.',
-    goal: 'Отбейте пять волн и уничтожьте «Колосс». Не дайте отряду погибнуть до конца штурма.',
+    premise: 'campaign.mission.colossus.premise',
+    goal: 'campaign.mission.colossus.goal',
     opening: [
       {
-        kicker: 'ШАХТА · 23:48',
-        title: 'Он уже близко',
-        text: 'Пол дрожит. На верхнем ярусе гаснут огни, а датчики показывают одну цель — ростом с башню.',
+        kicker: 'campaign.mission.colossus.opening.0.kicker',
+        title: 'campaign.mission.colossus.opening.0.title',
+        text: 'campaign.mission.colossus.opening.0.text',
         backdrop: 'rooms',
       },
       {
-        kicker: 'ЭФИР · ОБЩИЙ КАНАЛ',
-        title: 'Не дать ему выйти',
-        text: '«Пять волн. За четвёртой он полезет сам. В корпус — сколько сможешь, из красного круга — уходи. Последний удар по ядру закроет смену».',
+        kicker: 'campaign.mission.colossus.opening.1.kicker',
+        title: 'campaign.mission.colossus.opening.1.title',
+        text: 'campaign.mission.colossus.opening.1.text',
         backdrop: 'summit',
         hero: 3,
       },
@@ -208,70 +251,67 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = [
     lessons: [
       {
         id: 'hold',
-        title: 'ОБОРОНА',
-        keys: 'ПРОБЕЛ · S',
-        body: 'Волны идут одна за другой. Не тратьте восстановление зря и держите высоту.',
+        title: 'campaign.mission.colossus.lesson.hold.title',
+        keys: 'campaign.mission.colossus.lesson.hold.keys',
+        body: 'campaign.mission.colossus.lesson.hold.body',
         done: { kind: 'wave', index: 5 },
       },
       {
         id: 'core',
-        title: 'КОЛОСС',
-        keys: 'ЛКМ · Z',
-        body: 'Цельтесь в корпус и уходите из красного круга. Последний удар по ядру закроет смену.',
+        title: 'campaign.mission.colossus.lesson.core.title',
+        keys: 'campaign.mission.colossus.lesson.core.keys',
+        body: 'campaign.mission.colossus.lesson.core.body',
         done: { kind: 'boss-down' },
       },
     ],
     radio: [
       {
         id: 'welcome',
-        speaker: 'Риф',
-        text: 'Идут волнами. Держи строй и не встречай их грудью — «Колосс» выйдет последним.',
+        speaker: 'campaign.mission.colossus.radio.welcome.speaker',
+        text: 'campaign.mission.colossus.radio.welcome.text',
         when: { kind: 'elapsed', seconds: 1 },
       },
       {
         id: 'third-wave',
-        speaker: 'Риф',
-        text: 'Третья волна. Они злятся — значит, всё идёт по плану.',
+        speaker: 'campaign.mission.colossus.radio.third-wave.speaker',
+        text: 'campaign.mission.colossus.radio.third-wave.text',
         when: { kind: 'wave', index: 3 },
       },
       {
         id: 'last-wave',
-        speaker: 'Риф',
-        text: 'Он вышел! Целься в корпус и уходи с красных меток!',
+        speaker: 'campaign.mission.colossus.radio.last-wave.speaker',
+        text: 'campaign.mission.colossus.radio.last-wave.text',
         when: { kind: 'wave', index: 5 },
       },
     ],
     debrief: {
-      victoryTitle: 'СМЕНА ЗАКРЫТА',
-      victoryText:
-        '«Колосс» оседает на колено, и его ядро гаснет. Тишина длится ровно три секунды. Потом снизу, из глубины шахты, приходит ответный сигнал — и он гораздо ближе, чем должен быть.',
-      defeatTitle: 'РУБЕЖ ПАЛ',
-      defeatText:
-        'Тяжёлый шаг сотрясает ярус. Риф выводит канал из помех: «Смена, отходи. Мы ещё не закончили — но сейчас нужно перевести дух».',
+      victoryTitle: 'campaign.mission.colossus.debrief.victoryTitle',
+      victoryText: 'campaign.mission.colossus.debrief.victoryText',
+      defeatTitle: 'campaign.mission.colossus.debrief.defeatTitle',
+      defeatText: 'campaign.mission.colossus.debrief.defeatText',
     },
   },
   {
     id: 'quiet-hour',
     index: 4,
-    title: 'Тихий час',
+    title: 'campaign.mission.quiet-hour.title',
     mode: 'crystal',
     levelId: 'ridge',
     rules: { seconds: 420, limit: 60 },
     difficulty: 0,
-    premise:
-      '06:20. Станция затихла. Пока куратор Восс поднимается на верхний ярус, Риф просит собрать кристальные ядра данных из грузовых ящиков и успеть до закрытия смены.',
-    goal: 'Разбейте грузовые ящики, доставьте кристальные ядра на синюю базу и наберите 60 очков, пока Восс не закрыл смену.',
+    premise: 'campaign.mission.quiet-hour.premise',
+    goal: 'campaign.mission.quiet-hour.goal',
     opening: [
       {
-        kicker: 'НЕБЕСНЫЙ РУБЕЖ · 06:20',
-        title: 'Тихий час',
-        text: 'Впервые за утро на станции не слышно сирен. На верхний ярус поднимается куратор Восс, а Риф переходит на закрытый канал.',
+        kicker: 'campaign.mission.quiet-hour.opening.0.kicker',
+        title: 'campaign.mission.quiet-hour.opening.0.title',
+        text: 'campaign.mission.quiet-hour.opening.0.text',
         backdrop: 'station',
       },
       {
-        kicker: 'ЭФИР · ЗАКРЫТЫЙ КАНАЛ',
-        title: '«Успеть до ротации»',
-        text: '«Смена, это Риф. Пока Восс подписывает бумаги, забери кристальные ядра из грузовых ящиков и отнеси на синюю базу. Шестьдесят очков — и у нас будет чем возразить».',
+        kicker: 'campaign.mission.quiet-hour.opening.1.kicker',
+        title: 'campaign.mission.quiet-hour.opening.1.title',
+        text: 'campaign.mission.quiet-hour.opening.1.text',
         backdrop: 'rooms',
         hero: 1,
       },
@@ -279,47 +319,99 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = [
     lessons: [
       {
         id: 'data',
-        title: 'ЯДРА ДАННЫХ',
-        keys: 'ЛКМ · E',
-        body: 'Разбейте ящик, подберите ядро и отнесите его на синюю базу.',
+        title: 'campaign.mission.quiet-hour.lesson.data.title',
+        keys: 'campaign.mission.quiet-hour.lesson.data.keys',
+        body: 'campaign.mission.quiet-hour.lesson.data.body',
         done: { kind: 'score-ratio', ratio: 0.04 },
       },
     ],
     radio: [
       {
         id: 'welcome',
-        speaker: 'Риф',
-        text: 'Пока Восс занят бумагами, займись делом: разбей ящики и доставь ядра на синюю базу.',
+        speaker: 'campaign.mission.quiet-hour.radio.welcome.speaker',
+        text: 'campaign.mission.quiet-hour.radio.welcome.text',
         when: { kind: 'elapsed', seconds: 1 },
       },
       {
         id: 'first-core',
-        speaker: 'Риф',
-        text: 'Первое ядро на базе. Не жадничай: крупные ядра лежат в глубине яруса.',
+        speaker: 'campaign.mission.quiet-hour.radio.first-core.speaker',
+        text: 'campaign.mission.quiet-hour.radio.first-core.text',
         when: { kind: 'score-ratio', ratio: 0.2 },
       },
       {
         id: 'half',
-        speaker: 'Риф',
-        text: 'Половина есть. Восс уже спрашивает, почему смена не закрыта. Ускоряемся.',
+        speaker: 'campaign.mission.quiet-hour.radio.half.speaker',
+        text: 'campaign.mission.quiet-hour.radio.half.text',
         when: { kind: 'score-ratio', ratio: 0.5 },
       },
       {
         id: 'almost',
-        speaker: 'Риф',
-        text: 'Ещё немного. Когда закончим, я покажу тебе журнал первой смены.',
+        speaker: 'campaign.mission.quiet-hour.radio.almost.speaker',
+        text: 'campaign.mission.quiet-hour.radio.almost.text',
         when: { kind: 'score-ratio', ratio: 0.85 },
       },
     ],
     debrief: {
-      victoryTitle: 'СМЕНА ЗАКРЫТА?',
-      victoryText:
-        'Ядра данных у нас. Восс уже стоит на верхнем ярусе и называет случившееся «плановой ротацией». Риф впервые не отвечает на шутку: в журнале стажёрской смены появилась запись, которой там быть не должно.',
-      defeatTitle: 'РОТАЦИЯ НАЧАЛАСЬ',
-      defeatText:
-        'Восс закрывает смену досрочно. Риф успевает стереть часть следов и шепчет в эфир: «Уходим вниз. Там они не станут искать».',
+      victoryTitle: 'campaign.mission.quiet-hour.debrief.victoryTitle',
+      victoryText: 'campaign.mission.quiet-hour.debrief.victoryText',
+      defeatTitle: 'campaign.mission.quiet-hour.debrief.defeatTitle',
+      defeatText: 'campaign.mission.quiet-hour.debrief.defeatText',
     },
   },
 ];
 
-export const campaignOrder: readonly CampaignMission['id'][] = CAMPAIGN_MISSIONS.map((mission) => mission.id);
+function buildMission(seed: CampaignMissionSeed, locale: Locale): CampaignMission {
+  return {
+    id: seed.id,
+    index: seed.index,
+    title: t(seed.title, undefined, locale),
+    mode: seed.mode,
+    levelId: seed.levelId,
+    rules: { ...seed.rules },
+    difficulty: seed.difficulty,
+    premise: t(seed.premise, undefined, locale),
+    goal: t(seed.goal, undefined, locale),
+    opening: seed.opening.map((slide) => ({
+      kicker: t(slide.kicker, undefined, locale),
+      title: t(slide.title, undefined, locale),
+      text: t(slide.text, undefined, locale),
+      backdrop: slide.backdrop,
+      ...(slide.hero !== undefined ? { hero: slide.hero } : {}),
+    })),
+    lessons: seed.lessons.map((lesson) => ({
+      id: lesson.id,
+      title: t(lesson.title, undefined, locale),
+      keys: t(lesson.keys, undefined, locale),
+      body: t(lesson.body, undefined, locale),
+      done: { ...lesson.done },
+    })),
+    radio: seed.radio.map((line) => ({
+      id: line.id,
+      speaker: t(line.speaker, undefined, locale),
+      text: t(line.text, undefined, locale),
+      when: { ...line.when },
+    })),
+    debrief: {
+      victoryTitle: t(seed.debrief.victoryTitle, undefined, locale),
+      victoryText: t(seed.debrief.victoryText, undefined, locale),
+      defeatTitle: t(seed.debrief.defeatTitle, undefined, locale),
+      defeatText: t(seed.debrief.defeatText, undefined, locale),
+    },
+  };
+}
+
+const missionCache: Partial<Record<Locale, readonly CampaignMission[]>> = {};
+
+/** Localized mission list for an explicit locale or the active app locale. */
+export function localizedCampaignMissions(locale: Locale = getLocale()): readonly CampaignMission[] {
+  const cached = missionCache[locale];
+  if (cached) return cached;
+  const built = Object.freeze(MISSION_SEEDS.map((seed) => Object.freeze(buildMission(seed, locale))));
+  missionCache[locale] = built;
+  return built;
+}
+
+/** Canonical Russian campaign data (the historical export shape). */
+export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = localizedCampaignMissions('ru');
+
+export const campaignOrder: readonly CampaignMission['id'][] = MISSION_SEEDS.map((seed) => seed.id);

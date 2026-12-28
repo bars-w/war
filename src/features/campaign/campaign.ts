@@ -1,5 +1,6 @@
-import { CAMPAIGN_MISSIONS, campaignOrder } from './campaign.data';
+import { CAMPAIGN_MISSIONS, campaignOrder, localizedCampaignMissions } from './campaign.data';
 import type { CampaignMission, CampaignMissionId, CampaignProgress } from './campaign.types';
+import { getLocale, t, type Locale } from '../../i18n';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -15,12 +16,13 @@ export function campaignIntroScene(mission: Pick<CampaignMission, 'id'>): string
   return mission.id + ':intro';
 }
 
-export function getCampaignMission(id: unknown): CampaignMission | undefined {
-  return CAMPAIGN_MISSIONS.find((mission) => mission.id === id);
+/** Mission for the explicit locale, or the active UI locale when omitted. */
+export function getCampaignMission(id: unknown, locale: Locale = getLocale()): CampaignMission | undefined {
+  return localizedCampaignMissions(locale).find((mission) => mission.id === id);
 }
 
-export function requireCampaignMission(id: unknown): CampaignMission {
-  const mission = getCampaignMission(id);
+export function requireCampaignMission(id: unknown, locale: Locale = getLocale()): CampaignMission {
+  const mission = getCampaignMission(id, locale);
   if (!mission) throw new Error('Unknown campaign mission: ' + String(id));
   return mission;
 }
@@ -48,8 +50,13 @@ export function sanitizeCampaign(raw: unknown): CampaignProgress {
   return { version: 1, completed, seen };
 }
 
-export function nextCampaignMission(progress: CampaignProgress): CampaignMission | null {
-  return CAMPAIGN_MISSIONS.find((mission) => !progress.completed.includes(mission.id)) ?? null;
+export function nextCampaignMission(
+  progress: CampaignProgress,
+  locale: Locale = getLocale(),
+): CampaignMission | null {
+  return (
+    localizedCampaignMissions(locale).find((mission) => !progress.completed.includes(mission.id)) ?? null
+  );
 }
 
 export function campaignComplete(progress: CampaignProgress): boolean {
@@ -76,8 +83,17 @@ export function completeCampaignMission(progress: CampaignProgress, id: unknown)
   return { ...progress, completed: [...progress.completed, next.id] };
 }
 
-export function campaignProgressLabel(progress: CampaignProgress): string {
-  const next = nextCampaignMission(progress);
-  if (next) return 'СМЕНА ' + String(next.index).padStart(2, '0') + ' / 0' + CAMPAIGN_MISSIONS.length;
-  return 'ВСЕ СМЕНЫ ПРОЙДЕНЫ';
+export function campaignProgressLabel(progress: CampaignProgress, locale: Locale = getLocale()): string {
+  const next = nextCampaignMission(progress, locale);
+  if (next) {
+    return t(
+      'campaign.progress.shift',
+      {
+        index: String(next.index).padStart(2, '0'),
+        total: String(localizedCampaignMissions(locale).length).padStart(2, '0'),
+      },
+      locale,
+    );
+  }
+  return t('campaign.progress.complete', undefined, locale);
 }

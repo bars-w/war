@@ -11,6 +11,7 @@ import { icon } from '../components/icons';
 import { required } from '../../features/battle/match/model';
 import type { TrainingActions } from '../components/ui.types';
 import { bindCommerceActions, renderCommerceSection } from './commerce-ui';
+import { getLocale, t, type Locale, type MessageKey } from '../../i18n';
 
 export interface MetaActions extends TrainingActions {
   readonly previewDye: (id: number) => void;
@@ -33,14 +34,36 @@ interface MetaViewState {
   classAwards: boolean;
 }
 
-const fmt = (n: number): string => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+const fmt = (n: number, locale: Locale = getLocale()): string =>
+  Number(n).toLocaleString(locale === 'en' ? 'en-US' : 'ru-RU', { maximumFractionDigits: 1 });
+const fmtInteger = (n: number, locale: Locale = getLocale()): string =>
+  Number(n).toLocaleString(locale === 'en' ? 'en-US' : 'ru');
 const name = (id: number): string => required(itemIndex.get(id), 'catalog item').NAME_RU;
 const accents: readonly string[] = ['#9ab4c9', '#64ebac', '#a99aff', '#ff955a', '#64ebac', '#64ebac'];
-const collectionTabs: readonly (readonly [CollectionSection, string])[] = [
-  ['armory', 'Арсенал'],
-  ['catalog', 'Коллекция'],
-  ['awards', 'Награды'],
+const collectionTabs: readonly (readonly [CollectionSection, MessageKey])[] = [
+  ['armory', 'meta.tab.armory'],
+  ['catalog', 'meta.tab.catalog'],
+  ['awards', 'meta.tab.awards'],
 ];
+const SLOT_KEYS: readonly MessageKey[] = [
+  'meta.slot.primary',
+  'meta.slot.pistol',
+  'meta.slot.melee',
+  'meta.slot.reserve1',
+  'meta.slot.reserve2',
+];
+const PAINT_NAME_KEYS: Partial<Record<number, MessageKey>> = {
+  10: 'commerce.paint.polarNight',
+  11: 'commerce.paint.magma',
+  12: 'commerce.paint.quartz',
+  13: 'commerce.paint.brass',
+};
+const PAINT_EFFECT_KEYS: Partial<Record<number, MessageKey>> = {
+  10: 'meta.paint.polarNight.effect',
+  11: 'meta.paint.magma.effect',
+  12: 'meta.paint.quartz.effect',
+  13: 'meta.paint.brass.effect',
+};
 const title = (heading: string, sub: string, extras = ''): string =>
   '<div class="meta-head"><div><h2>' +
   heading +
@@ -100,7 +123,9 @@ export function metaViews(actions: MetaActions): MetaViews {
   }
   function tabsBar(): string {
     return (
-      '<div class="meta-toolbar collection-tabs" id="collectionTabs" role="group" aria-label="Разделы коллекции"><div class="slot-choices">' +
+      '<div class="meta-toolbar collection-tabs" id="collectionTabs" role="group" aria-label="' +
+      t('meta.tabs.aria') +
+      '"><div class="slot-choices">' +
       collectionTabs
         .map(
           ([id, label]) =>
@@ -111,7 +136,7 @@ export function metaViews(actions: MetaActions): MetaViews {
             '" aria-pressed="' +
             (view.section === id) +
             '">' +
-            label +
+            t(label) +
             '</button>',
         )
         .join('') +
@@ -140,6 +165,7 @@ export function metaViews(actions: MetaActions): MetaViews {
   }
   function drawArmory(): string {
     const p = actions.career.view;
+    const locale = getLocale();
     if (!permitsSlot(p.role, view.family, view.slot))
       view.family = required(rack(p.kit)[view.slot - 1], 'weapon family');
     const f = view.family;
@@ -148,23 +174,26 @@ export function metaViews(actions: MetaActions): MetaViews {
     return (
       '<section class="collection-view" id="armory">' +
       title(
-        'Арсенал',
-        roleInfo(p.role).name + ' · ' + rangedForRole(p.role).length + ' разрешённых основных семейства.',
+        t('meta.tab.armory'),
+        t('meta.armory.subtitle', {
+          role: roleInfo(p.role).name,
+          count: rangedForRole(p.role).length,
+        }),
       ) +
       '<div class="meta-toolbar"><div class="slot-choices">' +
-      ['Основное', 'Пистолет', 'Ближний бой', 'Запас 1', 'Запас 2']
-        .map(
-          (n, i) =>
-            '<button data-slot="' +
-            (i + 1) +
-            '" class="' +
-            (slot === i + 1 ? 'on' : '') +
-            '">' +
-            n +
-            '</button>',
-        )
-        .join('') +
-      '</div><select id="weaponFamily" aria-label="Семейство оружия">' +
+      SLOT_KEYS.map(
+        (n, i) =>
+          '<button data-slot="' +
+          (i + 1) +
+          '" class="' +
+          (slot === i + 1 ? 'on' : '') +
+          '">' +
+          t(n) +
+          '</button>',
+      ).join('') +
+      '</div><select id="weaponFamily" aria-label="' +
+      t('meta.armory.familyAria') +
+      '">' +
       familyNames
         .map((n, i) =>
           (slot === 2 && i === 4) ||
@@ -177,7 +206,7 @@ export function metaViews(actions: MetaActions): MetaViews {
               (permitsSlot(p.role, i, slot) ? '' : ' disabled') +
               '>' +
               n +
-              (permitsSlot(p.role, i, slot) ? '' : ' · другой класс') +
+              (permitsSlot(p.role, i, slot) ? '' : t('meta.armory.otherClass')) +
               '</option>'
             : '',
         )
@@ -193,22 +222,34 @@ export function metaViews(actions: MetaActions): MetaViews {
             active = rack(p.kit)[slot - 1] === f && p.kit.models[f] === id,
             cost = craftCost(id);
           const label =
-            f === 9 ? (i ? 'Ближний бой' : 'Стартовое') : required(variantLabels[i], 'variant label');
+            f === 9
+              ? i
+                ? t('meta.slot.melee')
+                : t('meta.weapon.starting')
+              : required(variantLabels[i], 'variant label');
           return (
             '<article class="meta-card weapon-card" style="--accent:' +
             (accents[i] ?? '') +
             '"><div class="card-top"><span>' +
             label +
             '</span><small>' +
-            (active ? 'ЭКИПИРОВАНО' : owned ? 'В КОЛЛЕКЦИИ' : 'ЗАКРЫТО') +
+            (active
+              ? t('meta.status.equipped')
+              : owned
+                ? t('meta.status.inCollection')
+                : t('meta.status.locked')) +
             '</small></div>' +
             image(id, f) +
             '<h3>' +
             name(id) +
-            '</h3><div class="weapon-data"><span>Урон <b>' +
-            fmt(Math.abs(g.Damage)) +
-            '</b></span><span>В сек. <b>' +
-            fmt(1 / g.FireRate) +
+            '</h3><div class="weapon-data"><span>' +
+            t('meta.weapon.damage') +
+            ' <b>' +
+            fmt(Math.abs(g.Damage), locale) +
+            '</b></span><span>' +
+            t('meta.weapon.rate') +
+            ' <b>' +
+            fmt(1 / g.FireRate, locale) +
             '</b></span></div><div class="card-foot">' +
             (owned
               ? '<button data-equip="' +
@@ -216,17 +257,17 @@ export function metaViews(actions: MetaActions): MetaViews {
                 '" ' +
                 (active ? 'disabled' : '') +
                 ' class="meta-primary">' +
-                (active ? 'Выбрано' : 'Выбрать') +
+                (active ? t('meta.equip.selected') : t('meta.equip.action')) +
                 '</button>'
               : cost !== null
                 ? '<button data-craft="' +
                   id +
                   '" ' +
                   (p.credits < cost ? 'disabled' : '') +
-                  '>Создать · К ' +
-                  cost +
+                  '>' +
+                  t('meta.craft.action', { cost }) +
                   '</button>'
-                : '<button disabled>Стартовый вариант</button>') +
+                : '<button disabled>' + t('meta.weapon.startingVariant') + '</button>') +
             '</div></article>'
           );
         })
@@ -247,10 +288,14 @@ export function metaViews(actions: MetaActions): MetaViews {
       drawCollectionPage();
     };
     bind(root, '[data-equip]', (el) => {
-      if (actions.career.equipWeapon(Number(el.dataset.equip), view.slot)) changed('Оружие выбрано');
+      if (actions.career.equipWeapon(Number(el.dataset.equip), view.slot)) {
+        changed(t('meta.toast.equipped'));
+      }
     });
     bind(root, '[data-craft]', (el) => {
-      if (actions.career.craftVariant(Number(el.dataset.craft))) changed('Новое оружие в коллекции');
+      if (actions.career.craftVariant(Number(el.dataset.craft))) {
+        changed(t('meta.toast.crafted'));
+      }
     });
   }
   function drawCatalog(): string {
@@ -261,8 +306,8 @@ export function metaViews(actions: MetaActions): MetaViews {
     return (
       '<section class="collection-view" id="collectionCatalog">' +
       title(
-        'Коллекция',
-        m.owned.length + ' / ' + allVariants.length + ' оружия · мастерство растёт при использовании',
+        t('meta.tab.catalog'),
+        t('meta.catalog.subtitle', { owned: m.owned.length, total: allVariants.length }),
         pageNav(view.collection, pages),
       ) +
       '<div class="meta-grid collection-grid">' +
@@ -280,22 +325,24 @@ export function metaViews(actions: MetaActions): MetaViews {
             '"><div class="card-top"><span>' +
             (familyNames[f] ?? '') +
             '</span><small>' +
-            (have ? 'ОТКРЫТО' : 'ЗАКРЫТО') +
+            (have ? t('meta.status.unlocked') : t('meta.status.locked')) +
             '</small></div>' +
             image(id, f) +
             '<h3>' +
             name(id) +
             '</h3>' +
             (have
-              ? '<small>Мастерство ' +
-                r.level +
-                ' · ' +
-                r.current +
-                '/' +
-                r.need +
+              ? '<small>' +
+                t('meta.mastery.progress', {
+                  level: r.level,
+                  current: r.current,
+                  need: r.need,
+                }) +
                 '</small>' +
                 meter(r.current, r.need)
-              : '<small>' + (cost !== null ? 'Цена · К ' + cost : 'Стартовый вариант') + '</small>') +
+              : '<small>' +
+                (cost !== null ? t('meta.price.credits', { cost }) : t('meta.weapon.startingVariant')) +
+                '</small>') +
             '</article>'
           );
         })
@@ -311,15 +358,18 @@ export function metaViews(actions: MetaActions): MetaViews {
   }
   function drawAwards(): string {
     const p = actions.career.view;
+    const locale = getLocale();
     const list = awards(p);
     const earned = list.filter((row) => row.earned).length;
     const rows = list.filter((row) => 'classId' in row === view.classAwards);
     return (
       '<section class="collection-view" id="awards">' +
       title(
-        'Награды',
-        earned + ' / ' + list.length + ' получено · боевые и классовые достижения',
-        '<div id="awardTabs" class="slot-choices" role="group" aria-label="Тип наград"></div>',
+        t('meta.tab.awards'),
+        t('meta.awards.subtitle', { earned, total: list.length }),
+        '<div id="awardTabs" class="slot-choices" role="group" aria-label="' +
+          t('meta.awards.tabsAria') +
+          '"></div>',
       ) +
       '<div id="badges">' +
       rows
@@ -337,10 +387,10 @@ export function metaViews(actions: MetaActions): MetaViews {
             meter(Math.min(row.value, row.goal), row.goal) +
             '</div><em>' +
             (row.earned
-              ? 'Получено'
-              : row.value.toLocaleString('ru') +
+              ? t('meta.awards.earned')
+              : fmtInteger(row.value, locale) +
                 ' / ' +
-                row.goal.toLocaleString('ru') +
+                fmtInteger(row.goal, locale) +
                 ('unit' in row ? row.unit : '')) +
             '</em></section>',
         )
@@ -352,8 +402,8 @@ export function metaViews(actions: MetaActions): MetaViews {
     void root;
     const tabs = $('awardTabs');
     const awardTabs: readonly (readonly [string, boolean])[] = [
-      ['В бою', false],
-      ['По классам', true],
+      [t('meta.awards.tabCombat'), false],
+      [t('meta.awards.tabClasses'), true],
     ];
     for (const [i, [label, classList]] of awardTabs.entries()) {
       const tab = button('aw' + i, label, () => {
@@ -372,16 +422,22 @@ export function metaViews(actions: MetaActions): MetaViews {
     const showCommerce = commerceMarkup.length > 0;
     root.classList.toggle('has-commerce', showCommerce);
     const storefront =
-      title('Магазин', 'Косметика за заработанные кредиты или премиальную валюту. Не влияет на бой.') +
+      title(t('commerce.shop'), t('meta.store.subtitle')) +
       '<div class="meta-grid shop-grid">' +
       paints
         .map((item) => {
           const owned = p.owned.includes(item.id),
             active = p.equipped.includes(item.id),
             crystal = crystalPrice(item.id);
+          const nameKey = PAINT_NAME_KEYS[item.id];
+          const effectKey = PAINT_EFFECT_KEYS[item.id];
+          const paintName = nameKey ? t(nameKey) : item.name;
+          const paintEffect = effectKey ? t(effectKey) : item.effect;
           return (
-            '<article class="meta-card shop-card"><div class="card-top"><span>КОСМЕТИКА</span><small>' +
-            (owned ? 'В КОЛЛЕКЦИИ' : '') +
+            '<article class="meta-card shop-card"><div class="card-top"><span>' +
+            t('commerce.card.cosmetics') +
+            '</span><small>' +
+            (owned ? t('commerce.card.owned') : '') +
             '</small></div><div class="shop-symbol" style="--swatch:#' +
             item.palette[0].toString(16).padStart(6, '0') +
             ';--accent:' +
@@ -389,24 +445,34 @@ export function metaViews(actions: MetaActions): MetaViews {
             '">' +
             icon(item.icon) +
             '</div><h3>' +
-            item.name +
+            paintName +
             '</h3><p>' +
-            item.effect +
+            paintEffect +
             '</p><button class="meta-primary" data-buy="' +
             item.id +
             '" ' +
             (!owned && (crystal ? p.meta.crystals < crystal : p.credits < item.price) ? 'disabled' : '') +
             '>' +
-            (active ? 'Снять' : owned ? 'Надеть' : crystal ? '◆ ' + crystal : 'К ' + item.price) +
+            (active
+              ? t('meta.store.unequip')
+              : owned
+                ? t('meta.store.equip')
+                : crystal
+                  ? '◆ ' + String(crystal)
+                  : t('meta.store.creditPrice', { price: item.price })) +
             '</button>' +
             '<button class="try-dye" data-dye="' +
             item.id +
-            '">Примерить</button>' +
+            '">' +
+            t('meta.store.tryOn') +
+            '</button>' +
             '</article>'
           );
         })
         .join('') +
-      '</div><small>Окраска меняет цвета костюма и подсветки. Характеристики не меняются.</small>';
+      '</div><small>' +
+      t('meta.store.footnote') +
+      '</small>';
     root.innerHTML = showCommerce
       ? '<div class="store-scroll">' + storefront + commerceMarkup + '</div>'
       : storefront;

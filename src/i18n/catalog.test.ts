@@ -25,6 +25,13 @@ const OWNED_LOCALIZED_MODULES = [
   'src/platform/vk/vk-payments-factory.ts',
   'src/ui/hangar/online-ui.ts',
   'src/ui/hangar/commerce-ui.ts',
+  'src/features/campaign/campaign.data.ts',
+  'src/features/campaign/campaign.ts',
+  'src/features/campaign/director.ts',
+  'src/ui/hangar/campaign-ui.ts',
+  'src/ui/hangar/meta-ui.ts',
+  'src/ui/hangar/reports.ts',
+  'src/app/loading.ts',
 ] as const;
 
 /**
@@ -37,7 +44,6 @@ const RESERVED_KEYS: readonly string[] = [
   'common.back',
   'common.error',
   'common.loading',
-  'commerce.shop',
   'commerce.restore.action',
 ];
 
@@ -220,7 +226,7 @@ describe('i18n catalog integrity', () => {
 
   it('groups keys by documented namespaces and covers required online/commerce semantics', () => {
     for (const key of Object.keys(ALL_RU)) {
-      expect(key).toMatch(/^(common|app|online|commerce)\./);
+      expect(key).toMatch(/^(common|app|online|commerce|campaign|meta|reports|loading)\./);
     }
     const required: readonly string[] = [
       'common.close',
@@ -267,6 +273,21 @@ describe('i18n catalog integrity', () => {
       'commerce.notice.restoreFailed',
       'commerce.paint.polarNight',
       'commerce.benefit.paintNamed',
+      'campaign.progress.shift',
+      'campaign.progress.complete',
+      'campaign.mission.first-watch.title',
+      'campaign.mission.breach.debrief.victoryText',
+      'campaign.mission.colossus.radio.last-wave.text',
+      'campaign.mission.quiet-hour.lesson.data.body',
+      'campaign.archive.title',
+      'meta.tab.armory',
+      'meta.store.tryOn',
+      'meta.awards.earned',
+      'reports.outcome.victory',
+      'reports.meta.ineligible',
+      'loading.failed',
+      'common.difficulty.normal',
+      'common.toHangar',
     ];
     for (const key of required) expect(ALL_KEYS.has(key), key).toBe(true);
     expect(ALL_EN['online.mode.duel']).toBe('Duel 1×1');
@@ -275,6 +296,10 @@ describe('i18n catalog integrity', () => {
     expect(ALL_EN['commerce.title']).toBe('Premium currency');
     expect(ALL_EN['commerce.consent.allow']).toBe('Allow');
     expect(ALL_EN['commerce.consent.decline']).toBe('Decline');
+    expect(ALL_EN['campaign.mode.domination']).toBe('Capture');
+    expect(ALL_EN['meta.tab.armory']).toBe('Armory');
+    expect(ALL_EN['reports.outcome.victory']).toBe('Victory');
+    expect(ALL_EN['loading.failed']).toBe('Loading failed. Check your connection.');
     expect(ALL_EN['online.notice.serverNotConfigured']).toBe(
       'Online server is not configured. Set the server URL at build time (VITE_ONLINE_SERVER_URL).',
     );

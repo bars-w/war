@@ -1,7 +1,7 @@
 import { button, fmt } from '../components/dom';
 import { url } from '../../resources/images';
 import { rules } from '../../features/battle/modes/domination';
-import { CAMPAIGN_MISSIONS } from '../../features/campaign/campaign.data';
+import { localizedCampaignMissions } from '../../features/campaign/campaign.data';
 import {
   CAMPAIGN_ENTRY_SCENE,
   campaignComplete,
@@ -18,6 +18,7 @@ import type {
 } from '../../features/campaign/campaign.types';
 import type { MatchReport } from '../../features/career/career.types';
 import type { PlayHandler, TrainingActions } from '../components/ui.types';
+import { t, type MessageKey } from '../../i18n';
 
 export interface CampaignActions extends TrainingActions {
   readonly portrait: readonly string[];
@@ -39,27 +40,59 @@ const backdrops: Readonly<Record<CampaignBackdrop, string>> = {
   hangar: 'textures/hangar',
   ridge: 'maps/map-ridge',
 };
-const missionCount = String(CAMPAIGN_MISSIONS.length).padStart(2, '0');
+
+const MODE_KEYS: Partial<Record<CampaignMission['mode'], MessageKey>> = {
+  domination: 'campaign.mode.domination',
+  artifact: 'campaign.mode.artifact',
+  survival: 'campaign.mode.survival',
+  crystal: 'campaign.mode.crystal',
+};
+
+function missionCount(): string {
+  return String(localizedCampaignMissions().length).padStart(2, '0');
+}
+
+function shiftIndex(mission: Pick<CampaignMission, 'index'>): string {
+  return String(mission.index).padStart(2, '0');
+}
+
+function modeLabel(mode: CampaignMission['mode']): string {
+  const key = MODE_KEYS[mode];
+  return key ? t(key) : rules[mode].name;
+}
+
+function difficultyLabel(difficulty: CampaignMission['difficulty']): string {
+  if (difficulty === 0) return t('common.difficulty.normal');
+  if (difficulty === 1) return t('common.difficulty.hard');
+  return t('common.difficulty.nightmare');
+}
 
 const modeDuration = (mission: CampaignMission): string =>
-  Math.round((mission.rules.seconds ?? rules[mission.mode].seconds) / 60) + ' мин';
+  t('campaign.duration.minutes', {
+    minutes: Math.round((mission.rules.seconds ?? rules[mission.mode].seconds) / 60),
+  });
 
 function missionPath(completed: readonly string[]): string {
+  const missions = localizedCampaignMissions();
   return (
-    '<div class="campaign-path" aria-label="Прогресс смены">' +
-    CAMPAIGN_MISSIONS.map((mission, i) => {
-      const done = completed.includes(mission.id);
-      return (
-        '<span class="campaign-step' +
-        (done ? ' done' : '') +
-        '"><i>' +
-        (done ? '✓' : '0' + mission.index) +
-        '</i><b>' +
-        mission.title +
-        '</b></span>' +
-        (i < CAMPAIGN_MISSIONS.length - 1 ? '<em>›</em>' : '')
-      );
-    }).join('') +
+    '<div class="campaign-path" aria-label="' +
+    t('campaign.path.aria') +
+    '">' +
+    missions
+      .map((mission, i) => {
+        const done = completed.includes(mission.id);
+        return (
+          '<span class="campaign-step' +
+          (done ? ' done' : '') +
+          '"><i>' +
+          (done ? '✓' : '0' + mission.index) +
+          '</i><b>' +
+          mission.title +
+          '</b></span>' +
+          (i < missions.length - 1 ? '<em>›</em>' : '')
+        );
+      })
+      .join('') +
     '</div>'
   );
 }
@@ -185,6 +218,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
   function drawLauncher(): void {
     const view = career.view;
     const next = nextCampaignMission(view.campaign);
+    const total = missionCount();
     const host = document.getElementById('campaignStart');
     if (!(host instanceof HTMLButtonElement)) return;
     host.classList.toggle('complete', campaignComplete(view.campaign));
@@ -193,19 +227,21 @@ export function campaignViews(actions: CampaignActions): CampaignView {
         '<small>' +
         campaignProgressLabel(view.campaign) +
         '</small><b>' +
-        (view.campaign.completed.length ? 'ПРОДОЛЖИТЬ СМЕНУ' : 'НАЧАТЬ СМЕНУ') +
+        (view.campaign.completed.length ? t('campaign.launcher.continue') : t('campaign.launcher.start')) +
         '</b><span>' +
         next.title +
         '</span><i aria-hidden="true">→</i>';
-      host.setAttribute('aria-label', 'Смена ' + next.index + ': ' + next.title + '. Открыть брифинг');
+      host.setAttribute('aria-label', t('campaign.launcher.aria', { index: next.index, title: next.title }));
     } else {
       host.innerHTML =
-        '<small>СЮЖЕТНАЯ АРКА · ' +
-        missionCount +
-        ' / ' +
-        missionCount +
-        '</small><b>СМЕНЫ ПРОЙДЕНЫ</b><span>Архив операций</span><i aria-hidden="true">→</i>';
-      host.setAttribute('aria-label', 'Все смены пройдены. Открыть архив операций');
+        '<small>' +
+        t('campaign.launcher.completeKicker', { done: total, total }) +
+        '</small><b>' +
+        t('campaign.launcher.completeTitle') +
+        '</b><span>' +
+        t('campaign.launcher.archive') +
+        '</span><i aria-hidden="true">→</i>';
+      host.setAttribute('aria-label', t('campaign.launcher.completeAria'));
     }
   }
 
@@ -234,13 +270,17 @@ export function campaignViews(actions: CampaignActions): CampaignView {
       }
       pop(
         'campaignScene',
-        'Смена 0' + mission.index + ' / ' + missionCount + ' · ' + mission.title,
+        t('campaign.modal.shiftTitle', {
+          index: shiftIndex(mission),
+          total: missionCount(),
+          title: mission.title,
+        }),
         slideHtml(slide, actions.portrait, index, mission.opening.length),
       );
       panel.append(
         button(
           'campaignSkip',
-          'Пропустить',
+          t('campaign.scene.skip'),
           () => {
             career.markCampaignScene(campaignIntroScene(mission));
             briefing(mission);
@@ -249,7 +289,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
         ),
         button(
           'campaignNext',
-          index === mission.opening.length - 1 ? 'К брифингу' : 'Далее',
+          index === mission.opening.length - 1 ? t('campaign.scene.toBriefing') : t('campaign.scene.next'),
           () => {
             index += 1;
             if (index >= mission.opening.length) finish();
@@ -266,13 +306,14 @@ export function campaignViews(actions: CampaignActions): CampaignView {
 
   function briefing(mission: CampaignMission): void {
     const done = career.view.campaign.completed.includes(mission.id);
-    const rule = rules[mission.mode];
     const secondaries = mission.opening.length > 1 ? mission.opening[1] : undefined;
     pop(
       'campaignBriefing',
-      'Смена 0' + mission.index + ' / ' + missionCount,
+      t('campaign.modal.shift', { index: shiftIndex(mission), total: missionCount() }),
       '<div class="campaign-brief">' +
-        '<div class="campaign-kicker">ОПЕРАЦИЯ «ВАХТА» · НЕБЕСНЫЙ РУБЕЖ</div>' +
+        '<div class="campaign-kicker">' +
+        t('campaign.briefing.kicker') +
+        '</div>' +
         '<h3>' +
         mission.title +
         '</h3>' +
@@ -280,18 +321,24 @@ export function campaignViews(actions: CampaignActions): CampaignView {
         mission.premise +
         '</p>' +
         '<div class="campaign-brief-grid">' +
-        '<section class="campaign-objective"><small>ЗАДАЧА</small><b>' +
+        '<section class="campaign-objective"><small>' +
+        t('campaign.briefing.objective') +
+        '</small><b>' +
         mission.goal +
         '</b><div class="campaign-meta"><span>' +
-        rule.name +
+        modeLabel(mission.mode) +
         '</span><span>' +
         modeDuration(mission) +
         '</span><span>' +
-        (mission.difficulty === 0 ? 'Обычная' : mission.difficulty === 1 ? 'Тяжёлая' : 'Кошмар') +
+        difficultyLabel(mission.difficulty) +
         '</span></div></section>' +
-        '<section class="campaign-intel"><small>ВХОДЯЩИЕ ДАННЫЕ</small>' +
+        '<section class="campaign-intel"><small>' +
+        t('campaign.briefing.intel') +
+        '</small>' +
         (secondaries ? '<p>«' + secondaries.text.replace(/[«»]/g, '') + '»</p>' : '') +
-        '<p class="campaign-tip">В бою подсказки появляются по одной. Полная справка — в паузе.</p></section>' +
+        '<p class="campaign-tip">' +
+        t('campaign.briefing.tip') +
+        '</p></section>' +
         '</div>' +
         missionPath(career.view.campaign.completed) +
         '</div>',
@@ -299,11 +346,11 @@ export function campaignViews(actions: CampaignActions): CampaignView {
     panel.append(
       button(
         'campaignLaunch',
-        done ? 'Повторить смену' : 'Начать смену',
+        done ? t('campaign.briefing.replay') : t('campaign.briefing.start'),
         () => actions.play('campaign', mission.id),
         'primary',
       ),
-      button('campaignBack', 'В ангар', () => close(), 'campaign-quiet'),
+      button('campaignBack', t('common.toHangar'), () => close(), 'campaign-quiet'),
     );
     requiredButton('campaignLaunch').focus({ preventScroll: true });
   }
@@ -315,24 +362,34 @@ export function campaignViews(actions: CampaignActions): CampaignView {
       report === null
         ? ''
         : '<div class="campaign-result-grid">' +
-          '<div><small>Счёт</small><b>' +
+          '<div><small>' +
+          t('reports.score') +
+          '</small><b>' +
           report.score.join(' : ') +
-          '</b></div><div><small>Устранения</small><b>' +
+          '</b></div><div><small>' +
+          t('reports.eliminations') +
+          '</small><b>' +
           report.kills +
-          '</b></div><div><small>Урон</small><b>' +
+          '</b></div><div><small>' +
+          t('reports.damage') +
+          '</small><b>' +
           fmt(report.damage) +
-          '</b></div><div><small>Награда</small><b>+' +
-          report.xp +
-          ' XP · +' +
-          report.credits +
-          ' К</b></div></div>';
+          '</b></div><div><small>' +
+          t('reports.reward') +
+          '</small><b>' +
+          t('campaign.debrief.reward', { xp: report.xp, credits: report.credits }) +
+          '</b></div></div>';
     pop(
       victory ? 'campaignVictory' : 'campaignDefeat',
-      'Смена 0' + mission.index + ' / ' + missionCount + ' · ' + mission.title,
+      t('campaign.modal.shiftTitle', {
+        index: shiftIndex(mission),
+        total: missionCount(),
+        title: mission.title,
+      }),
       '<div class="campaign-debrief ' +
         (victory ? 'won' : 'lost') +
         '"><div class="campaign-kicker">' +
-        (victory ? 'ОТЧЁТ ПРИНЯТ' : 'СВЯЗЬ ПРЕРВАНА') +
+        (victory ? t('campaign.debrief.reportAccepted') : t('campaign.debrief.signalLost')) +
         '</div><h3>' +
         (victory ? mission.debrief.victoryTitle : mission.debrief.defeatTitle) +
         '</h3><p class="campaign-story">' +
@@ -345,7 +402,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
       panel.append(
         button(
           'campaignNext',
-          'Следующая смена',
+          t('campaign.debrief.nextShift'),
           () => {
             const view = career.view;
             if (!campaignSceneSeen(view.campaign, campaignIntroScene(next))) scene(next);
@@ -353,17 +410,22 @@ export function campaignViews(actions: CampaignActions): CampaignView {
           },
           'primary',
         ),
-        button('campaignClose', 'В ангар', () => close(), 'campaign-quiet'),
+        button('campaignClose', t('common.toHangar'), () => close(), 'campaign-quiet'),
       );
     } else if (victory) {
       panel.append(
-        button('campaignArchive', 'Архив операций', () => archive(), 'primary'),
-        button('campaignClose', 'В ангар', () => close(), 'campaign-quiet'),
+        button('campaignArchive', t('campaign.archive.title'), () => archive(), 'primary'),
+        button('campaignClose', t('common.toHangar'), () => close(), 'campaign-quiet'),
       );
     } else {
       panel.append(
-        button('campaignRetry', 'Повторить смену', () => actions.play('campaign', mission.id), 'primary'),
-        button('campaignBack', 'В ангар', () => close(), 'campaign-quiet'),
+        button(
+          'campaignRetry',
+          t('campaign.briefing.replay'),
+          () => actions.play('campaign', mission.id),
+          'primary',
+        ),
+        button('campaignBack', t('common.toHangar'), () => close(), 'campaign-quiet'),
       );
     }
     const lead = $('campaignNext') ?? $('campaignRetry') ?? $('campaignArchive');
@@ -371,36 +433,48 @@ export function campaignViews(actions: CampaignActions): CampaignView {
   }
 
   function archive(): void {
+    const missions = localizedCampaignMissions();
     pop(
       'campaignArchive',
-      'Архив операций',
-      '<div class="campaign-brief"><div class="campaign-kicker">ОПЕРАЦИЯ «ВАХТА» · ИТОГИ</div><h3>Сектор 07</h3>' +
-        '<p class="campaign-lead">Все смены первого акта пройдены. Вы можете перечитать входящие данные и повторить любую завершённую операцию.</p>' +
+      t('campaign.archive.title'),
+      '<div class="campaign-brief"><div class="campaign-kicker">' +
+        t('campaign.archive.kicker') +
+        '</div><h3>' +
+        t('campaign.archive.heading') +
+        '</h3>' +
+        '<p class="campaign-lead">' +
+        t('campaign.archive.lead') +
+        '</p>' +
         missionPath(career.view.campaign.completed) +
         '<div class="campaign-archive">' +
-        CAMPAIGN_MISSIONS.map((m) => {
-          const done = career.view.campaign.completed.includes(m.id);
-          return (
-            '<article class="' +
-            (done ? 'done' : '') +
-            '"><div><small>СМЕНА 0' +
-            m.index +
-            ' · ' +
-            rules[m.mode].name +
-            '</small><h4>' +
-            m.title +
-            '</h4><p>' +
-            m.premise +
-            '</p></div>' +
-            '<span>' +
-            (done ? 'ПРОЙДЕНО' : 'ЗАКРЫТО') +
-            '</span><button data-campaign-replay="' +
-            m.id +
-            '" ' +
-            (done ? '' : 'disabled') +
-            '>Брифинг и повтор</button></article>'
-          );
-        }).join('') +
+        missions
+          .map((m) => {
+            const done = career.view.campaign.completed.includes(m.id);
+            return (
+              '<article class="' +
+              (done ? 'done' : '') +
+              '"><div><small>' +
+              t('campaign.archive.cardKicker', {
+                index: shiftIndex(m),
+                mode: modeLabel(m.mode),
+              }) +
+              '</small><h4>' +
+              m.title +
+              '</h4><p>' +
+              m.premise +
+              '</p></div>' +
+              '<span>' +
+              (done ? t('campaign.archive.done') : t('campaign.archive.locked')) +
+              '</span><button data-campaign-replay="' +
+              m.id +
+              '" ' +
+              (done ? '' : 'disabled') +
+              '>' +
+              t('campaign.archive.replay') +
+              '</button></article>'
+            );
+          })
+          .join('') +
         '</div></div>',
     );
     panel.querySelectorAll<HTMLButtonElement>('[data-campaign-replay]').forEach((btn) => {
@@ -411,7 +485,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
         else briefing(mission);
       };
     });
-    panel.append(button('campaignClose', 'В ангар', () => close(), 'primary'));
+    panel.append(button('campaignClose', t('common.toHangar'), () => close(), 'primary'));
   }
 
   function $(id: string): HTMLElement | null {

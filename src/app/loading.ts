@@ -1,4 +1,5 @@
 import type { ResourceProgress } from '../assets/ResourceManager';
+import { t } from '../i18n';
 
 function element<T extends Element>(root: ParentNode, selector: string, kind: new () => T): T {
   const found = root.querySelector(selector);
@@ -37,7 +38,7 @@ export function hide(): void {
 
 export function failure(error: unknown, again: () => void, back?: (() => void) | null): void {
   console.warn(error);
-  show('Загрузка не удалась. Проверьте подключение.');
+  show(t('loading.failed'));
   retry.hidden = false;
   retry.onclick = again;
   cancel.hidden = !back;
