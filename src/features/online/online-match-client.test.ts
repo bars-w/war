@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { KernelSnapshot } from '../battle/kernel/match-kernel';
 import {
   OnlineMatchClient,
   type ConnectOptions,
@@ -19,6 +20,7 @@ import type {
   OnlineTransportErrorEvent,
   OnlineTransportStatus,
 } from './transport';
+import { createSnapshotDelta } from './snapshot-delta';
 
 const SESSION_TOKEN = 'session-secret_abcdefghijklmnopqrstuvwxyz012345';
 const TICKET_SECRET = 'ticket-secret_abcdefghijklmnopqrstuvwxyz012345';
@@ -136,6 +138,32 @@ function snapshotMessage(
     tick,
     serverTimeMs: Math.round((tick * 1000) / 180),
     snapshot: kernelSnapshot(tick),
+    ...overrides,
+  };
+}
+
+function fullKernel(tick = 12, overrides: Record<string, unknown> = {}): KernelSnapshot {
+  return kernelSnapshot(tick, overrides) as unknown as KernelSnapshot;
+}
+
+function snapshotDeltaMessage(
+  base: KernelSnapshot,
+  next: KernelSnapshot,
+  baseSeq: number,
+  seq: number,
+  tick: number,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    type: 'snapshot_delta',
+    protocolVersion: 1,
+    roomId: ROOM_ID,
+    matchId: MATCH_ID,
+    baseSeq,
+    seq,
+    tick,
+    serverTimeMs: Math.round((tick * 1000) / 180),
+    patch: createSnapshotDelta(base, next),
     ...overrides,
   };
 }
@@ -1543,5 +1571,158 @@ describe('OnlineMatchClient: subscriptions, cleanup, dispose and explicit reconn
     await reconnect;
     expect(harness.client.state.status).toBe('lobby');
     expect(harness.provider.calls).toHaveLength(2);
+  });
+});
+
+describe('OnlineMatchClient: compact snapshot_delta reconstruction', () => {
+  it('negotiates opt-in delta capability and reconstructs full -> delta -> delta -> keyframe', async () => {
+    const harness = makeHarness();
+    const pending = harness.client.connect(CONNECT);
+    await flushMicrotasks();
+    const transport = transportAt(harness);
+    transport.openSocket();
+    transport.receiveJson({ ...WELCOME, snapshotDelta: true });
+    const welcome = await pending;
+    expect(welcome).toEqual({ ...WELCOME, snapshotDelta: true });
+    expect(parseFrames(transport)).toEqual([
+      { type: 'auth', ticket: TICKET_SECRET },
+      { type: 'enable_snapshot_delta' },
+    ]);
+
+    expect(harness.client.join({ mode: 'duel', inputClass: 'keyboard_mouse' }).sent).toBe(true);
+    transport.receiveJson(roomState());
+    expect(harness.client.setReady(true).sent).toBe(true);
+    transport.receiveJson(allReadyRoom());
+    transport.receiveJson(matchReady());
+    transport.receiveJson(matchStart());
+
+    const first = fullKernel(12, { score: [0, 0], time: 59.9 });
+    const second = fullKernel(24, { score: [1, 0], time: 59.8 });
+    const third = fullKernel(36, { score: [1, 1], time: 59.7 });
+    const fourth = fullKernel(48, { score: [2, 1], time: 59.6 });
+
+    transport.receiveJson(snapshotMessage(1, 12, { snapshot: first }));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 1, tick: 12 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(first);
+
+    transport.receiveJson(snapshotDeltaMessage(first, second, 1, 2, 24));
+    expect(harness.client.state.status).toBe('in-match');
+    expect(harness.client.state.lastError).toBeNull();
+    expect(harness.client.state.snapshot).toMatchObject({
+      type: 'snapshot',
+      seq: 2,
+      tick: 24,
+      serverTimeMs: Math.round((24 * 1000) / 180),
+    });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(second);
+    expect(Object.isFrozen(harness.client.state.snapshot)).toBe(true);
+
+    transport.receiveJson(snapshotDeltaMessage(second, third, 2, 3, 36));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 3, tick: 36 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(third);
+
+    transport.receiveJson(snapshotMessage(4, 48, { snapshot: fourth }));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 4, tick: 48 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(fourth);
+    const enableFrames = parseFrames(transport).filter(
+      (frame) =>
+        typeof frame === 'object' &&
+        frame !== null &&
+        'type' in frame &&
+        frame.type === 'enable_snapshot_delta',
+    );
+    expect(enableFrames).toHaveLength(1);
+  });
+
+  it('does not send the capability frame to a legacy server that did not advertise it', async () => {
+    const harness = makeHarness();
+    const { pending, transport } = await openToWelcome(harness);
+    await pending;
+    expect(parseFrames(transport)).toEqual([{ type: 'auth', ticket: TICKET_SECRET }]);
+  });
+
+  it('ignores missing-base, corrupt, invalid-result and stale deltas and recovers on a keyframe', async () => {
+    const harness = makeHarness();
+    const { transport } = await openToMatch(harness);
+    const first = fullKernel(12, { score: [0, 0] });
+    const second = fullKernel(24, { score: [1, 0] });
+    const third = fullKernel(36, { score: [2, 0] });
+    const fourth = fullKernel(48, { score: [3, 0] });
+
+    // No baseline yet: a standalone delta is ignored without failing the match.
+    transport.receiveJson(snapshotDeltaMessage(first, second, 1, 2, 24));
+    expect(harness.client.state.snapshot).toBeNull();
+    expect(harness.client.state.status).toBe('in-match');
+    expect(harness.client.state.lastError).toBeNull();
+
+    transport.receiveJson(snapshotMessage(1, 12, { snapshot: first }));
+    expect(harness.client.state.snapshot?.seq).toBe(1);
+
+    // A mismatched baseSeq is ignored; the last confirmed snapshot stays intact.
+    transport.receiveJson(snapshotDeltaMessage(second, third, 2, 4, 36));
+    expect(harness.client.state.snapshot?.seq).toBe(1);
+    expect(harness.client.state.snapshot?.snapshot).toEqual(first);
+
+    // A structurally malicious/prototype-polluting patch is a recoverable decode failure.
+    const validRaw = JSON.stringify(snapshotDeltaMessage(first, second, 1, 2, 24));
+    const maliciousRaw = validRaw.replace('"patch":{', '"patch":{"__proto__":{"polluted":true},');
+    transport.receiveRaw(maliciousRaw);
+    expect(harness.client.state.status).toBe('in-match');
+    expect(harness.client.state.snapshot?.seq).toBe(1);
+    expect(harness.client.state.lastError).toBeNull();
+    const probe: Record<string, unknown> = {};
+    expect(probe.polluted).toBeUndefined();
+    expect(Object.getPrototypeOf(probe)).toBe(Object.prototype);
+
+    // A syntactically valid patch that reconstructs an invalid KernelSnapshot is ignored.
+    transport.receiveJson({
+      type: 'snapshot_delta',
+      protocolVersion: 1,
+      roomId: ROOM_ID,
+      matchId: MATCH_ID,
+      baseSeq: 1,
+      seq: 2,
+      tick: 24,
+      serverTimeMs: Math.round((24 * 1000) / 180),
+      patch: { v: 1, kind: 'patch', patch: { score: 'broken' } },
+    });
+    expect(harness.client.state.status).toBe('in-match');
+    expect(harness.client.state.snapshot?.seq).toBe(1);
+    expect(harness.client.state.lastError).toBeNull();
+
+    // A semantically incompatible patch (array operation against root object) is also ignored.
+    transport.receiveJson({
+      type: 'snapshot_delta',
+      protocolVersion: 1,
+      roomId: ROOM_ID,
+      matchId: MATCH_ID,
+      baseSeq: 1,
+      seq: 2,
+      tick: 24,
+      serverTimeMs: Math.round((24 * 1000) / 180),
+      patch: { v: 1, kind: 'patch', patch: { $a: { n: 0 } } },
+    });
+    expect(harness.client.state.snapshot?.seq).toBe(1);
+    expect(harness.client.state.lastError).toBeNull();
+
+    // Full keyframe resynchronizes the stream, then deltas resume from its seq.
+    transport.receiveJson(snapshotMessage(2, 24, { snapshot: second }));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 2, tick: 24 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(second);
+    transport.receiveJson(snapshotDeltaMessage(second, third, 2, 3, 36));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 3, tick: 36 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(third);
+
+    // Stale seq delta is rejected as unexpected without rewinding the baseline.
+    transport.receiveJson(snapshotDeltaMessage(first, second, 1, 2, 24));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 3, tick: 36 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(third);
+    expect(harness.client.state.lastError?.code).toBe('unexpected_message');
+
+    transport.receiveJson(snapshotMessage(4, 48, { snapshot: fourth }));
+    expect(harness.client.state.snapshot?.snapshot).toEqual(fourth);
+    transport.receiveJson(matchEndMessage());
+    expect(harness.client.state.status).toBe('ended');
+    expect(harness.client.state.matchEnd?.finalSnapshot).toMatchObject({ tick: 180, finished: true });
   });
 });

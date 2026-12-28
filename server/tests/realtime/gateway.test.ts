@@ -3,6 +3,8 @@ import type { Server } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { WebSocket, type ClientOptions } from 'ws';
 
+import type { KernelSnapshot } from '../../../src/features/battle/kernel/match-kernel';
+import { applySnapshotDelta, type SnapshotDelta } from '../../../src/features/online/snapshot-delta';
 import { AuthService, type IssuedGuestAccount } from '../../src/auth/auth-service';
 import { InMemoryAuthRepository } from '../../src/auth/in-memory-auth-repository';
 import { generateOpaqueToken } from '../../src/auth/tokens';
@@ -2106,6 +2108,253 @@ describe('WebSocket gateway: reconnect grace and resume', () => {
           matchModifiers: { seconds: 1 },
           seedFactory: () => 7,
           reconnectGraceMs: 60,
+        },
+      },
+    );
+  });
+});
+
+const isSnapshotLike = (message: JsonObject): boolean =>
+  message.type === 'snapshot' || message.type === 'snapshot_delta';
+
+async function enableSnapshotDelta(client: WsTestClient): Promise<void> {
+  client.sendJson({ type: 'enable_snapshot_delta' });
+  client.sendJson({ type: 'ping' });
+  expect(await client.nextType('pong')).toEqual({ type: 'pong' });
+}
+
+describe('WebSocket gateway: opt-in compact snapshot deltas', () => {
+  it('serves deltas with periodic keyframes to an opted-in duel client while a legacy client gets full snapshots', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        await enableSnapshotDelta(alice);
+
+        await app.advanceMatches(3000);
+        const aliceMessages = await collectUntil(alice, 'match_end', 6000);
+        const bobMessages = await collectUntil(bob, 'match_end', 6000);
+        const aliceSnapshots = aliceMessages.filter(isSnapshotLike);
+        const bobSnapshots = bobMessages.filter((message) => message.type === 'snapshot');
+        expect(aliceSnapshots).toHaveLength(45);
+        expect(bobSnapshots).toHaveLength(45);
+        expect(aliceSnapshots.map((message) => message.seq)).toEqual(
+          bobSnapshots.map((message) => message.seq),
+        );
+
+        let reconstructed: KernelSnapshot | null = null;
+        const keyframeSeqs: number[] = [];
+        const deltaSeqs: number[] = [];
+        for (let index = 0; index < aliceSnapshots.length; index += 1) {
+          const message = aliceSnapshots[index];
+          const reference = bobSnapshots[index];
+          if (message === undefined || reference === undefined) throw new Error('missing snapshot pair');
+          expect(message).toMatchObject({
+            protocolVersion: 1,
+            roomId,
+            matchId,
+            seq: reference.seq,
+            tick: reference.tick,
+            serverTimeMs: reference.serverTimeMs,
+          });
+          if (message.type === 'snapshot') {
+            keyframeSeqs.push(Number(message.seq));
+            reconstructed = message.snapshot as KernelSnapshot;
+          } else {
+            deltaSeqs.push(Number(message.seq));
+            if (reconstructed === null) throw new Error('delta before first keyframe');
+            expect(message.baseSeq).toBe(Number(message.seq) - 1);
+            const applied = applySnapshotDelta(reconstructed, message.patch as SnapshotDelta);
+            expect(applied).not.toBeNull();
+            reconstructed = applied;
+          }
+          expect(reconstructed).toEqual(reference.snapshot);
+        }
+        expect(keyframeSeqs).toEqual([1, 16, 31]);
+        expect(deltaSeqs).toContain(2);
+        expect(deltaSeqs).toContain(30);
+        expect(deltaSeqs).toContain(45);
+        expect(deltaSeqs).not.toContain(1);
+        const aliceEnd = aliceMessages.at(-1);
+        const bobEnd = bobMessages.at(-1);
+        if (aliceEnd === undefined || bobEnd === undefined) throw new Error('missing match_end');
+        expect(aliceEnd).toEqual(bobEnd);
+        expect(aliceEnd).toMatchObject({
+          type: 'match_end',
+          outcome: 'draw',
+          rating: { status: 'applied' },
+        });
+        expect(aliceEnd.finalSnapshot).toEqual(reconstructed);
+        expect(await app.ratings.getMatch(matchId)).not.toBeNull();
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 3 },
+          seedFactory: () => 7,
+          snapshotDelta: true,
+        },
+      },
+    );
+  });
+
+  it('advertises capability, starts per-connection opt-in with a full baseline and handles late opt-in', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { client: alice, welcome: aliceWelcome } = await app.connectGuest(guestA, DUEL_KEYBOARD);
+        const { client: bob, welcome: bobWelcome } = await app.connectGuest(guestB, DUEL_KEYBOARD);
+        expect(aliceWelcome).toMatchObject({ type: 'welcome', snapshotDelta: true });
+        expect(bobWelcome).toMatchObject({ type: 'welcome', snapshotDelta: true });
+        alice.sendJson({ type: 'join', ...DUEL_KEYBOARD });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.nextType('match_ready');
+        await bob.nextType('match_ready');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.nextType('match_start');
+        await bob.nextType('match_start');
+
+        // Only Alice opted in; Bob still receives full snapshots.
+        await enableSnapshotDelta(alice);
+        await app.advanceMatches(70);
+        const a1 = await alice.next((message) => message.seq === 1 && isSnapshotLike(message));
+        const b1 = await bob.next((message) => message.seq === 1 && isSnapshotLike(message));
+        expect(a1.type).toBe('snapshot');
+        expect(b1.type).toBe('snapshot');
+        expect(a1.snapshot).toEqual(b1.snapshot);
+
+        await app.advanceMatches(70);
+        const a2 = await alice.next((message) => message.seq === 2 && isSnapshotLike(message));
+        const b2 = await bob.next((message) => message.seq === 2 && isSnapshotLike(message));
+        expect(a2).toMatchObject({ type: 'snapshot_delta', baseSeq: 1 });
+        expect(b2.type).toBe('snapshot');
+        const afterSeq2 = applySnapshotDelta(b1.snapshot as KernelSnapshot, a2.patch as SnapshotDelta);
+        expect(afterSeq2).toEqual(b2.snapshot);
+
+        // Bob opts in late: his next frame must be a fresh full baseline, not a delta.
+        await enableSnapshotDelta(bob);
+        await app.advanceMatches(70);
+        const a3 = await alice.next((message) => message.seq === 3 && isSnapshotLike(message));
+        const b3 = await bob.next((message) => message.seq === 3 && isSnapshotLike(message));
+        expect(a3).toMatchObject({ type: 'snapshot_delta', baseSeq: 2 });
+        expect(b3.type).toBe('snapshot');
+        if (afterSeq2 === null || b3.snapshot === undefined) throw new Error('missing seq3 data');
+        expect(applySnapshotDelta(afterSeq2, a3.patch as SnapshotDelta)).toEqual(b3.snapshot);
+
+        await app.advanceMatches(70);
+        const a4 = await alice.next((message) => message.seq === 4 && isSnapshotLike(message));
+        const b4 = await bob.next((message) => message.seq === 4 && isSnapshotLike(message));
+        expect(a4).toMatchObject({ type: 'snapshot_delta', baseSeq: 3, seq: 4 });
+        expect(b4).toMatchObject({ type: 'snapshot_delta', baseSeq: 3, seq: 4 });
+        const afterSeq3 = applySnapshotDelta(afterSeq2, a3.patch as SnapshotDelta);
+        if (afterSeq3 === null) throw new Error('seq3 reconstruction failed');
+        const aliceSeq4 = applySnapshotDelta(afterSeq3, a4.patch as SnapshotDelta);
+        const bobSeq4 = applySnapshotDelta(b3.snapshot as KernelSnapshot, b4.patch as SnapshotDelta);
+        expect(aliceSeq4).toEqual(bobSeq4);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 3 },
+          seedFactory: () => 7,
+          snapshotDelta: true,
+        },
+      },
+    );
+  });
+
+  it('forces a full baseline after resume and resumes deltas on the following snapshot', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        await enableSnapshotDelta(alice);
+        await enableSnapshotDelta(bob);
+
+        await app.advanceMatches(70);
+        const a1 = await alice.next((message) => message.seq === 1 && isSnapshotLike(message));
+        const b1 = await bob.next((message) => message.seq === 1 && isSnapshotLike(message));
+        expect(a1.type).toBe('snapshot');
+        expect(b1.type).toBe('snapshot');
+        await app.advanceMatches(70);
+        const a2 = await alice.next((message) => message.seq === 2 && isSnapshotLike(message));
+        const b2 = await bob.next((message) => message.seq === 2 && isSnapshotLike(message));
+        expect(a2).toMatchObject({ type: 'snapshot_delta', baseSeq: 1 });
+        expect(b2).toMatchObject({ type: 'snapshot_delta', baseSeq: 1 });
+        const seq2 = applySnapshotDelta(b1.snapshot as KernelSnapshot, b2.patch as SnapshotDelta);
+        if (seq2 === null) throw new Error('seq2 reconstruction failed');
+
+        bob.terminate();
+        expect(await alice.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestB.playerId,
+          seat: 1,
+          graceMs: 500,
+        });
+        await app.advanceMatches(70);
+        const a3 = await alice.next((message) => message.seq === 3 && isSnapshotLike(message));
+        expect(a3).toMatchObject({ type: 'snapshot_delta', baseSeq: 2 });
+        const seq3 = applySnapshotDelta(seq2, a3.patch as SnapshotDelta);
+        if (seq3 === null) throw new Error('seq3 reconstruction failed');
+
+        const issued = await postResumeTicket(app, guestB.token);
+        expect(issued.status).toBe(201);
+        const ticket = stringField(issued.body, 'ticket');
+        const { client: resumed, resumed: resumedMessage } = await openResumeSocket(app, ticket);
+        expect(resumedMessage).toMatchObject({
+          type: 'match_resumed',
+          matchId,
+          roomId,
+          seat: 1,
+          snapshotDelta: true,
+        });
+        await enableSnapshotDelta(resumed);
+
+        await app.advanceMatches(70);
+        const a4 = await alice.next((message) => message.seq === 4 && isSnapshotLike(message));
+        const b4 = await resumed.next((message) => message.seq === 4 && isSnapshotLike(message));
+        expect(a4).toMatchObject({ type: 'snapshot_delta', baseSeq: 3 });
+        expect(b4.type).toBe('snapshot');
+        expect(b4.baseSeq).toBeUndefined();
+        const seq4 = applySnapshotDelta(seq3, a4.patch as SnapshotDelta);
+        expect(seq4).toEqual(b4.snapshot);
+
+        await app.advanceMatches(70);
+        const a5 = await alice.next((message) => message.seq === 5 && isSnapshotLike(message));
+        const b5 = await resumed.next((message) => message.seq === 5 && isSnapshotLike(message));
+        expect(a5).toMatchObject({ type: 'snapshot_delta', baseSeq: 4, seq: 5 });
+        expect(b5).toEqual(a5);
+        if (seq4 === null) throw new Error('seq4 reconstruction failed');
+        expect(applySnapshotDelta(seq4, b5.patch as SnapshotDelta)).not.toBeNull();
+
+        await app.advanceMatches(3000);
+        const aliceEnd = (await collectUntil(alice, 'match_end', 6000)).at(-1);
+        const resumedEnd = (await collectUntil(resumed, 'match_end', 6000)).at(-1);
+        expect(resumedEnd).toEqual(aliceEnd);
+        expect(aliceEnd).toMatchObject({
+          type: 'match_end',
+          rating: { status: 'applied' },
+        });
+        expect(await app.ratings.getMatch(matchId)).not.toBeNull();
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          reconnectGraceMs: 500,
+          matchModifiers: { seconds: 3 },
+          seedFactory: () => 7,
+          snapshotDelta: true,
         },
       },
     );

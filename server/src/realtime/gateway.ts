@@ -5,7 +5,8 @@
  * supports 1–4 humans: once every present human is ready, a short bot-fill
  * window allows more humans to join; a full ready room starts immediately.
  * Game input is bound to the authenticated player's seat server-side; snapshots
- * are plain full JSON at 15 Hz; only the server produces match_end/results.
+ * are full JSON keyframes at 15 Hz with optional opt-in compact deltas for
+ * capable clients; only the server produces match_end/results.
  * Unexpected disconnects keep the match ticking with neutral seat input for
  * reconnectGraceMs (default 10 s); a one-time resume ticket reattaches a new
  * socket through the replay checkpoint, while explicit leave stays immediate.
@@ -17,7 +18,8 @@ import type { Duplex } from 'node:stream';
 
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
-import type { MatchKernelConfig } from '../../../src/features/battle/kernel/match-kernel';
+import type { KernelSnapshot, MatchKernelConfig } from '../../../src/features/battle/kernel/match-kernel';
+import { createSnapshotDelta } from '../../../src/features/online/snapshot-delta';
 import type { AuthService } from '../auth/auth-service';
 import type { RatingRepository } from '../rating-repository';
 import {
@@ -25,6 +27,7 @@ import {
   DEFAULT_SNAPSHOT_EVERY_TICKS,
   MATCH_TICK_RATE,
   MAX_TICKS_PER_MANUAL_ADVANCE,
+  type AuthoritativeSnapshot,
 } from './authoritative-match';
 import {
   MAX_PLAYERS_BY_MODE,
@@ -50,6 +53,7 @@ import {
   type RealtimeErrorCode,
   type RoomParticipant,
   type ServerMessage,
+  type SnapshotDeltaMessage,
   type SnapshotMessage,
 } from './protocol';
 import { ServerMatchRuntime, type MatchRatingOutcome } from './server-match-runtime';
@@ -64,6 +68,7 @@ export const DEFAULT_SIEGE_BOT_FILL_DELAY_MS = 5_500;
 export const DEFAULT_MATCH_LOOP_INTERVAL_MS = 10;
 export const DEFAULT_MAX_TICKS_PER_ADVANCE = 30;
 export const DEFAULT_RECONNECT_GRACE_MS = 10_000;
+export const DEFAULT_SNAPSHOT_KEYFRAME_EVERY = 15;
 
 export interface RealtimeGatewayOptions {
   /** Existing Node HTTP server; the gateway only adds the upgrade handler for `path`. */
@@ -94,6 +99,15 @@ export interface RealtimeGatewayOptions {
   readonly matchLoopIntervalMs?: number;
   readonly maxTicksPerAdvance?: number;
   readonly snapshotEveryTicks?: number;
+  /**
+   * Offer opt-in compact `snapshot_delta` frames to clients that acknowledge
+   * support via `enable_snapshot_delta`. Default false keeps full snapshots for
+   * legacy deployments; production `main.ts` enables it. Legacy clients ignore
+   * the welcome capability and keep receiving full snapshots.
+   */
+  readonly snapshotDelta?: boolean;
+  /** Full keyframe cadence in snapshots when deltas are enabled (default 15 = ~1 s at 15 Hz). */
+  readonly snapshotKeyframeEvery?: number;
   /**
    * Grace period in milliseconds for an unexpectedly disconnected active
    * match seat before duel forfeit / siege abort. 0 keeps the legacy immediate
@@ -137,6 +151,9 @@ interface ClientState {
   roomId: string | null;
   authTimer: NodeJS.Timeout | null;
   closed: boolean;
+  snapshotDeltaEnabled: boolean;
+  snapshotBaselineSeq: number | null;
+  snapshotBaselineSnapshot: KernelSnapshot | null;
 }
 
 interface RoomMember {
@@ -281,6 +298,12 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     DEFAULT_SNAPSHOT_EVERY_TICKS,
     'snapshotEveryTicks',
   );
+  const snapshotDelta = options.snapshotDelta === true;
+  const snapshotKeyframeEvery = positiveIntegerOption(
+    options.snapshotKeyframeEvery,
+    DEFAULT_SNAPSHOT_KEYFRAME_EVERY,
+    'snapshotKeyframeEvery',
+  );
   const matchIdFactory = options.matchIdFactory ?? (() => `match-${randomUUID()}`);
   const seedFactory = options.seedFactory ?? (() => randomBytes(4).readUInt32LE(0));
   const nowMs = options.nowMs ?? (() => performance.now());
@@ -363,6 +386,67 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
   };
 
+  const fullSnapshotMessage = (
+    roomId: string,
+    matchId: string,
+    snapshot: AuthoritativeSnapshot,
+  ): SnapshotMessage => ({
+    type: 'snapshot',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    roomId,
+    matchId,
+    seq: snapshot.seq,
+    tick: snapshot.tick,
+    serverTimeMs: snapshot.serverTimeMs,
+    snapshot: snapshot.snapshot,
+  });
+
+  const sendSnapshotToMember = (
+    state: ClientState,
+    roomId: string,
+    matchId: string,
+    snapshot: AuthoritativeSnapshot,
+    keyframe: boolean,
+  ): void => {
+    if (!snapshotDelta || !state.snapshotDeltaEnabled) {
+      sendJson(state.socket, fullSnapshotMessage(roomId, matchId, snapshot));
+      return;
+    }
+    const baselineSeq = state.snapshotBaselineSeq;
+    const baselineSnapshot = state.snapshotBaselineSnapshot;
+    if (!keyframe && baselineSeq === snapshot.seq - 1 && baselineSnapshot !== null) {
+      const delta = createSnapshotDelta(baselineSnapshot, snapshot.snapshot);
+      if (delta.kind === 'patch') {
+        const message: SnapshotDeltaMessage = {
+          type: 'snapshot_delta',
+          protocolVersion: MATCH_PROTOCOL_VERSION,
+          roomId,
+          matchId,
+          baseSeq: baselineSeq,
+          seq: snapshot.seq,
+          tick: snapshot.tick,
+          serverTimeMs: snapshot.serverTimeMs,
+          patch: delta,
+        };
+        sendJson(state.socket, message);
+        state.snapshotBaselineSeq = snapshot.seq;
+        state.snapshotBaselineSnapshot = snapshot.snapshot;
+        return;
+      }
+    }
+    sendJson(state.socket, fullSnapshotMessage(roomId, matchId, snapshot));
+    state.snapshotBaselineSeq = snapshot.seq;
+    state.snapshotBaselineSnapshot = snapshot.snapshot;
+  };
+
+  const broadcastSnapshot = (room: Room, matchId: string, snapshot: AuthoritativeSnapshot): void => {
+    const keyframe = snapshot.seq === 1 || (snapshot.seq - 1) % snapshotKeyframeEvery === 0;
+    for (const member of room.members.values()) {
+      if (member.state.closed) continue;
+      sendSnapshotToMember(member.state, room.id, matchId, snapshot, keyframe);
+    }
+  };
+
   const clearFillTimer = (room: Room): void => {
     if (room.fillTimer !== null) {
       clearTimeout(room.fillTimer);
@@ -408,6 +492,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     for (const member of room.members.values()) {
       if (member.state.roomId === room.id) member.state.roomId = null;
       playerRooms.delete(member.playerId);
+      member.state.snapshotBaselineSeq = null;
+      member.state.snapshotBaselineSnapshot = null;
     }
     room.members.clear();
     rooms.delete(room.id);
@@ -477,17 +563,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     if (room === undefined || room.finishing) return null;
     const batch = runtime.match.advance(deltaMs, maxTicks);
     for (const snapshot of batch.snapshots) {
-      const message: SnapshotMessage = {
-        type: 'snapshot',
-        protocolVersion: MATCH_PROTOCOL_VERSION,
-        roomId: room.id,
-        matchId: runtime.match.matchId,
-        seq: snapshot.seq,
-        tick: snapshot.tick,
-        serverTimeMs: snapshot.serverTimeMs,
-        snapshot: snapshot.snapshot,
-      };
-      broadcast(room, message);
+      broadcastSnapshot(room, runtime.match.matchId, snapshot);
     }
     if (batch.finished) return completeRoom(room, runtime);
     return null;
@@ -796,6 +872,9 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     };
     state.roomId = room.id;
     seat.state = state;
+    state.snapshotDeltaEnabled = false;
+    state.snapshotBaselineSeq = null;
+    state.snapshotBaselineSnapshot = null;
     room.members.set(state.connectionId, { state, playerId: ticket.playerId, ready: true });
     playerRooms.set(ticket.playerId, room.id);
     const seats: MatchSeat[] = active.runtime.match.seats.map((matchSeat) => ({
@@ -821,6 +900,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       reconnected: true,
       nextSeq,
       snapshot: active.runtime.match.snapshot(),
+      ...(snapshotDelta ? { snapshotDelta: true as const } : {}),
     };
     sendJson(state.socket, resumed);
   };
@@ -1027,6 +1107,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
         type: 'welcome',
         playerId: state.playerId,
         connectionId: state.connectionId,
+        ...(snapshotDelta ? { snapshotDelta: true as const } : {}),
       });
       return;
     }
@@ -1038,6 +1119,14 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
     if (message.type === 'ping') {
       sendJson(socket, { type: 'pong' });
+      return;
+    }
+    if (message.type === 'enable_snapshot_delta') {
+      if (snapshotDelta && !state.snapshotDeltaEnabled) {
+        state.snapshotDeltaEnabled = true;
+        state.snapshotBaselineSeq = null;
+        state.snapshotBaselineSnapshot = null;
+      }
       return;
     }
     if (message.type === 'leave') {
@@ -1075,6 +1164,9 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       roomId: null,
       authTimer: null,
       closed: false,
+      snapshotDeltaEnabled: false,
+      snapshotBaselineSeq: null,
+      snapshotBaselineSnapshot: null,
     };
     connections.set(socket, state);
 

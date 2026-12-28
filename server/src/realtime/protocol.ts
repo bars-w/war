@@ -7,6 +7,7 @@
  * socket.
  */
 import type { KernelSnapshot, SeatInput } from '../../../src/features/battle/kernel/match-kernel';
+import type { SnapshotDelta } from '../../../src/features/online/snapshot-delta';
 import {
   isInputClass,
   isMatchMode,
@@ -45,6 +46,11 @@ export interface PingClientMessage {
   readonly type: 'ping';
 }
 
+/** Opt-in to compact snapshot_delta frames after the server advertises support. */
+export interface EnableSnapshotDeltaClientMessage {
+  readonly type: 'enable_snapshot_delta';
+}
+
 /** Client input is bound to the authenticated player's seat server-side; no seat/playerId is accepted. */
 export interface InputClientMessage {
   readonly type: 'input';
@@ -58,6 +64,7 @@ export type ClientMessage =
   | LeaveClientMessage
   | SetReadyClientMessage
   | PingClientMessage
+  | EnableSnapshotDeltaClientMessage
   | InputClientMessage;
 
 export type ProtocolErrorCode = 'invalid_json' | 'invalid_message' | 'unknown_message_type' | 'invalid_input';
@@ -127,6 +134,18 @@ export interface SnapshotMessage {
   readonly snapshot: KernelSnapshot;
 }
 
+export interface SnapshotDeltaMessage {
+  readonly type: 'snapshot_delta';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly baseSeq: number;
+  readonly seq: number;
+  readonly tick: number;
+  readonly serverTimeMs: number;
+  readonly patch: SnapshotDelta;
+}
+
 export interface MatchEndRating {
   readonly status: MatchRatingStatus;
   /** Present only when new ratings/deltas are available (applied/duplicate). */
@@ -187,6 +206,7 @@ export interface MatchResumedMessage {
   /** Next expected input sequence for this seat after resume (always 1). */
   readonly nextSeq: number;
   readonly snapshot: KernelSnapshot;
+  readonly snapshotDelta?: true;
 }
 
 export interface MatchAbortedMessage {
@@ -236,6 +256,7 @@ export type ServerMessage =
   | MatchReadyMessage
   | MatchStartMessage
   | SnapshotMessage
+  | SnapshotDeltaMessage
   | MatchEndMessage
   | MatchAbortedMessage
   | ParticipantDisconnectedMessage
@@ -289,6 +310,11 @@ export function parseClientMessage(raw: string): ParseClientMessageResult {
   if (type === 'leave') {
     if (!hasExactKeys(parsed, ['type'])) return invalid();
     return { ok: true, message: { type: 'leave' } };
+  }
+
+  if (type === 'enable_snapshot_delta') {
+    if (!hasExactKeys(parsed, ['type'])) return invalid();
+    return { ok: true, message: { type: 'enable_snapshot_delta' } };
   }
 
   if (type === 'set_ready') {

@@ -24,6 +24,7 @@ import {
   isMatchMode,
   isRoomId,
   normalizeSeatInput,
+  readKernelSnapshot,
   type ErrorMessage,
   type InputClass,
   type JoinClientMessage,
@@ -41,9 +42,11 @@ import {
   type RoomParticipant,
   type RoomStateMessage,
   type ServerMessage,
+  type SnapshotDeltaMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from './protocol';
+import { applySnapshotDelta } from './snapshot-delta';
 import {
   TicketError,
   type IssuedMatchTicket,
@@ -298,6 +301,7 @@ function freezeWelcome(message: WelcomeMessage): WelcomeMessage {
     type: 'welcome',
     playerId: message.playerId,
     connectionId: message.connectionId,
+    ...(message.snapshotDelta === true ? { snapshotDelta: true as const } : {}),
   });
 }
 
@@ -434,6 +438,8 @@ interface ClientSession {
   authenticated: boolean;
   joinPending: boolean;
   activeMatch: boolean;
+  /** True only after a regular full snapshot establishes the delta baseline. */
+  deltaBaselineReady: boolean;
   leaveRequested: boolean;
   resume: ResumeCycle | null;
   seq: number;
@@ -805,6 +811,7 @@ export class OnlineMatchClient {
       authenticated: false,
       joinPending: false,
       activeMatch: false,
+      deltaBaselineReady: false,
       leaveRequested: false,
       resume: null,
       seq: 0,
@@ -1016,6 +1023,11 @@ export class OnlineMatchClient {
     const resuming = link.purpose === 'resume' && !link.resumed;
     const decoded = decodeServerMessage(raw);
     if (!decoded.ok) {
+      if (decoded.error.code === 'invalid_snapshot_delta') {
+        // A damaged delta is recoverable: keep the last confirmed snapshot and
+        // wait for the next full `snapshot` keyframe / resync.
+        return;
+      }
       const info = createErrorInfo(
         decoded.error.code,
         'server',
@@ -1085,6 +1097,9 @@ export class OnlineMatchClient {
       case 'snapshot':
         this.handleSnapshot(session, message);
         break;
+      case 'snapshot_delta':
+        this.handleSnapshotDelta(session, message);
+        break;
       case 'match_end':
         this.handleMatchEnd(session, message);
         break;
@@ -1139,6 +1154,7 @@ export class OnlineMatchClient {
       welcome,
       selfPlayerId: welcome.playerId,
     });
+    if (welcome.snapshotDelta === true) this.enableSnapshotDelta(link);
     const pending = session.pendingWelcome;
     session.pendingWelcome = null;
     if (pending !== null) pending.resolve(welcome);
@@ -1233,6 +1249,7 @@ export class OnlineMatchClient {
     }
     session.joinPending = false;
     session.activeMatch = true;
+    session.deltaBaselineReady = false;
     session.leaveRequested = false;
     this.cancelResumeCycle(session);
     session.seq = 0;
@@ -1272,7 +1289,60 @@ export class OnlineMatchClient {
       this.recordUnexpected(message.type);
       return;
     }
+    session.deltaBaselineReady = true;
     this.updateState({ snapshot: freezeSnapshot(message) });
+  }
+
+  private handleSnapshotDelta(session: ClientSession, message: SnapshotDeltaMessage): void {
+    const state = this.currentState;
+    const match = state.match;
+    if (
+      !session.authenticated ||
+      state.status !== 'in-match' ||
+      !session.activeMatch ||
+      match === null ||
+      message.roomId !== match.roomId ||
+      message.matchId !== match.matchId
+    ) {
+      this.recordUnexpected(message.type);
+      return;
+    }
+    const previous = state.snapshot;
+    if (!session.deltaBaselineReady) return;
+    if (previous === null) return;
+    if (message.seq <= previous.seq || message.tick < previous.tick) {
+      this.recordUnexpected(message.type);
+      return;
+    }
+    if (previous.seq !== message.baseSeq) return;
+    let restored: ReturnType<typeof applySnapshotDelta>;
+    try {
+      restored = applySnapshotDelta(previous.snapshot, message.patch);
+    } catch {
+      restored = null;
+    }
+    if (restored === null) return;
+    const validated = readKernelSnapshot(restored);
+    if (validated === null) return;
+    const rebuilt: SnapshotMessage = {
+      type: 'snapshot',
+      protocolVersion: message.protocolVersion,
+      roomId: message.roomId,
+      matchId: message.matchId,
+      seq: message.seq,
+      tick: message.tick,
+      serverTimeMs: message.serverTimeMs,
+      snapshot: validated,
+    };
+    this.updateState({ snapshot: freezeSnapshot(rebuilt) });
+  }
+
+  private enableSnapshotDelta(link: TransportLink): void {
+    try {
+      link.transport.send(encodeClientMessage({ type: 'enable_snapshot_delta' }));
+    } catch {
+      // Delta is an optional bandwidth optimization; full snapshots still work.
+    }
   }
 
   private handleMatchEnd(session: ClientSession, message: MatchEndMessage): void {
@@ -1290,6 +1360,7 @@ export class OnlineMatchClient {
       return;
     }
     session.activeMatch = false;
+    session.deltaBaselineReady = false;
     session.joinPending = false;
     this.cancelResumeCycle(session);
     this.updateState({
@@ -1319,6 +1390,7 @@ export class OnlineMatchClient {
       return;
     }
     session.activeMatch = false;
+    session.deltaBaselineReady = false;
     session.joinPending = false;
     this.cancelResumeCycle(session);
     this.updateState({
@@ -1340,6 +1412,7 @@ export class OnlineMatchClient {
       return;
     }
     session.activeMatch = false;
+    session.deltaBaselineReady = false;
     session.joinPending = false;
     this.cancelResumeCycle(session);
     this.updateState({
@@ -1488,6 +1561,7 @@ export class OnlineMatchClient {
     link.resumed = true;
     session.authenticated = true;
     session.activeMatch = true;
+    session.deltaBaselineReady = false;
     session.joinPending = false;
     session.leaveRequested = false;
     session.mode = message.mode;
@@ -1509,6 +1583,7 @@ export class OnlineMatchClient {
       disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
       participantConnections: connectionsFromSeats(message.seats),
     });
+    if (message.snapshotDelta === true) this.enableSnapshotDelta(link);
   }
 
   private handleResumeServerError(session: ClientSession, link: TransportLink, message: ErrorMessage): void {

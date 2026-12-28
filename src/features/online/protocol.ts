@@ -9,6 +9,7 @@
  * exact server-side key set so callers cannot smuggle `seat` or `playerId`.
  */
 import type { KernelSnapshot, SeatInput } from '../battle/kernel/match-kernel';
+import { validateSnapshotDelta, type SnapshotDelta } from './snapshot-delta';
 
 export const MATCH_RULESET_VERSION = '1' as const;
 export const MATCH_PROTOCOL_VERSION = 1 as const;
@@ -71,6 +72,11 @@ export interface PingClientMessage {
   readonly type: 'ping';
 }
 
+/** Opt-in negotiation sent only after a server advertises `snapshotDelta` in welcome/match_resumed. */
+export interface EnableSnapshotDeltaClientMessage {
+  readonly type: 'enable_snapshot_delta';
+}
+
 /** Input is bound to the authenticated player's server-assigned seat. */
 export interface InputClientMessage {
   readonly type: 'input';
@@ -84,9 +90,11 @@ export type ClientMessage =
   | SetReadyClientMessage
   | LeaveClientMessage
   | PingClientMessage
+  | EnableSnapshotDeltaClientMessage
   | InputClientMessage;
 
-export type ProtocolDecodeErrorCode = 'invalid_json' | 'invalid_message' | 'unknown_message_type';
+export type ProtocolDecodeErrorCode =
+  'invalid_json' | 'invalid_message' | 'unknown_message_type' | 'invalid_snapshot_delta';
 
 export interface ProtocolDecodeError {
   readonly code: ProtocolDecodeErrorCode;
@@ -100,6 +108,8 @@ export interface WelcomeMessage {
   readonly type: 'welcome';
   readonly playerId: string;
   readonly connectionId: string;
+  /** Server supports opt-in compact `snapshot_delta` frames for this connection. */
+  readonly snapshotDelta?: true;
 }
 
 export interface RoomParticipant {
@@ -159,6 +169,23 @@ export interface SnapshotMessage {
   readonly snapshot: KernelSnapshot;
 }
 
+/**
+ * Compact patch relative to the previously delivered snapshot with `baseSeq`.
+ * `baseSeq === seq - 1` normally; any mismatch/missing baseline makes the
+ * client ignore this frame and wait for a full `snapshot` keyframe.
+ */
+export interface SnapshotDeltaMessage {
+  readonly type: 'snapshot_delta';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly baseSeq: number;
+  readonly seq: number;
+  readonly tick: number;
+  readonly serverTimeMs: number;
+  readonly patch: SnapshotDelta;
+}
+
 /** Sent to other connected participants when a seat enters server-side disconnect grace. */
 export interface ParticipantDisconnectedMessage {
   readonly type: 'participant_disconnected';
@@ -195,6 +222,8 @@ export interface MatchResumedMessage {
   readonly reconnected: true;
   readonly nextSeq: number;
   readonly snapshot: KernelSnapshot;
+  /** Server supports opt-in compact `snapshot_delta` after this full resume keyframe. */
+  readonly snapshotDelta?: true;
 }
 
 export interface MatchRatingDelta {
@@ -280,6 +309,7 @@ export type ServerMessage =
   | MatchReadyMessage
   | MatchStartMessage
   | SnapshotMessage
+  | SnapshotDeltaMessage
   | MatchEndMessage
   | MatchAbortedMessage
   | ParticipantDisconnectedMessage
@@ -456,6 +486,8 @@ export function encodeClientMessage(message: ClientMessage): string {
       return JSON.stringify({ type: 'leave' });
     case 'ping':
       return JSON.stringify({ type: 'ping' });
+    case 'enable_snapshot_delta':
+      return JSON.stringify({ type: 'enable_snapshot_delta' });
     case 'input': {
       if (!isNonNegativeSafeInteger(message.seq)) {
         invalidEncode('seq must be a non-negative safe integer');
@@ -514,7 +546,8 @@ function readSeats(raw: unknown, mode: MatchMode): MatchSeat[] | null {
   return seats;
 }
 
-function readKernelSnapshot(raw: unknown): KernelSnapshot | null {
+/** Runtime validator for a full or reconstructed plain KernelSnapshot. */
+export function readKernelSnapshot(raw: unknown): KernelSnapshot | null {
   if (!isRecord(raw)) return null;
   const mode = raw.mode;
   const levelId = raw.levelId;
@@ -632,7 +665,12 @@ function decodeWelcome(record: Readonly<Record<string, unknown>>): ServerMessage
   const playerId = record.playerId;
   const connectionId = record.connectionId;
   if (!isNonEmptyString(playerId, 256) || !isNonEmptyString(connectionId, 256)) return null;
-  return { type: 'welcome', playerId, connectionId };
+  return {
+    type: 'welcome',
+    playerId,
+    connectionId,
+    ...(record.snapshotDelta === true ? { snapshotDelta: true as const } : {}),
+  };
 }
 
 function decodeRoomState(record: Readonly<Record<string, unknown>>): ServerMessage | null {
@@ -728,6 +766,34 @@ function decodeSnapshot(record: Readonly<Record<string, unknown>>): ServerMessag
   };
 }
 
+function decodeSnapshotDelta(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const roomId = record.roomId;
+  const matchId = record.matchId;
+  const baseSeq = record.baseSeq;
+  const seq = record.seq;
+  const tick = record.tick;
+  const serverTimeMs = record.serverTimeMs;
+  if (record.protocolVersion !== MATCH_PROTOCOL_VERSION) return null;
+  if (!isNonEmptyString(roomId, 256) || !isNonEmptyString(matchId, 256)) return null;
+  if (!isPositiveSafeInteger(baseSeq) || !isPositiveSafeInteger(seq)) return null;
+  if (baseSeq >= seq) return null;
+  if (!isNonNegativeSafeInteger(tick)) return null;
+  if (!isFiniteNumber(serverTimeMs) || serverTimeMs < 0) return null;
+  const patch = validateSnapshotDelta(record.patch);
+  if (patch === null) return null;
+  return {
+    type: 'snapshot_delta',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    roomId,
+    matchId,
+    baseSeq,
+    seq,
+    tick,
+    serverTimeMs,
+    patch,
+  };
+}
+
 function readParticipantSeat(value: unknown): number | null {
   if (!isIntegerInRange(value, 0, MAX_PLAYERS_BY_MODE.siege - 1)) return null;
   return value;
@@ -790,6 +856,7 @@ function decodeMatchResumed(record: Readonly<Record<string, unknown>>): ServerMe
     reconnected: true,
     nextSeq,
     snapshot,
+    ...(record.snapshotDelta === true ? { snapshotDelta: true as const } : {}),
   };
 }
 
@@ -866,6 +933,10 @@ export function decodeServerMessage(raw: string): DecodeServerMessageResult {
       break;
     case 'snapshot':
       message = decodeSnapshot(parsed);
+      break;
+    case 'snapshot_delta':
+      message = decodeSnapshotDelta(parsed);
+      if (message === null) return decodeFailure('invalid_snapshot_delta');
       break;
     case 'match_end':
       message = decodeMatchEnd(parsed);

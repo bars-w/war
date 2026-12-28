@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import type { KernelSnapshot } from '../battle/kernel/match-kernel';
 import { OnlineMatchClient, type ConnectOptions, type OnlineTimerApi } from './online-match-client';
+import { createSnapshotDelta } from './snapshot-delta';
 import {
   TicketError,
   type IssuedMatchTicket,
@@ -1216,5 +1218,68 @@ describe('OnlineMatchClient: automatic resume of an active match', () => {
           resumeTicketProvider: {} as unknown as ResumeTicketProvider,
         }),
     ).toThrow(TypeError);
+  });
+});
+
+describe('OnlineMatchClient: snapshot_delta baseline across resume', () => {
+  it('keeps the resumed full snapshot until a regular keyframe re-enables deltas', async () => {
+    const harness = makeHarness();
+    const { transport: first } = await openToMatch(harness);
+    const before = kernelSnapshot(12, { score: [0, 0] }) as unknown as KernelSnapshot;
+    first.receiveJson(snapshotMessage(3, 12, { snapshot: before }));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 3, tick: 12 });
+
+    first.remoteClose();
+    await flushMicrotasks();
+    expect(harness.client.state.reconnecting).toBe(true);
+    const second = transportAt(harness, 1);
+    second.openSocket();
+    const resumed = kernelSnapshot(40, { score: [1, 0] }) as unknown as KernelSnapshot;
+    second.receiveJson(matchResumed({ snapshotDelta: true, snapshot: resumed }));
+    expect(harness.client.state.status).toBe('in-match');
+    expect(harness.client.state.reconnecting).toBe(false);
+    expect(parseFrames(second)).toEqual([
+      { type: 'auth', ticket: RESUME_TICKET_SECRET },
+      { type: 'enable_snapshot_delta' },
+    ]);
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 3, tick: 40 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(resumed);
+    const resumedSnapshotState = harness.client.state.snapshot;
+
+    const next = kernelSnapshot(52, { score: [2, 0] }) as unknown as KernelSnapshot;
+    // Even a baseSeq equal to the synthetic resumed seq must not resume deltas;
+    // the server contract sends a regular full keyframe first after resume.
+    second.receiveJson({
+      type: 'snapshot_delta',
+      protocolVersion: 1,
+      roomId: ROOM_ID,
+      matchId: MATCH_ID,
+      baseSeq: 3,
+      seq: 4,
+      tick: 52,
+      serverTimeMs: Math.round((52 * 1000) / 180),
+      patch: createSnapshotDelta(resumed, next),
+    });
+    expect(harness.client.state.snapshot).toBe(resumedSnapshotState);
+    expect(harness.client.state.snapshot?.snapshot).toEqual(resumed);
+
+    second.receiveJson(snapshotMessage(7, 52, { snapshot: next }));
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 7, tick: 52 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(next);
+
+    const later = kernelSnapshot(64, { score: [3, 0] }) as unknown as KernelSnapshot;
+    second.receiveJson({
+      type: 'snapshot_delta',
+      protocolVersion: 1,
+      roomId: ROOM_ID,
+      matchId: MATCH_ID,
+      baseSeq: 7,
+      seq: 8,
+      tick: 64,
+      serverTimeMs: Math.round((64 * 1000) / 180),
+      patch: createSnapshotDelta(next, later),
+    });
+    expect(harness.client.state.snapshot).toMatchObject({ seq: 8, tick: 64 });
+    expect(harness.client.state.snapshot?.snapshot).toEqual(later);
   });
 });

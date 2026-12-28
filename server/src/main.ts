@@ -166,6 +166,7 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
         matchTicketService: ticketService,
         ratingRepository,
         allowedOrigins: config.corsAllowedOrigins,
+        snapshotDelta: true,
       });
     }
   } catch (error) {
