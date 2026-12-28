@@ -12,10 +12,13 @@ import type { RatingMatchInput, RatingProposal } from '../rating/rating';
 import {
   PLAYGAMA_INPUT_BURST,
   PLAYGAMA_INPUT_RATE_PER_SECOND,
+  PLAYGAMA_MAX_REPLAY_CHUNK_TICKS,
+  PLAYGAMA_MAX_REPLAY_TICKS,
   PLAYGAMA_SNAPSHOT_EVERY_TICKS,
 } from './playgama-room-protocol';
 import { PlaygamaHostMatch } from './playgama-host-match';
 import type { PlaygamaHostMatchOptions, PlaygamaSeatAssignment } from './playgama-host-match';
+import { PlaygamaReplayLog } from './playgama-replay';
 
 const A = { rating: 1000, matchesPlayed: 0 } as const;
 const B = { rating: 1000, matchesPlayed: 0 } as const;
@@ -463,6 +466,344 @@ describe('PlaygamaHostMatch (pure host-authoritative engine)', () => {
     ).toThrow();
     expect(() => new PlaygamaHostMatch(options({ snapshotEveryTicks: 0 }))).toThrow();
     expect(() => new PlaygamaHostMatch(options({ snapshotEveryTicks: 10 }))).toThrow();
+  });
+
+  it('emits incremental replay chunks with canonical input changes and last accepted seqs', () => {
+    const match = new PlaygamaHostMatch(
+      options({ kernelFactory: scriptedKernelFactory({ finishAt: 100, score: [0, 0] }) }),
+    );
+    expect(match.replayConfig).toMatchObject({
+      seed: 0x51a7,
+      matchId: 1,
+      hero: 0,
+      mode: 'duel',
+      levelId: 'ridge',
+      humans: [
+        { index: 0, callsign: 'Host' },
+        { index: 1, callsign: 'Guest' },
+      ],
+    });
+    expect(match.acceptInput('host', 1, { move: 1 })).toEqual({ ok: true, seat: 0, seq: 1 });
+    expect(match.acceptInput('guest', 1, { move: -1, fire: true })).toEqual({ ok: true, seat: 1, seq: 1 });
+    const first = match.advanceTicks(12);
+    expect(first.snapshots).toHaveLength(1);
+    expect(first.replayChunks).toHaveLength(1);
+    const firstChunk = first.replayChunks[0];
+    expect(firstChunk).toMatchObject({
+      v: 1,
+      game: 'war-sector-07',
+      rulesetVersion: '1',
+      roomId: 'ROOM0001',
+      matchId: 'match-1',
+      fromTick: 0,
+      toTick: 12,
+      changes: [
+        { tick: 0, seat: 0, input: { move: 1 } },
+        { tick: 0, seat: 1, input: { move: -1, fire: true } },
+      ],
+      lastSeq: [
+        { seat: 0, seq: 1 },
+        { seat: 1, seq: 1 },
+      ],
+    });
+    assertPlainJson(first.replayChunks);
+    expect(JSON.parse(JSON.stringify(first.replayChunks))).toEqual(first.replayChunks);
+
+    // Only the newly accepted input is sent in the next chunk, not the whole history.
+    expect(match.acceptInput('host', 2, { move: -1 })).toEqual({ ok: true, seat: 0, seq: 2 });
+    const second = match.advanceTicks(12);
+    expect(second.replayChunks).toEqual([
+      expect.objectContaining({
+        fromTick: 12,
+        toTick: 24,
+        changes: [{ tick: 12, seat: 0, input: { move: -1 } }],
+        lastSeq: [
+          { seat: 0, seq: 2 },
+          { seat: 1, seq: 1 },
+        ],
+      }),
+    ]);
+    expect(second.snapshots[0]?.seq).toBe(2);
+
+    // A silent interval still confirms its ticks, with no changes carried.
+    const silent = match.advanceTicks(12);
+    expect(silent.replayChunks).toEqual([
+      expect.objectContaining({
+        fromTick: 24,
+        toTick: 36,
+        changes: [],
+        lastSeq: [
+          { seat: 0, seq: 2 },
+          { seat: 1, seq: 1 },
+        ],
+      }),
+    ]);
+
+    // An input accepted mid-cadence takes effect at its first stepped tick.
+    expect(match.acceptInput('guest', 2, { move: 1, shield: true })).toEqual({ ok: true, seat: 1, seq: 2 });
+    const partial = match.advanceTicks(1);
+    expect(partial.snapshots).toEqual([]);
+    expect(partial.replayChunks).toEqual([]);
+    const boundary = match.advanceTicks(11);
+    expect(boundary.replayChunks).toEqual([
+      expect.objectContaining({
+        fromTick: 36,
+        toTick: 48,
+        changes: [{ tick: 36, seat: 1, input: { move: 1, shield: true } }],
+        lastSeq: [
+          { seat: 0, seq: 2 },
+          { seat: 1, seq: 2 },
+        ],
+      }),
+    ]);
+    const log = new PlaygamaReplayLog(match.replayConfig);
+    for (const chunk of [
+      ...first.replayChunks,
+      ...second.replayChunks,
+      ...silent.replayChunks,
+      ...boundary.replayChunks,
+    ]) {
+      expect(log.applyChunk(chunk)).toBe(true);
+    }
+    expect(log.tick).toBe(48);
+    expect(log.toReplay().inputs).toEqual(match.exportReplay().inputs);
+  });
+
+  it('resumes a real-kernel match from the peer replay log with identical state and monotone snapshots', () => {
+    const base = options({ modifiers: { seconds: 5 } });
+    const host = new PlaygamaHostMatch(base);
+    const log = new PlaygamaReplayLog(host.replayConfig);
+    expect(host.acceptInput('host', 1, { move: 1, aimX: 900, aimY: 820, fire: true })).toMatchObject({
+      ok: true,
+    });
+    expect(host.acceptInput('guest', 1, { move: -1, aimX: 3200, aimY: 820, shield: true })).toMatchObject({
+      ok: true,
+    });
+    const first = host.advanceTicks(12);
+    for (const chunk of first.replayChunks) expect(log.applyChunk(chunk)).toBe(true);
+    expect(host.acceptInput('guest', 2, { move: 1, jump: true, aimX: 3100, aimY: 800 })).toMatchObject({
+      ok: true,
+    });
+    const second = host.advanceTicks(12);
+    for (const chunk of second.replayChunks) expect(log.applyChunk(chunk)).toBe(true);
+    expect(log.tick).toBe(24);
+    const confirmed = host.snapshot();
+    const lastSnapshot = second.snapshots.at(-1);
+    expect(lastSnapshot?.tick).toBe(24);
+    expect(lastSnapshot?.seq).toBe(2);
+    expect(lastSnapshot?.snapshot).toEqual(confirmed);
+
+    const replay = log.toReplay();
+    const restored = new PlaygamaHostMatch({
+      ...base,
+      resume: {
+        replay,
+        snapshotSeq: lastSnapshot?.seq ?? 0,
+        lastSnapshotTick: lastSnapshot?.tick,
+        confirmedSnapshot: confirmed,
+        lastAcceptedSeq: log.lastSeq(),
+      },
+    });
+    expect(restored.tick).toBe(24);
+    expect(restored.snapshot()).toEqual(confirmed);
+    expect(JSON.stringify(restored.snapshot())).toBe(JSON.stringify(confirmed));
+
+    // Acknowledgements seed sequence validation; the last confirmed inputs remain active.
+    expect(restored.acceptInput('guest', 2, { move: -1 })).toEqual({ ok: false, reason: 'stale_seq' });
+    expect(restored.acceptInput('host', 2, { move: -1, aimX: 1000, aimY: 820, fire: true })).toMatchObject({
+      ok: true,
+      seq: 2,
+    });
+    expect(host.acceptInput('host', 2, { move: -1, aimX: 1000, aimY: 820, fire: true })).toMatchObject({
+      ok: true,
+      seq: 2,
+    });
+    const continuedHost = host.advanceTicks(12);
+    const continuedRestored = restored.advanceTicks(12);
+    expect(continuedRestored.ticksStepped).toBe(12);
+    expect(continuedRestored.snapshots).toEqual(continuedHost.snapshots);
+    expect(continuedRestored.snapshots[0]).toMatchObject({
+      seq: 3,
+      tick: 36,
+      roomId: 'ROOM0001',
+      matchId: 'match-1',
+    });
+    expect(continuedRestored.replayChunks[0]).toMatchObject({
+      fromTick: 24,
+      toTick: 36,
+      changes: [{ tick: 24, seat: 0, input: { move: -1, aimX: 1000, aimY: 820, fire: true } }],
+    });
+
+    // Without new inputs both engines carry the restored last frame forward identically.
+    const idleHost = host.advanceTicks(12);
+    const idleRestored = restored.advanceTicks(12);
+    expect(idleRestored.snapshots).toEqual(idleHost.snapshots);
+    expect(restored.exportReplay().tick).toBe(48);
+    expect(host.exportReplay().tick).toBe(48);
+  });
+
+  it('rejects an unsafe resume checkpoint or a missing restore hook for a custom kernel factory', () => {
+    const base = options({ modifiers: { seconds: 5 } });
+    const host = new PlaygamaHostMatch(base);
+    expect(host.acceptInput('guest', 1, { move: 1 })).toMatchObject({ ok: true });
+    const batch = host.advanceTicks(12);
+    const log = new PlaygamaReplayLog(host.replayConfig);
+    for (const chunk of batch.replayChunks) expect(log.applyChunk(chunk)).toBe(true);
+    const replay = log.toReplay();
+    const goodResume = {
+      replay,
+      snapshotSeq: 1,
+      lastSnapshotTick: 12,
+      confirmedSnapshot: host.snapshot(),
+      lastAcceptedSeq: [{ seat: 1, seq: 1 }],
+    };
+    expect(new PlaygamaHostMatch({ ...base, resume: goodResume }).tick).toBe(12);
+
+    // A different kernel config than match_start/options would silently fork the match.
+    expect(() => new PlaygamaHostMatch({ ...base, seed: 999, resume: goodResume })).toThrow();
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          mode: 'siege',
+          seats: SIEGE_SEATS,
+          botSeats: [2, 3],
+          resume: goodResume,
+        }),
+    ).toThrow();
+    // The restored snapshot must equal the last confirmed peer snapshot.
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: { ...goodResume, confirmedSnapshot: { ...host.snapshot(), score: [1, 0] } },
+        }),
+    ).toThrow();
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: { ...goodResume, confirmedSnapshot: { ...host.snapshot(), tick: 11 } },
+        }),
+    ).toThrow();
+    // Snapshot sequence must stay monotone and be a non-negative integer.
+    expect(() => new PlaygamaHostMatch({ ...base, resume: { ...goodResume, snapshotSeq: -1 } })).toThrow();
+    expect(() => new PlaygamaHostMatch({ ...base, resume: { ...goodResume, snapshotSeq: 1.5 } })).toThrow();
+    // Acknowledgements must be sequential and non-negative.
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: {
+            ...goodResume,
+            lastAcceptedSeq: [
+              { seat: 0, seq: 0 },
+              { seat: 0, seq: 1 },
+            ],
+          },
+        }),
+    ).toThrow();
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: { ...goodResume, lastAcceptedSeq: [{ seat: 1, seq: -1 }] },
+        }),
+    ).toThrow();
+    // Malformed replay ticks/frames are rejected instead of producing a different simulation.
+    expect(
+      () => new PlaygamaHostMatch({ ...base, resume: { ...goodResume, replay: { ...replay, tick: 11 } } }),
+    ).toThrow();
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: {
+            ...goodResume,
+            replay: {
+              ...replay,
+              inputs: [{ 0: { fire: 'yes' } } as unknown as (typeof replay.inputs)[number]],
+            },
+          },
+        }),
+    ).toThrow();
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          resume: {
+            ...goodResume,
+            replay: { ...replay, rulesetVersion: 2 },
+          },
+        }),
+    ).toThrow();
+    // Custom kernelFactory without restoreKernel cannot be assumed replay-restorable.
+    expect(
+      () =>
+        new PlaygamaHostMatch({
+          ...base,
+          kernelFactory: scriptedKernelFactory({ finishAt: 100, score: [0, 0] }),
+          resume: goodResume,
+        }),
+    ).toThrow();
+    const scripted = scriptedKernelFactory({ finishAt: 100, score: [0, 0] });
+    const scriptedHost = new PlaygamaHostMatch({ ...base, kernelFactory: scripted });
+    expect(scriptedHost.acceptInput('guest', 1, { move: 1 })).toMatchObject({ ok: true });
+    const scriptedBatch = scriptedHost.advanceTicks(12);
+    const scriptedLog = new PlaygamaReplayLog(scriptedHost.replayConfig);
+    for (const chunk of scriptedBatch.replayChunks) expect(scriptedLog.applyChunk(chunk)).toBe(true);
+    const restoredScripted = new PlaygamaHostMatch({
+      ...base,
+      kernelFactory: scripted,
+      restoreKernel: (checkpoint) => {
+        const kernel = scripted(checkpoint.config);
+        for (const frame of checkpoint.inputs) kernel.step(frame);
+        return kernel;
+      },
+      resume: {
+        replay: scriptedLog.toReplay(),
+        snapshotSeq: 1,
+        lastSnapshotTick: 12,
+        confirmedSnapshot: scriptedHost.snapshot(),
+        lastAcceptedSeq: scriptedLog.lastSeq(),
+      },
+    });
+    expect(restoredScripted.tick).toBe(12);
+    expect(restoredScripted.snapshot()).toEqual(scriptedHost.snapshot());
+    const scriptedNext = scriptedHost.advanceTicks(12);
+    const restoredNext = restoredScripted.advanceTicks(12);
+    expect(restoredNext.snapshots[0]?.seq).toBe(2);
+    expect(restoredNext.snapshots).toEqual(scriptedNext.snapshots);
+  });
+
+  it('stops emitting replay chunks beyond the tick budget while the match keeps ticking', () => {
+    const match = new PlaygamaHostMatch(
+      options({
+        kernelFactory: scriptedKernelFactory({ finishAt: 50_000, score: [0, 0] }),
+        snapshotEveryTicks: 18,
+      }),
+    );
+    const budget = match.advanceTicks(PLAYGAMA_MAX_REPLAY_TICKS);
+    expect(budget.ticksStepped).toBe(PLAYGAMA_MAX_REPLAY_TICKS);
+    expect(budget.finished).toBe(false);
+    expect(budget.snapshots.at(-1)?.tick).toBe(PLAYGAMA_MAX_REPLAY_TICKS - (PLAYGAMA_MAX_REPLAY_TICKS % 18));
+    expect(budget.replayChunks.length).toBeGreaterThan(0);
+    let previousToTick = 0;
+    for (const chunk of budget.replayChunks) {
+      expect(chunk.fromTick).toBe(previousToTick);
+      expect(chunk.toTick).toBeGreaterThan(chunk.fromTick);
+      expect(chunk.toTick - chunk.fromTick).toBeLessThanOrEqual(PLAYGAMA_MAX_REPLAY_CHUNK_TICKS);
+      previousToTick = chunk.toTick;
+    }
+    expect(previousToTick).toBeLessThanOrEqual(PLAYGAMA_MAX_REPLAY_TICKS);
+    expect(match.exportReplay().tick).toBe(PLAYGAMA_MAX_REPLAY_TICKS);
+
+    const pastBudget = match.advanceTicks(18);
+    expect(pastBudget.ticksStepped).toBe(18);
+    expect(pastBudget.replayChunks).toEqual([]);
+    expect(pastBudget.snapshots[0]?.tick).toBeGreaterThan(PLAYGAMA_MAX_REPLAY_TICKS);
+    expect(match.tick).toBe(PLAYGAMA_MAX_REPLAY_TICKS + 18);
+    expect(match.finished).toBe(false);
   });
 });
 

@@ -22,9 +22,10 @@
  *   elapsed time into an accumulator; tests disable automatic ticking and call
  *   `advanceTicks`/`advanceMs` manually. Snapshots go out every 12 ticks
  *   (15 Hz) with `to: 'others'`; the host consumes its own snapshot locally.
- * - Guests never instantiate a kernel. They only send `{seq, input}` to the
- *   host and apply validated `snapshot`/`match_end` messages received from the
- *   current host.
+ * - Guests never instantiate a kernel while following a host. They send
+ *   `{seq, input}` to the host, store bounded `replay_chunk` input changes
+ *   (config comes in `match_start.replayConfig`) and apply validated
+ *   `snapshot`/`match_end` messages received from the current host.
  *
  * Rating trust boundary:
  * - Playgama Storage/Leaderboards are client-side. The host announces the
@@ -38,13 +39,19 @@
  *   match_end so the remaining client can apply its win. A silently departed
  *   client keeps its pending snapshot for `settlePendingOnLoad` at next launch;
  *   the absent client is never charged on its behalf.
- * - Host migration in an active match aborts with `host_migration_unsupported`
- *   and leaves pending rating untouched (no invented result). Lobby host
- *   promotion resets the ready handshake. Seamless active migration needs a
- *   replay log (`MatchKernel.exportReplay` / `restoreMatchKernel`), which is
- *   deliberately left for a later slice.
+ * - Active host migration: when the new host has the canonical replay config
+ *   plus every confirmed tick (contiguous chunks up to its last confirmed
+ *   snapshot), it restores the real kernel via replay, verifies the restored
+ *   snapshot against that confirmed snapshot and continues ticking with the
+ *   same matchId/seats/rating and monotone snapshot seq. The previous host's
+ *   role ends; guests switch the expected sender to the new host. If restore
+ *   is unavailable (`host_migration_unsupported`, e.g. custom test kernel
+ *   without a restore hook) or the log is incomplete/divergent
+ *   (`replay_incomplete`, including very long matches past the tick budget),
+ *   the new host aborts without a fake `match_end` or invented rating.
+ * - Lobby host promotion still resets the ready handshake.
  */
-import type { MatchKernel, MatchKernelConfig } from '../battle/kernel/match-kernel';
+import type { MatchKernel, MatchKernelConfig, MatchReplay } from '../battle/kernel/match-kernel';
 import type { PlayerSlot, RatingPlayer } from '../rating/rating';
 import type {
   PlaygamaCompleteMatchResult,
@@ -72,6 +79,7 @@ import type {
   PlaygamaHostMatchResult,
   PlaygamaInputStats,
 } from './playgama-host-match';
+import { PlaygamaReplayLog } from './playgama-replay';
 import {
   PLAYGAMA_MATCH_TICK_RATE,
   PLAYGAMA_MAX_PLAYERS_BY_MODE,
@@ -85,6 +93,7 @@ import {
   parsePlaygamaMatchEnd,
   parsePlaygamaMatchStart,
   parsePlaygamaReadyMessage,
+  parsePlaygamaReplayChunk,
   parsePlaygamaSnapshotPayload,
 } from './playgama-room-protocol';
 import type {
@@ -130,6 +139,7 @@ export type PlaygamaRoomPhase =
 
 export type PlaygamaRoomAbortReason =
   | 'host_migration_unsupported'
+  | 'replay_incomplete'
   | 'participant_left'
   | 'transport_lost'
   | 'room_closed'
@@ -194,6 +204,8 @@ export interface PlaygamaRoomSessionOptions {
   readonly kernelMatchId?: number;
   /** Test/alternative kernel factory. Defaults to the real `createMatchKernel`. */
   readonly createKernel?: (config: MatchKernelConfig) => MatchKernel;
+  /** Replay restore paired with `createKernel`; omitted with the real kernel uses `restoreMatchKernel`. */
+  readonly restoreKernel?: (replay: MatchReplay) => MatchKernel;
   readonly snapshotEveryTicks?: number;
   readonly inputRatePerSecond?: number;
   readonly inputBurst?: number;
@@ -276,6 +288,7 @@ export class PlaygamaRoomSession {
   private readonly modifiers: MatchKernelConfig['modifiers'];
   private readonly kernelMatchId: number | undefined;
   private readonly createKernel: ((config: MatchKernelConfig) => MatchKernel) | undefined;
+  private readonly restoreKernel: ((replay: MatchReplay) => MatchKernel) | undefined;
   private readonly snapshotEveryTicks: PlaygamaSnapshotEveryTicks;
   private readonly inputRatePerSecond: number | undefined;
   private readonly inputBurst: number | undefined;
@@ -313,6 +326,8 @@ export class PlaygamaRoomSession {
   private readonly announcedRatings = new Map<string, RatingPlayer>();
   private helloHostId: string | null = null;
   private hostMatch: PlaygamaHostMatch | null = null;
+  private replayLog: PlaygamaReplayLog | null = null;
+  private readonly retiredHumanIds = new Set<string>();
   private ratingStartResultValue: PlaygamaStartMatchResult | null = null;
   private ratingResultValue: PlaygamaCompleteMatchResult | PlaygamaForfeitMatchResult | null = null;
   private lastErrorValue: PlaygamaMultiplayerError | PlaygamaRoomSessionError | null = null;
@@ -370,6 +385,9 @@ export class PlaygamaRoomSession {
     if (typeof maxCatchUp !== 'number' || !Number.isFinite(maxCatchUp) || maxCatchUp < 0) {
       throw new PlaygamaRoomSessionError('invalid_argument', 'maxCatchUpMs must be non-negative');
     }
+    if (options.restoreKernel !== undefined && typeof options.restoreKernel !== 'function') {
+      throw new PlaygamaRoomSessionError('invalid_argument', 'restoreKernel must be a function');
+    }
     this.port = options.port;
     this.mode = options.mode;
     this.inputClass = options.inputClass;
@@ -383,6 +401,7 @@ export class PlaygamaRoomSession {
     this.modifiers = options.modifiers;
     this.kernelMatchId = options.kernelMatchId;
     this.createKernel = options.createKernel;
+    this.restoreKernel = options.restoreKernel;
     this.snapshotEveryTicks = snapshotEveryTicks as PlaygamaSnapshotEveryTicks;
     this.inputRatePerSecond = options.inputRatePerSecond;
     this.inputBurst = options.inputBurst;
@@ -619,13 +638,14 @@ export class PlaygamaRoomSession {
         }
         const result = engine.forfeit(localId);
         let ratingOutcome: PlaygamaForfeitMatchResult | null = null;
+        const perspective = this.perspectiveValue;
         if (
           result.rating !== null &&
           this.rating !== null &&
-          this.perspectiveValue === 'A' &&
+          perspective !== null &&
           this.ratingStartResultValue?.status === 'started'
         ) {
-          ratingOutcome = await this.rating.forfeitMatch({ matchId, perspective: 'A' });
+          ratingOutcome = await this.rating.forfeitMatch({ matchId, perspective });
           this.ratingResultValue = ratingOutcome;
         }
         const end = await this.finishHostMatch(result, true);
@@ -648,6 +668,8 @@ export class PlaygamaRoomSession {
       this.trySend('forfeit', forfeitMessage, 'host');
       this.phaseValue = 'aborted';
       this.abortReasonValue = 'local_forfeit';
+      this.replayLog = null;
+      this.retiredHumanIds.clear();
       this.stopHostTicker();
       this.detachPort();
       this.notify();
@@ -663,6 +685,8 @@ export class PlaygamaRoomSession {
   leave(): void {
     if (this.closed) return;
     this.closed = true;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
     const wasActive = this.phaseValue === 'active' || this.phaseValue === 'starting';
     if (wasActive) {
@@ -691,6 +715,8 @@ export class PlaygamaRoomSession {
     if (this.disposed) return;
     if (!this.closed) this.leave();
     this.disposed = true;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
     this.detachPort();
     this.changeListeners.clear();
@@ -871,6 +897,9 @@ export class PlaygamaRoomSession {
       this.readyPlayers.clear();
       this.announcedRatings.clear();
       this.helloHostId = null;
+      this.hostMatch = null;
+      this.replayLog = null;
+      this.retiredHumanIds.clear();
       this.phaseValue = 'lobby';
       if (this.hostRole) {
         this.broadcastLobby();
@@ -1060,23 +1089,6 @@ export class PlaygamaRoomSession {
       }
     }
 
-    const matchStart: PlaygamaMatchStart = {
-      v: PLAYGAMA_PROTOCOL_VERSION,
-      game: PLAYGAMA_GAME_ID,
-      rulesetVersion: PLAYGAMA_RULESET_VERSION,
-      mode: this.mode,
-      inputClass: this.inputClass,
-      roomId,
-      matchId,
-      seed,
-      tickRate: PLAYGAMA_MATCH_TICK_RATE,
-      snapshotEveryTicks: this.snapshotEveryTicks,
-      levelId: this.levelId,
-      maxPlayers: this.mode === 'duel' ? 2 : 4,
-      seats,
-      botSeats,
-      rating: ratedPair,
-    };
     let engine: PlaygamaHostMatch;
     try {
       engine = new PlaygamaHostMatch({
@@ -1094,6 +1106,7 @@ export class PlaygamaRoomSession {
         ...(this.inputRatePerSecond !== undefined ? { inputRatePerSecond: this.inputRatePerSecond } : {}),
         ...(this.inputBurst !== undefined ? { inputBurst: this.inputBurst } : {}),
         ...(this.createKernel !== undefined ? { kernelFactory: this.createKernel } : {}),
+        ...(this.restoreKernel !== undefined ? { restoreKernel: this.restoreKernel } : {}),
         ...(this.kernelMatchId !== undefined ? { kernelMatchId: this.kernelMatchId } : {}),
         ...(this.modifiers !== undefined ? { modifiers: this.modifiers } : {}),
         ...(this.hero !== 0 ? { hero: this.hero } : {}),
@@ -1105,11 +1118,31 @@ export class PlaygamaRoomSession {
       );
       return { ok: false, reason: 'invalid_configuration' };
     }
+    const matchStart: PlaygamaMatchStart = {
+      v: PLAYGAMA_PROTOCOL_VERSION,
+      game: PLAYGAMA_GAME_ID,
+      rulesetVersion: PLAYGAMA_RULESET_VERSION,
+      mode: this.mode,
+      inputClass: this.inputClass,
+      roomId,
+      matchId,
+      seed,
+      tickRate: PLAYGAMA_MATCH_TICK_RATE,
+      snapshotEveryTicks: this.snapshotEveryTicks,
+      levelId: this.levelId,
+      maxPlayers: this.mode === 'duel' ? 2 : 4,
+      seats,
+      botSeats,
+      rating: ratedPair,
+      replayConfig: engine.replayConfig,
+    };
 
     this.matchIdValue = matchId;
     this.matchStartValue = matchStart;
     this.matchHostId = localId;
     this.hostMatch = engine;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.latestSnapshotValue = null;
     this.matchEndValue = null;
     this.abortReasonValue = null;
@@ -1127,9 +1160,21 @@ export class PlaygamaRoomSession {
 
   private async processHostBatch(batch: PlaygamaHostAdvanceBatch): Promise<PlaygamaHostAdvanceResult> {
     let snapshotsSent = 0;
+    const chunks = batch.replayChunks;
+    let chunkIndex = 0;
     for (const snapshot of batch.snapshots) {
+      while (chunkIndex < chunks.length) {
+        const chunk = chunks[chunkIndex];
+        if (chunk === undefined || chunk.toTick > snapshot.tick) break;
+        this.trySend('replay_chunk', chunk, 'others');
+        chunkIndex += 1;
+      }
       this.latestSnapshotValue = snapshot;
       if (this.trySend('snapshot', snapshot, 'others')) snapshotsSent += 1;
+    }
+    while (chunkIndex < chunks.length) {
+      this.trySend('replay_chunk', chunks[chunkIndex], 'others');
+      chunkIndex += 1;
     }
     let end: PlaygamaMatchEnd | null = null;
     if (batch.result !== null && batch.result.reason !== 'aborted') {
@@ -1171,18 +1216,21 @@ export class PlaygamaRoomSession {
     this.matchEndValue = end;
     this.phaseValue = 'ended';
     this.abortReasonValue = null;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
+    const perspective = this.perspectiveValue;
     if (
       !localForfeit &&
       end.rating !== null &&
       this.mode === 'duel' &&
       this.rating !== null &&
-      this.perspectiveValue === 'A' &&
+      perspective !== null &&
       this.ratingStartResultValue?.status === 'started'
     ) {
       this.ratingResultValue = await this.rating.completeMatch({
         matchId: end.matchId,
-        perspective: 'A',
+        perspective,
         input: end.rating.input,
         proposal: end.rating.proposal,
       });
@@ -1206,6 +1254,8 @@ export class PlaygamaRoomSession {
     const matchId = this.matchIdValue;
     this.phaseValue = 'aborted';
     this.abortReasonValue = reason;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
     if (broadcast && roomId !== null && matchId !== null) {
       const payload: PlaygamaMatchAborted = {
@@ -1234,6 +1284,8 @@ export class PlaygamaRoomSession {
     }
     this.phaseValue = 'aborted';
     this.abortReasonValue = reason;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
     this.detachPort();
     this.notify();
@@ -1309,7 +1361,7 @@ export class PlaygamaRoomSession {
         await this.handlePlayersChanged();
         break;
       case 'host-changed':
-        this.handleHostChanged(event.hostId, event.isHost);
+        await this.handleHostChanged(event.hostId, event.isHost);
         break;
       case 'left':
         this.handlePortLeft(event.reason);
@@ -1384,7 +1436,8 @@ export class PlaygamaRoomSession {
 
   private async handleGuestMessage(message: PlaygamaIncomingMessage): Promise<void> {
     const from = message.from;
-    if (from !== this.hostId) return;
+    const expectedHost = this.port.hostId ?? this.hostId ?? this.matchHostId;
+    if (expectedHost === null || from !== expectedHost || from === this.port.playerId) return;
     switch (message.type) {
       case 'lobby_state': {
         if (this.phaseValue !== 'lobby') return;
@@ -1409,8 +1462,7 @@ export class PlaygamaRoomSession {
       case 'snapshot': {
         if (
           (this.phaseValue !== 'starting' && this.phaseValue !== 'active') ||
-          this.matchStartValue === null ||
-          from !== this.matchHostId
+          this.matchStartValue === null
         ) {
           return;
         }
@@ -1423,9 +1475,27 @@ export class PlaygamaRoomSession {
         ) {
           return;
         }
-        if (parsed.seq <= (this.latestSnapshotValue?.seq ?? 0)) return;
+        const previous = this.latestSnapshotValue;
+        if (parsed.seq <= (previous?.seq ?? 0)) return;
+        if (previous !== null && parsed.tick < previous.tick) return;
         this.latestSnapshotValue = parsed;
         this.notify();
+        return;
+      }
+      case 'replay_chunk': {
+        if (
+          (this.phaseValue !== 'starting' && this.phaseValue !== 'active') ||
+          this.matchStartValue === null
+        ) {
+          return;
+        }
+        const parsed = parsePlaygamaReplayChunk(message.data);
+        if (parsed === null || parsed.roomId !== this.roomIdValue || parsed.matchId !== this.matchIdValue) {
+          return;
+        }
+        const log = this.replayLog;
+        if (log === null) return;
+        log.applyChunk(parsed);
         return;
       }
       case 'match_end': {
@@ -1435,8 +1505,7 @@ export class PlaygamaRoomSession {
       case 'match_aborted': {
         if (
           (this.phaseValue !== 'active' && this.phaseValue !== 'starting') ||
-          this.matchStartValue === null ||
-          from !== this.matchHostId
+          this.matchStartValue === null
         ) {
           return;
         }
@@ -1460,11 +1529,12 @@ export class PlaygamaRoomSession {
   private async handleGuestMatchStart(message: PlaygamaIncomingMessage): Promise<void> {
     if (this.phaseValue !== 'lobby' || this.matchStartValue !== null) return;
     const parsed = parsePlaygamaMatchStart(message.data);
+    const expectedHost = this.port.hostId ?? this.hostId;
     if (
       parsed === null ||
       parsed.roomId !== this.roomIdValue ||
       parsed.mode !== this.mode ||
-      message.from !== this.hostId
+      message.from !== expectedHost
     ) {
       return;
     }
@@ -1481,6 +1551,8 @@ export class PlaygamaRoomSession {
     this.matchIdValue = parsed.matchId;
     this.matchStartValue = parsed;
     this.matchHostId = message.from;
+    this.replayLog = new PlaygamaReplayLog(parsed.replayConfig);
+    this.retiredHumanIds.clear();
     this.latestSnapshotValue = null;
     this.matchEndValue = null;
     this.abortReasonValue = null;
@@ -1510,7 +1582,8 @@ export class PlaygamaRoomSession {
     if (this.phaseValue !== 'active' && this.phaseValue !== 'starting' && this.phaseValue !== 'ended') {
       return;
     }
-    if (this.matchStartValue === null || message.from !== this.matchHostId) return;
+    const expectedHost = this.port.hostId ?? this.hostId;
+    if (this.matchStartValue === null || message.from !== expectedHost) return;
     const parsed = parsePlaygamaMatchEnd(message.data);
     if (
       parsed === null ||
@@ -1542,6 +1615,8 @@ export class PlaygamaRoomSession {
     this.matchEndValue = parsed;
     this.phaseValue = 'ended';
     this.abortReasonValue = null;
+    this.replayLog = null;
+    this.retiredHumanIds.clear();
     this.stopHostTicker();
     this.notify();
     if (
@@ -1571,7 +1646,10 @@ export class PlaygamaRoomSession {
       const presentIds = new Set(this.port.players.map((player) => player.id));
       const localId = this.port.playerId;
       const missing = this.hostMatch.seats.filter(
-        (seat) => seat.playerId !== localId && !presentIds.has(seat.playerId),
+        (seat) =>
+          seat.playerId !== localId &&
+          !presentIds.has(seat.playerId) &&
+          !this.retiredHumanIds.has(seat.playerId),
       );
       if (missing.length === 0) return;
       if (this.mode === 'duel') {
@@ -1585,18 +1663,23 @@ export class PlaygamaRoomSession {
       return;
     }
     const presentIds = new Set(this.port.players.map((player) => player.id));
+    const localId = this.port.playerId;
+    if (localId === null) return;
     const hostLost =
       this.matchHostId === null ||
       !presentIds.has(this.matchHostId) ||
       this.port.hostId !== this.matchHostId ||
       this.port.isHost;
-    if (hostLost) {
-      this.hostRole = this.port.isHost;
-      this.abortLocal('host_migration_unsupported');
+    if (!hostLost) return;
+    const newHostId = this.port.isHost ? localId : this.port.hostId;
+    if (newHostId === null) {
+      this.abortLocal('replay_incomplete');
+      return;
     }
+    await this.handleActiveHostChanged(newHostId);
   }
 
-  private handleHostChanged(eventHostId: string | null, eventIsHost: boolean): void {
+  private async handleHostChanged(eventHostId: string | null, eventIsHost: boolean): Promise<void> {
     void eventIsHost;
     if (
       this.phaseValue === 'aborted' ||
@@ -1611,11 +1694,11 @@ export class PlaygamaRoomSession {
     if (localId === null) return;
     const newHostId = eventHostId ?? this.port.hostId;
     if (this.phaseValue === 'active' || this.phaseValue === 'starting') {
-      if (!this.hostRole || newHostId !== localId) {
-        this.hostRole = this.port.isHost;
-        if (this.hostRole) this.abortHost('host_migration_unsupported', false);
-        else this.abortLocal('host_migration_unsupported');
+      if (newHostId === null) {
+        this.abortLocal('replay_incomplete');
+        return;
       }
+      await this.handleActiveHostChanged(newHostId);
       return;
     }
     // Lobby host migration: the new host restarts a clean ready handshake.
@@ -1639,6 +1722,152 @@ export class PlaygamaRoomSession {
     } else {
       this.sendHello();
       this.notify();
+    }
+  }
+
+  /**
+   * Reconciles an active match after the relay reports a different host (or
+   * the old host disappeared). A promoted guest restores the deterministic
+   * kernel from its replay log; other guests only switch the expected sender.
+   * A still-connected old host is demoted to a follower and discards its
+   * obsolete local authority without emitting a fake result.
+   */
+  private async handleActiveHostChanged(newHostId: string): Promise<void> {
+    if (this.phaseValue !== 'active' && this.phaseValue !== 'starting') return;
+    const localId = this.port.playerId;
+    if (localId === null) return;
+    const reportedHost = this.port.hostId;
+    if (reportedHost !== null && newHostId !== reportedHost) return;
+    if (newHostId === localId) {
+      if (!this.port.isHost) return;
+      if (this.hostRole && this.hostMatch !== null && this.matchHostId === localId) return;
+      await this.promoteToHostFromReplay();
+      return;
+    }
+    if (this.hostRole) {
+      // Role transfer without disconnect: stop simulating and follow the new host.
+      this.stopHostTicker();
+      if (this.hostMatch !== null) {
+        if (this.hostMatch.result === null) this.hostMatch.abort();
+        this.hostMatch = null;
+      }
+      this.replayLog = null;
+      this.retiredHumanIds.clear();
+    }
+    this.hostRole = false;
+    this.hostId = newHostId;
+    this.matchHostId = newHostId;
+    this.notify();
+  }
+
+  /**
+   * Restores the active match from contiguous replay chunks and verifies the
+   * restored checkpoint against the last confirmed snapshot. Any missing,
+   * divergent or unsupported checkpoint aborts locally; it never fabricates a
+   * match_end or touches the pending rating snapshot.
+   */
+  private async promoteToHostFromReplay(): Promise<void> {
+    const localId = this.port.playerId;
+    const start = this.matchStartValue;
+    const log = this.replayLog;
+    const latest = this.latestSnapshotValue;
+    this.stopHostTicker();
+    if (localId === null || start === null || log === null) {
+      this.replayLog = null;
+      this.abortLocal('replay_incomplete');
+      return;
+    }
+    let replay: MatchReplay;
+    try {
+      replay = log.toReplay();
+    } catch {
+      this.replayLog = null;
+      this.abortLocal('replay_incomplete');
+      return;
+    }
+    const confirmedTick = latest?.tick ?? 0;
+    if (replay.tick !== confirmedTick || replay.tick !== log.tick) {
+      this.replayLog = null;
+      this.abortLocal('replay_incomplete');
+      return;
+    }
+    if (latest !== null) {
+      const expectedMode = this.mode === 'duel' ? 'duel' : 'survival';
+      if (
+        latest.matchId !== start.matchId ||
+        latest.roomId !== start.roomId ||
+        latest.snapshot.tick !== replay.tick ||
+        latest.snapshot.mode !== expectedMode
+      ) {
+        this.replayLog = null;
+        this.abortLocal('replay_incomplete');
+        return;
+      }
+    }
+    if (this.createKernel !== undefined && this.restoreKernel === undefined) {
+      this.replayLog = null;
+      this.abortLocal('host_migration_unsupported');
+      return;
+    }
+    const config = replay.config;
+    let engine: PlaygamaHostMatch;
+    try {
+      engine = new PlaygamaHostMatch({
+        matchId: start.matchId,
+        roomId: start.roomId,
+        mode: start.mode,
+        inputClass: start.inputClass,
+        seed: start.seed,
+        levelId: start.levelId,
+        seats: start.seats,
+        botSeats: start.botSeats,
+        rating: start.rating,
+        now: this.clockNow,
+        snapshotEveryTicks: start.snapshotEveryTicks,
+        ...(this.inputRatePerSecond !== undefined ? { inputRatePerSecond: this.inputRatePerSecond } : {}),
+        ...(this.inputBurst !== undefined ? { inputBurst: this.inputBurst } : {}),
+        ...(this.createKernel !== undefined ? { kernelFactory: this.createKernel } : {}),
+        ...(this.restoreKernel !== undefined ? { restoreKernel: this.restoreKernel } : {}),
+        hero: config.hero ?? 0,
+        kernelMatchId: config.matchId ?? 1,
+        ...(config.modifiers !== undefined ? { modifiers: config.modifiers } : {}),
+        resume: {
+          replay,
+          snapshotSeq: latest?.seq ?? 0,
+          lastSnapshotTick: latest?.tick ?? replay.tick,
+          ...(latest !== null ? { confirmedSnapshot: latest.snapshot } : {}),
+          lastAcceptedSeq: log.lastSeq(),
+        },
+      });
+    } catch {
+      this.replayLog = null;
+      this.abortLocal('replay_incomplete');
+      return;
+    }
+
+    this.replayLog = null;
+    this.hostRole = true;
+    this.hostId = localId;
+    this.matchHostId = localId;
+    this.hostMatch = engine;
+    this.retiredHumanIds.clear();
+    const presentIds = new Set(this.port.players.map((player) => player.id));
+    for (const seat of start.seats) {
+      if (seat.playerId !== localId && !presentIds.has(seat.playerId)) {
+        this.retiredHumanIds.add(seat.playerId);
+      }
+    }
+    this.startHostTicker();
+    this.notify();
+    if (latest?.snapshot.finished === true) {
+      try {
+        const batch = engine.advanceTicks(0);
+        if (batch.result !== null && batch.result.reason !== 'aborted') {
+          await this.finishHostMatch(batch.result, false);
+        }
+      } catch (error: unknown) {
+        this.lastErrorValue = normalizeSessionError(error, 'session');
+      }
     }
   }
 

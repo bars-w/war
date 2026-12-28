@@ -12,10 +12,16 @@
  * - `lobby_state` (host -> others): `{v, game, rulesetVersion, mode, hostId,
  *   roomId, maxPlayers, players:[{playerId,name,ready,seat}], canStart}`.
  * - `match_start` (host -> others): authoritative seats, matchId, ruleset,
- *   seed, tick rate, snapshot cadence, level and optional initial rating pair.
+ *   seed, tick rate, snapshot cadence, level, optional initial rating pair and
+ *   the canonical `replayConfig` used to create the deterministic kernel.
  * - `input` (guest -> host): `{seq, input}` (the exact shape requested by the
  *   task). Host validates the sender seat, strict SeatInput, monotonic seq and
  *   60/s token bucket.
+ * - `replay_chunk` (host -> others): contiguous tick interval `[fromTick,
+ *   toTick)` plus the canonical accepted-input changes that become effective at
+ *   ticks inside it and the host's last accepted input seq per seat. Together
+ *   with `match_start.replayConfig` it lets any peer rebuild the exact
+ *   `MatchReplay` (`restoreMatchKernel`) without resending the whole O(tick) log.
  * - `snapshot` (host -> others): `{v, game, rulesetVersion, roomId, matchId,
  *   seq, tick, serverTimeMs, snapshot}` at 10-15 Hz; host consumes locally.
  * - `match_end` (host -> others): final snapshot, outcome/score/winner ids and
@@ -25,7 +31,7 @@
  * - `forfeit` (guest -> host): `{v, matchId}`; the guest also applies its own
  *   pending forfeit locally once.
  */
-import type { KernelSnapshot, SeatInput } from '../battle/kernel/match-kernel';
+import type { KernelSnapshot, MatchKernelConfig, SeatInput } from '../battle/kernel/match-kernel';
 import type { MatchOutcome, RatingMatchInput, RatingPlayer, RatingProposal } from '../rating/rating';
 import { RATING_FLOOR } from '../rating/rating';
 import {
@@ -45,6 +51,17 @@ export const PLAYGAMA_INPUT_BURST = 60;
 export const PLAYGAMA_MAX_PLAYERS_BY_MODE = Object.freeze({ duel: 2, siege: 4 } as const);
 export const PLAYGAMA_MIN_SNAPSHOT_EVERY_TICKS = 12; // 15 Hz
 export const PLAYGAMA_MAX_SNAPSHOT_EVERY_TICKS = 18; // 10 Hz
+/**
+ * Deterministic replay is O(tick) to keep and to restore synchronously, so
+ * host migration is bounded to 200 s at 180 Hz (36 000 ticks). A longer active
+ * match keeps running normally, but stops broadcasting replay chunks; a later
+ * host migration then aborts with `replay_incomplete` instead of guessing.
+ */
+export const PLAYGAMA_MAX_REPLAY_TICKS = 36_000;
+/** Maximum tick span per replay chunk; normal chunks cover one snapshot cadence (12..18 ticks). */
+export const PLAYGAMA_MAX_REPLAY_CHUNK_TICKS = 36;
+/** At most one change per seat per tick, with four seats in the largest Playgama room. */
+export const PLAYGAMA_MAX_REPLAY_CHANGES_PER_CHUNK = PLAYGAMA_MAX_REPLAY_CHUNK_TICKS * 4;
 
 export type PlaygamaMatchMode = keyof typeof PLAYGAMA_MAX_PLAYERS_BY_MODE;
 export type PlaygamaInputClass = 'keyboard_mouse' | 'touch';
@@ -63,6 +80,7 @@ export const PLAYGAMA_MESSAGE_TYPES = Object.freeze([
   'lobby_state',
   'match_start',
   'input',
+  'replay_chunk',
   'snapshot',
   'match_end',
   'match_aborted',
@@ -98,6 +116,8 @@ export interface PlaygamaMatchStart {
   readonly seats: readonly PlaygamaSeatAssignment[];
   readonly botSeats: readonly number[];
   readonly rating: PlaygamaRatedStart | null;
+  /** Canonical kernel config (normalized seed, numeric matchId, hero, humans, modifiers). */
+  readonly replayConfig: MatchKernelConfig;
 }
 
 export interface PlaygamaLobbyPlayer {
@@ -136,6 +156,31 @@ export interface PlaygamaReadyMessage {
 export interface PlaygamaInputMessage {
   readonly seq: number;
   readonly input: SeatInput;
+}
+
+/** One effective seat-input replacement applied at `tick` and carried forward until the next change. */
+export interface PlaygamaReplayChange {
+  readonly tick: number;
+  readonly seat: number;
+  readonly input: SeatInput;
+}
+
+/** Last accepted input sequence per seat known to the authoritative host. */
+export interface PlaygamaReplaySeatSeq {
+  readonly seat: number;
+  readonly seq: number;
+}
+
+export interface PlaygamaReplayChunk {
+  readonly v: typeof PLAYGAMA_PROTOCOL_VERSION;
+  readonly game: typeof PLAYGAMA_GAME_ID;
+  readonly rulesetVersion: typeof PLAYGAMA_RULESET_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly fromTick: number;
+  readonly toTick: number;
+  readonly changes: readonly PlaygamaReplayChange[];
+  readonly lastSeq: readonly PlaygamaReplaySeatSeq[];
 }
 
 export interface PlaygamaSnapshotPayload {
@@ -190,6 +235,9 @@ export interface PlaygamaForfeitMessage {
 const MAX_ID_LENGTH = 128;
 const MAX_MATCH_ID_LENGTH = 64;
 const MAX_NAME_LENGTH = 32;
+const MAX_MODIFIER_SECONDS = 86_400;
+const MAX_MODIFIER_LIMIT = 1_000_000;
+const MAX_MODIFIER_IMPULSE = 1_000_000;
 const MATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const LEVEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -241,6 +289,154 @@ function isEnvelope(value: unknown): value is Record<string, unknown> {
 
 function isPlayerName(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_NAME_LENGTH && !hasPlaygamaControlCharacters(value);
+}
+
+const REPLAY_CONFIG_KEYS: ReadonlySet<string> = new Set([
+  'seed',
+  'matchId',
+  'hero',
+  'mode',
+  'levelId',
+  'humans',
+  'modifiers',
+]);
+const REPLAY_MODIFIER_KEYS: ReadonlySet<string> = new Set(['seconds', 'limit', 'surge']);
+const REPLAY_SURGE_KEYS: ReadonlySet<string> = new Set(['interval', 'warning', 'damage', 'push']);
+const REPLAY_HUMAN_KEYS: ReadonlySet<string> = new Set(['index', 'callsign']);
+
+function hasOnlyKeys(record: Readonly<Record<string, unknown>>, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(record).every((key) => allowed.has(key));
+}
+
+function parseReplayModifiers(value: unknown): NonNullable<MatchKernelConfig['modifiers']> | null {
+  if (!isRecord(value) || !hasOnlyKeys(value, REPLAY_MODIFIER_KEYS)) return null;
+  const result: {
+    seconds?: number;
+    limit?: number;
+    surge?: {
+      readonly interval: number;
+      readonly warning: number;
+      readonly damage: number;
+      readonly push: number;
+    };
+  } = {};
+  if (Object.hasOwn(value, 'seconds')) {
+    const seconds = value.seconds;
+    if (
+      typeof seconds !== 'number' ||
+      !Number.isFinite(seconds) ||
+      seconds <= 0 ||
+      seconds > MAX_MODIFIER_SECONDS
+    ) {
+      return null;
+    }
+    result.seconds = seconds;
+  }
+  if (Object.hasOwn(value, 'limit')) {
+    const limit = value.limit;
+    if (
+      typeof limit !== 'number' ||
+      !Number.isSafeInteger(limit) ||
+      limit <= 0 ||
+      limit > MAX_MODIFIER_LIMIT
+    ) {
+      return null;
+    }
+    result.limit = limit;
+  }
+  if (Object.hasOwn(value, 'surge')) {
+    const surge = value.surge;
+    if (!isRecord(surge) || !hasOnlyKeys(surge, REPLAY_SURGE_KEYS)) return null;
+    const interval = surge.interval;
+    const warning = surge.warning;
+    const damage = surge.damage;
+    const push = surge.push;
+    if (
+      typeof interval !== 'number' ||
+      !Number.isFinite(interval) ||
+      interval <= 0 ||
+      interval > MAX_MODIFIER_SECONDS
+    ) {
+      return null;
+    }
+    if (
+      typeof warning !== 'number' ||
+      !Number.isFinite(warning) ||
+      warning < 0 ||
+      warning > MAX_MODIFIER_SECONDS
+    ) {
+      return null;
+    }
+    if (
+      typeof damage !== 'number' ||
+      !Number.isFinite(damage) ||
+      damage < 0 ||
+      damage > MAX_MODIFIER_IMPULSE
+    ) {
+      return null;
+    }
+    if (typeof push !== 'number' || !Number.isFinite(push) || Math.abs(push) > MAX_MODIFIER_IMPULSE) {
+      return null;
+    }
+    result.surge = { interval, warning, damage, push };
+  }
+  return result;
+}
+
+/**
+ * Strict parser for the canonical kernel config sent in `match_start`. Only
+ * the fields a Playgama host builds are accepted; kit/bonus/course are not part
+ * of the Playgama match slice and are rejected rather than ignored.
+ */
+export type PlaygamaKernelReplayConfig = MatchKernelConfig & {
+  readonly seed: number;
+  readonly matchId: number;
+  readonly hero: number;
+  readonly mode: 'duel' | 'survival';
+  readonly levelId: string;
+  readonly humans: readonly { readonly index: number; readonly callsign: string }[];
+  readonly modifiers?: NonNullable<MatchKernelConfig['modifiers']>;
+};
+
+export function parsePlaygamaKernelReplayConfig(value: unknown): PlaygamaKernelReplayConfig | null {
+  if (!isRecord(value) || !hasOnlyKeys(value, REPLAY_CONFIG_KEYS)) return null;
+  const seed = value.seed;
+  if (typeof seed !== 'number' || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffff_ffff) return null;
+  const matchId = value.matchId;
+  if (!isNonNegativeSafeInteger(matchId)) return null;
+  const hero = value.hero;
+  if (!isIntegerInRange(hero, 0, 3)) return null;
+  const mode = value.mode;
+  if (mode !== 'duel' && mode !== 'survival') return null;
+  const levelId = value.levelId;
+  if (typeof levelId !== 'string' || !LEVEL_ID_PATTERN.test(levelId)) return null;
+  const rawHumans = value.humans;
+  if (!Array.isArray(rawHumans) || rawHumans.length < 1 || rawHumans.length > 4) return null;
+  const humans: { readonly index: number; readonly callsign: string }[] = [];
+  const seenSeats = new Set<number>();
+  for (const raw of rawHumans as readonly unknown[]) {
+    if (!isRecord(raw) || !hasOnlyKeys(raw, REPLAY_HUMAN_KEYS)) return null;
+    const index = raw.index;
+    const callsign = raw.callsign;
+    if (!isIntegerInRange(index, 0, 3) || seenSeats.has(index) || !isPlayerName(callsign)) return null;
+    seenSeats.add(index);
+    humans.push({ index, callsign });
+  }
+  let modifiers: MatchKernelConfig['modifiers'];
+  if (Object.hasOwn(value, 'modifiers')) {
+    const parsed = parseReplayModifiers(value.modifiers);
+    if (parsed === null) return null;
+    modifiers = parsed;
+  }
+  return {
+    seed,
+    matchId,
+    hero,
+    mode,
+    levelId,
+    humans,
+    ...(modifiers !== undefined ? { modifiers } : {}),
+  };
 }
 
 export function parsePlaygamaRatingPlayer(value: unknown): RatingPlayer | null {
@@ -529,6 +725,16 @@ export function parsePlaygamaMatchStart(value: unknown): PlaygamaMatchStart | nu
     if (parsedRating === null) return null;
     rating = parsedRating;
   }
+  const replayConfig = parsePlaygamaKernelReplayConfig(value.replayConfig);
+  if (replayConfig === null) return null;
+  if (replayConfig.seed !== value.seed >>> 0) return null;
+  if (replayConfig.mode !== (mode === 'duel' ? 'duel' : 'survival')) return null;
+  if (replayConfig.levelId !== value.levelId) return null;
+  if (replayConfig.humans.length !== seats.length) return null;
+  for (const [index, seat] of seats.entries()) {
+    const human = replayConfig.humans[index];
+    if (human === undefined || human.index !== seat.seat || human.callsign !== seat.name) return null;
+  }
   return {
     v: PLAYGAMA_PROTOCOL_VERSION,
     game: PLAYGAMA_GAME_ID,
@@ -545,6 +751,64 @@ export function parsePlaygamaMatchStart(value: unknown): PlaygamaMatchStart | nu
     seats,
     botSeats,
     rating,
+    replayConfig,
+  };
+}
+
+export function parsePlaygamaReplayChunk(value: unknown): PlaygamaReplayChunk | null {
+  if (!isEnvelope(value)) return null;
+  if (!isProtocolId(value.roomId) || !isMatchId(value.matchId)) return null;
+  const fromTick = value.fromTick;
+  const toTick = value.toTick;
+  if (!isNonNegativeSafeInteger(fromTick) || !isNonNegativeSafeInteger(toTick)) return null;
+  if (toTick <= fromTick || toTick > PLAYGAMA_MAX_REPLAY_TICKS) return null;
+  if (toTick - fromTick > PLAYGAMA_MAX_REPLAY_CHUNK_TICKS) return null;
+  if (!Array.isArray(value.changes) || !Array.isArray(value.lastSeq)) return null;
+  const rawChanges = value.changes as readonly unknown[];
+  if (rawChanges.length > PLAYGAMA_MAX_REPLAY_CHANGES_PER_CHUNK) return null;
+  if (rawChanges.length > (toTick - fromTick) * 4) return null;
+  const changes: PlaygamaReplayChange[] = [];
+  let lastTick = -1;
+  let lastSeat = -1;
+  for (const raw of rawChanges) {
+    if (!isRecord(raw) || Object.keys(raw).length !== 3) return null;
+    if (!Object.hasOwn(raw, 'tick') || !Object.hasOwn(raw, 'seat') || !Object.hasOwn(raw, 'input'))
+      return null;
+    const tick = raw.tick;
+    const seat = raw.seat;
+    if (!isIntegerInRange(tick, fromTick, toTick - 1)) return null;
+    if (!isIntegerInRange(seat, 0, 3)) return null;
+    if (tick < lastTick || (tick === lastTick && seat <= lastSeat)) return null;
+    const normalized = normalizePlaygamaSeatInput(raw.input);
+    if (!normalized.ok) return null;
+    lastTick = tick;
+    lastSeat = seat;
+    changes.push({ tick, seat, input: normalized.input });
+  }
+  const rawLastSeq = value.lastSeq as readonly unknown[];
+  if (rawLastSeq.length > 4) return null;
+  const lastSeq: PlaygamaReplaySeatSeq[] = [];
+  let previousSeat = -1;
+  for (const raw of rawLastSeq) {
+    if (!isRecord(raw) || Object.keys(raw).length !== 2) return null;
+    if (!Object.hasOwn(raw, 'seat') || !Object.hasOwn(raw, 'seq')) return null;
+    const seat = raw.seat;
+    const seq = raw.seq;
+    if (!isIntegerInRange(seat, 0, 3) || seat <= previousSeat) return null;
+    if (!isNonNegativeSafeInteger(seq)) return null;
+    previousSeat = seat;
+    lastSeq.push({ seat, seq });
+  }
+  return {
+    v: PLAYGAMA_PROTOCOL_VERSION,
+    game: PLAYGAMA_GAME_ID,
+    rulesetVersion: PLAYGAMA_RULESET_VERSION,
+    roomId: value.roomId,
+    matchId: value.matchId,
+    fromTick,
+    toTick,
+    changes,
+    lastSeq,
   };
 }
 

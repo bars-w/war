@@ -7,9 +7,13 @@
  */
 import {
   createMatchKernel,
+  KERNEL_RULESET_VERSION,
+  KERNEL_STEP_SECONDS,
+  restoreMatchKernel,
   type KernelSnapshot,
   type MatchKernel,
   type MatchKernelConfig,
+  type MatchReplay,
   type SeatInput,
 } from '../battle/kernel/match-kernel';
 import { calculateRatedMatch } from '../rating/rating';
@@ -18,6 +22,8 @@ import {
   PLAYGAMA_INPUT_BURST,
   PLAYGAMA_INPUT_RATE_PER_SECOND,
   PLAYGAMA_MATCH_TICK_RATE,
+  PLAYGAMA_MAX_REPLAY_CHUNK_TICKS,
+  PLAYGAMA_MAX_REPLAY_TICKS,
   PLAYGAMA_MAX_SNAPSHOT_EVERY_TICKS,
   PLAYGAMA_MIN_SNAPSHOT_EVERY_TICKS,
   PLAYGAMA_PROTOCOL_VERSION,
@@ -26,12 +32,17 @@ import {
   PLAYGAMA_RULESET_VERSION,
   normalizePlaygamaSeatInput,
   PLAYGAMA_MAX_PLAYERS_BY_MODE,
+  parseKernelSnapshotRaw,
+  parsePlaygamaKernelReplayConfig,
 } from './playgama-room-protocol';
 import type {
   PlaygamaInputClass,
   PlaygamaMatchEndRating,
   PlaygamaMatchMode,
   PlaygamaRatedStart,
+  PlaygamaReplayChange,
+  PlaygamaReplayChunk,
+  PlaygamaReplaySeatSeq,
   PlaygamaSeatAssignment,
   PlaygamaSnapshotEveryTicks,
   PlaygamaSnapshotPayload,
@@ -47,6 +58,20 @@ const MATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const LEVEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export type PlaygamaHostEndReason = 'completed' | 'forfeit' | 'aborted';
+
+/** Trusted peer replay checkpoint used when a guest is promoted to host mid-match. */
+export interface PlaygamaHostMatchResume {
+  /** Canonical config plus every effective input frame from tick 0 to `replay.tick - 1`. */
+  readonly replay: MatchReplay;
+  /** Last snapshot seq already delivered to peers; the next emitted snapshot uses `snapshotSeq + 1`. */
+  readonly snapshotSeq: number;
+  /** Last snapshot tick already delivered; defaults to `replay.tick`. */
+  readonly lastSnapshotTick?: number;
+  /** Last confirmed snapshot at `replay.tick`; restore must reproduce it exactly. */
+  readonly confirmedSnapshot?: KernelSnapshot;
+  /** Last accepted input seq per seat known to the previous host. */
+  readonly lastAcceptedSeq?: readonly PlaygamaReplaySeatSeq[];
+}
 
 export interface PlaygamaHostMatchOptions {
   readonly matchId: string;
@@ -68,6 +93,10 @@ export interface PlaygamaHostMatchOptions {
   readonly inputRatePerSecond?: number;
   readonly inputBurst?: number;
   readonly kernelFactory?: (config: MatchKernelConfig) => MatchKernel;
+  /** Replay restore implementation paired with `kernelFactory`; defaults to the real `restoreMatchKernel`. */
+  readonly restoreKernel?: (replay: MatchReplay) => MatchKernel;
+  /** Restore an active match from a verified replay instead of creating a fresh kernel. */
+  readonly resume?: PlaygamaHostMatchResume;
   readonly kernelMatchId?: number;
   readonly modifiers?: MatchKernelConfig['modifiers'];
   readonly hero?: number;
@@ -93,6 +122,8 @@ export interface PlaygamaHostMatchResult {
 
 export interface PlaygamaHostAdvanceBatch {
   readonly snapshots: readonly PlaygamaSnapshotPayload[];
+  /** Incremental replay changes to broadcast before the matching snapshots. */
+  readonly replayChunks: readonly PlaygamaReplayChunk[];
   readonly ticksStepped: number;
   readonly finished: boolean;
   readonly result: PlaygamaHostMatchResult | null;
@@ -120,6 +151,182 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function clonePlainData<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((entry: unknown) => clonePlainData(entry)) as T;
+  if (value !== null && typeof value === 'object') {
+    const copy: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Readonly<Record<string, unknown>>)) {
+      if (entry !== undefined) copy[key] = clonePlainData(entry);
+    }
+    return copy as T;
+  }
+  return value;
+}
+
+function cloneSeatInput(input: SeatInput): SeatInput {
+  return { ...input };
+}
+
+/** Order-insensitive deep equality for plain JSON-compatible checkpoint data. */
+function plainEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((entry, index) => plainEqual(entry, right[index]));
+  }
+  if (isRecord(left) && isRecord(right)) {
+    const leftKeys = Object.keys(left).filter((key) => left[key] !== undefined);
+    const rightKeys = Object.keys(right).filter((key) => right[key] !== undefined);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every((key) => Object.hasOwn(right, key) && plainEqual(left[key], right[key]));
+  }
+  return false;
+}
+
+interface PreparedResume {
+  readonly kernel: MatchKernel;
+  readonly config: MatchKernelConfig;
+  readonly tick: number;
+  readonly snapshotSeq: number;
+  readonly lastSnapshotTick: number;
+  readonly lastFrame: Readonly<Record<number, SeatInput>>;
+  readonly lastAcceptedSeq: readonly PlaygamaReplaySeatSeq[];
+}
+
+function prepareResumedKernel(
+  options: PlaygamaHostMatchOptions,
+  expectedConfigRaw: MatchKernelConfig,
+): PreparedResume {
+  if (options.restoreKernel !== undefined && typeof options.restoreKernel !== 'function') {
+    throw new TypeError('restoreKernel must be a function');
+  }
+  if (options.restoreKernel === undefined && options.kernelFactory !== undefined) {
+    throw new RangeError('resume requires restoreKernel when a custom kernelFactory is used');
+  }
+  const resume: unknown = options.resume;
+  if (!isRecord(resume)) throw new RangeError('resume must be an object');
+  const replay: unknown = resume.replay;
+  if (!isRecord(replay)) throw new RangeError('resume.replay must be an object');
+  if (replay.rulesetVersion !== KERNEL_RULESET_VERSION)
+    throw new RangeError('replay ruleset version mismatch');
+  if (replay.stepSeconds !== KERNEL_STEP_SECONDS) throw new RangeError('replay step mismatch');
+  const replayTick = replay.tick;
+  if (typeof replayTick !== 'number' || !Number.isSafeInteger(replayTick) || replayTick < 0) {
+    throw new RangeError('replay tick must be a non-negative safe integer');
+  }
+  if (replayTick > PLAYGAMA_MAX_REPLAY_TICKS)
+    throw new RangeError('replay exceeds the migration tick budget');
+  const rawInputs: unknown = replay.inputs;
+  if (!Array.isArray(rawInputs) || rawInputs.length !== replayTick) {
+    throw new RangeError('replay inputs length must equal tick');
+  }
+  const replayConfig = parsePlaygamaKernelReplayConfig(replay.config);
+  if (replayConfig === null) throw new RangeError('replay config is invalid');
+  const expectedConfig = parsePlaygamaKernelReplayConfig(expectedConfigRaw);
+  if (expectedConfig === null || !plainEqual(replayConfig, expectedConfig)) {
+    throw new RangeError('replay config does not match the resumed match options');
+  }
+  const humanSeats = new Set(replayConfig.humans.map((human) => human.index));
+  const frames: { [seat: number]: SeatInput }[] = [];
+  for (const rawFrame of rawInputs as readonly unknown[]) {
+    if (!isRecord(rawFrame)) throw new RangeError('replay frame must be an object');
+    const frame: { [seat: number]: SeatInput } = {};
+    for (const key of Object.keys(rawFrame)) {
+      if (!/^(0|[1-9]\d*)$/.test(key)) throw new RangeError('replay frame has an invalid seat key');
+      const seat = Number(key);
+      if (!humanSeats.has(seat)) throw new RangeError('replay frame references a non-human seat');
+      const normalized = normalizePlaygamaSeatInput(rawFrame[key]);
+      if (!normalized.ok) throw new RangeError('replay frame contains an invalid seat input');
+      frame[seat] = normalized.input;
+    }
+    frames.push(frame);
+  }
+  const rawLastAccepted: unknown = resume.lastAcceptedSeq;
+  const lastAcceptedSeq: PlaygamaReplaySeatSeq[] = [];
+  if (rawLastAccepted !== undefined) {
+    if (!Array.isArray(rawLastAccepted) || rawLastAccepted.length > 4) {
+      throw new RangeError('lastAcceptedSeq must be an array of at most four entries');
+    }
+    let previousSeat = -1;
+    for (const raw of rawLastAccepted as readonly unknown[]) {
+      if (!isRecord(raw)) throw new RangeError('lastAcceptedSeq entry must be an object');
+      const seat = raw.seat;
+      const seq = raw.seq;
+      if (
+        typeof seat !== 'number' ||
+        !Number.isSafeInteger(seat) ||
+        seat <= previousSeat ||
+        !humanSeats.has(seat)
+      ) {
+        throw new RangeError('lastAcceptedSeq seats must be ascending human seats');
+      }
+      if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+        throw new RangeError('lastAcceptedSeq seq must be a non-negative safe integer');
+      }
+      previousSeat = seat;
+      lastAcceptedSeq.push({ seat, seq });
+    }
+  }
+  const snapshotSeq = resume.snapshotSeq;
+  if (typeof snapshotSeq !== 'number' || !Number.isSafeInteger(snapshotSeq) || snapshotSeq < 0) {
+    throw new RangeError('resume snapshotSeq must be a non-negative safe integer');
+  }
+  let lastSnapshotTick = replayTick;
+  if (resume.lastSnapshotTick !== undefined) {
+    const rawTick = resume.lastSnapshotTick;
+    if (
+      typeof rawTick !== 'number' ||
+      !Number.isSafeInteger(rawTick) ||
+      rawTick < 0 ||
+      rawTick > replayTick
+    ) {
+      throw new RangeError('resume lastSnapshotTick must be between 0 and replay.tick');
+    }
+    lastSnapshotTick = rawTick;
+  }
+  let confirmed: KernelSnapshot | undefined;
+  if (resume.confirmedSnapshot !== undefined) {
+    const parsed = parseKernelSnapshotRaw(resume.confirmedSnapshot);
+    if (parsed === null || parsed.tick !== replayTick) {
+      throw new RangeError('confirmed snapshot must be valid and match replay.tick');
+    }
+    confirmed = parsed;
+  }
+  const checkpoint: MatchReplay = {
+    rulesetVersion: KERNEL_RULESET_VERSION,
+    stepSeconds: KERNEL_STEP_SECONDS,
+    config: replayConfig,
+    tick: replayTick,
+    inputs: frames,
+  };
+  const restore = options.restoreKernel ?? restoreMatchKernel;
+  let kernel: MatchKernel;
+  try {
+    kernel = restore(checkpoint);
+  } catch {
+    throw new RangeError('replay checkpoint could not be restored');
+  }
+  if (
+    kernel.tick !== replayTick ||
+    kernel.rulesetVersion !== KERNEL_RULESET_VERSION ||
+    kernel.stepSeconds !== KERNEL_STEP_SECONDS
+  ) {
+    throw new RangeError('restored kernel tick or ruleset does not match the checkpoint');
+  }
+  if (confirmed !== undefined && !plainEqual(kernel.snapshot(), confirmed)) {
+    throw new RangeError('restored kernel snapshot diverges from the confirmed snapshot');
+  }
+  return {
+    kernel,
+    config: replayConfig,
+    tick: replayTick,
+    snapshotSeq,
+    lastSnapshotTick,
+    lastFrame: frames.at(-1) ?? {},
+    lastAcceptedSeq,
+  };
+}
+
 export class PlaygamaHostMatch {
   readonly matchId: string;
   readonly roomId: string;
@@ -137,12 +344,17 @@ export class PlaygamaHostMatch {
 
   private readonly now: () => number;
   private readonly kernel: MatchKernel;
+  private readonly canonicalConfig: MatchKernelConfig;
   private readonly seatByPlayer = new Map<string, number>();
   private readonly playerBySeat = new Map<number, string>();
   private readonly lastSeqBySeat = new Map<number, number>();
   private readonly latestInputBySeat = new Map<number, SeatInput>();
   private readonly inputBuckets = new Map<number, InputBucket>();
   private readonly inputStats = { acceptedInputs: 0, rejectedInputs: 0, rateLimitedInputs: 0 };
+  private readonly replayPendingChanges: PlaygamaReplayChange[] = [];
+  private readonly previousReplayKeyBySeat = new Map<number, string>();
+  private replayNextTick = 0;
+  private replayChunkStartTick = 0;
   private accumulatorMs = 0;
   private snapshotSeq = 0;
   private lastSnapshotTick = -1;
@@ -260,6 +472,12 @@ export class PlaygamaHostMatch {
     if (options.kernelFactory !== undefined && typeof options.kernelFactory !== 'function') {
       throw new TypeError('kernelFactory must be a function');
     }
+    if (options.restoreKernel !== undefined && typeof options.restoreKernel !== 'function') {
+      throw new TypeError('restoreKernel must be a function');
+    }
+    if (options.resume !== undefined && !isRecord(options.resume)) {
+      throw new TypeError('resume must be an object');
+    }
 
     this.matchId = options.matchId;
     this.roomId = options.roomId;
@@ -293,7 +511,26 @@ export class PlaygamaHostMatch {
       humans: this.seats.map((seat) => ({ index: seat.seat, callsign: seat.name })),
       ...(options.modifiers !== undefined ? { modifiers: options.modifiers } : {}),
     };
-    this.kernel = (options.kernelFactory ?? createMatchKernel)(config);
+    if (options.resume !== undefined) {
+      const prepared = prepareResumedKernel(options, { ...config, seed: options.seed >>> 0 });
+      this.kernel = prepared.kernel;
+      this.canonicalConfig = prepared.config;
+      this.snapshotSeq = prepared.snapshotSeq;
+      this.lastSnapshotTick = prepared.lastSnapshotTick;
+      this.replayNextTick = prepared.tick;
+      this.replayChunkStartTick = prepared.tick;
+      for (const seat of this.seats.map((entry) => entry.seat)) {
+        const input = prepared.lastFrame[seat];
+        if (input === undefined) continue;
+        const copy = cloneSeatInput(input);
+        this.latestInputBySeat.set(seat, copy);
+        this.previousReplayKeyBySeat.set(seat, JSON.stringify(copy));
+      }
+      for (const entry of prepared.lastAcceptedSeq) this.lastSeqBySeat.set(entry.seat, entry.seq);
+    } else {
+      this.kernel = (options.kernelFactory ?? createMatchKernel)(config);
+      this.canonicalConfig = clonePlainData(this.kernel.config);
+    }
   }
 
   get tick(): number {
@@ -310,6 +547,16 @@ export class PlaygamaHostMatch {
 
   get stats(): PlaygamaInputStats {
     return { ...this.inputStats };
+  }
+
+  /** Canonical kernel config (seed/matchId/hero/mode/level/humans/modifiers) used by this host. */
+  get replayConfig(): MatchKernelConfig {
+    return clonePlainData(this.canonicalConfig);
+  }
+
+  /** Full deterministic checkpoint, as tracked by the wrapped kernel. */
+  exportReplay(): MatchReplay {
+    return this.kernel.exportReplay();
   }
 
   seatForPlayer(playerId: string): number | null {
@@ -404,12 +651,13 @@ export class PlaygamaHostMatch {
       throw new RangeError('maxTicks must be a non-negative safe integer');
     }
     if (this.frozenResult !== null) {
-      return { snapshots: [], ticksStepped: 0, finished: true, result: this.frozenResult };
+      return { snapshots: [], replayChunks: [], ticksStepped: 0, finished: true, result: this.frozenResult };
     }
     if (this.kernel.finished) {
       this.freezeNaturalResult();
       return {
         snapshots: [],
+        replayChunks: [],
         ticksStepped: 0,
         finished: true,
         result: this.frozenResult,
@@ -455,40 +703,104 @@ export class PlaygamaHostMatch {
 
   private runSteps(steps: number): PlaygamaHostAdvanceBatch {
     if (this.frozenResult !== null) {
-      return { snapshots: [], ticksStepped: 0, finished: true, result: this.frozenResult };
+      return { snapshots: [], replayChunks: [], ticksStepped: 0, finished: true, result: this.frozenResult };
     }
     if (this.kernel.finished) {
       this.freezeNaturalResult();
       return {
         snapshots: [],
+        replayChunks: [],
         ticksStepped: 0,
         finished: true,
         result: this.frozenResult,
       };
     }
     const snapshots: PlaygamaSnapshotPayload[] = [];
+    const replayChunks: PlaygamaReplayChunk[] = [];
     let ticksStepped = 0;
     for (let index = 0; index < steps; index += 1) {
+      const tickIndex = this.kernel.tick;
       const inputs: Record<number, SeatInput> = {};
       for (const [seat, input] of this.latestInputBySeat) inputs[seat] = input;
       this.kernel.step(inputs);
+      this.recordReplayTick(tickIndex, this.kernel.tick);
       ticksStepped += 1;
       if (this.kernel.finished) {
         this.freezeNaturalResult();
-        if (this.lastSnapshotTick !== this.kernel.tick) snapshots.push(this.emitSnapshot());
+        if (this.lastSnapshotTick !== this.kernel.tick) snapshots.push(this.emitSnapshot(replayChunks));
         break;
       }
-      if (this.kernel.tick % this.snapshotEveryTicks === 0) snapshots.push(this.emitSnapshot());
+      if (this.kernel.tick % this.snapshotEveryTicks === 0) snapshots.push(this.emitSnapshot(replayChunks));
     }
     return {
       snapshots,
+      replayChunks,
       ticksStepped,
       finished: this.frozenResult !== null,
       result: this.frozenResult,
     };
   }
 
-  private emitSnapshot(): PlaygamaSnapshotPayload {
+  /**
+   * Records the effective input changes of one stepped tick. Only bounded
+   * pending changes are kept until the next snapshot flushes a chunk; the full
+   * history stays in the wrapped kernel's replay log. After the tick budget no
+   * more chunks are produced, so a later migration safely falls back to abort.
+   */
+  private recordReplayTick(tickIndex: number, newTick: number): void {
+    if (newTick !== tickIndex + 1) return;
+    if (tickIndex !== this.replayNextTick || tickIndex >= PLAYGAMA_MAX_REPLAY_TICKS) return;
+    const entries = [...this.latestInputBySeat.entries()].sort(([left], [right]) => left - right);
+    for (const [seat, input] of entries) {
+      const key = JSON.stringify(input);
+      if (this.previousReplayKeyBySeat.get(seat) === key) continue;
+      this.replayPendingChanges.push({ tick: tickIndex, seat, input: cloneSeatInput(input) });
+      this.previousReplayKeyBySeat.set(seat, key);
+    }
+    this.replayNextTick = newTick;
+  }
+
+  private replayLastSeq(): readonly PlaygamaReplaySeatSeq[] {
+    return [...this.lastSeqBySeat.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([seat, seq]) => ({ seat, seq }));
+  }
+
+  private flushReplayChunk(target: PlaygamaReplayChunk[]): void {
+    const fromTick = this.replayChunkStartTick;
+    const toTick = this.replayNextTick;
+    if (toTick <= fromTick) return;
+    const pending = this.replayPendingChanges;
+    let changeIndex = 0;
+    for (let cursor = fromTick; cursor < toTick; cursor += PLAYGAMA_MAX_REPLAY_CHUNK_TICKS) {
+      const endTick = Math.min(toTick, cursor + PLAYGAMA_MAX_REPLAY_CHUNK_TICKS);
+      const changes: PlaygamaReplayChange[] = [];
+      while (changeIndex < pending.length) {
+        const change = pending[changeIndex];
+        if (change === undefined || change.tick >= endTick) break;
+        if (change.tick >= cursor) {
+          changes.push({ tick: change.tick, seat: change.seat, input: cloneSeatInput(change.input) });
+        }
+        changeIndex += 1;
+      }
+      target.push({
+        v: PLAYGAMA_PROTOCOL_VERSION,
+        game: PLAYGAMA_GAME_ID,
+        rulesetVersion: PLAYGAMA_RULESET_VERSION,
+        roomId: this.roomId,
+        matchId: this.matchId,
+        fromTick: cursor,
+        toTick: endTick,
+        changes,
+        lastSeq: this.replayLastSeq(),
+      });
+    }
+    pending.length = 0;
+    this.replayChunkStartTick = toTick;
+  }
+
+  private emitSnapshot(replayChunks: PlaygamaReplayChunk[]): PlaygamaSnapshotPayload {
+    this.flushReplayChunk(replayChunks);
     const snapshot = this.kernel.snapshot();
     this.snapshotSeq += 1;
     this.lastSnapshotTick = snapshot.tick;

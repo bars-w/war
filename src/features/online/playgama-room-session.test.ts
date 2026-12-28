@@ -7,6 +7,7 @@ import type {
   SeatInput,
   SeatInputs,
 } from '../battle/kernel/match-kernel';
+import { calculateRatedMatch, verifyRatedMatchProposal } from '../rating/rating';
 import type { RatingPlayer } from '../rating/rating';
 import { openPlaygamaRatingSession } from '../rating/playgama-rating-session';
 import type {
@@ -30,7 +31,13 @@ import type {
 } from './playgama-multiplayer-port';
 import { PlaygamaRoomSession, PlaygamaRoomSessionError } from './playgama-room-session';
 import type { PlaygamaHostScheduler, PlaygamaRoomSessionOptions } from './playgama-room-session';
-import type { PlaygamaMatchMode, PlaygamaMatchStart, PlaygamaSeatAssignment } from './playgama-room-protocol';
+import { PLAYGAMA_MAX_REPLAY_TICKS } from './playgama-room-protocol';
+import type {
+  PlaygamaMatchMode,
+  PlaygamaMatchStart,
+  PlaygamaReplayChunk,
+  PlaygamaSeatAssignment,
+} from './playgama-room-protocol';
 
 const A_START: RatingPlayer = { rating: 1000, matchesPlayed: 0 };
 const B_START: RatingPlayer = { rating: 1000, matchesPlayed: 0 };
@@ -42,6 +49,8 @@ interface SentRecord {
   readonly data: unknown;
   readonly to: PlaygamaMessageTarget | undefined;
 }
+
+const DROP_ROUTED_MESSAGE = Symbol('drop-routed-message');
 
 class MemoryRatingStorage implements PlaygamaRatingStorage {
   value: string | null = null;
@@ -229,6 +238,8 @@ class FakeMultiplayerHub {
   private roomProperties: PlaygamaJsonObject = {};
   private readonly room = new Map<string, { port: FakePort; properties: PlaygamaJsonObject }>();
   private nextRoom = 1;
+  /** Test-only hook to drop or tamper with a routed message before the recipient receives it. */
+  interceptRoute: ((toId: string, fromId: string, type: string, data: unknown) => unknown) | null = null;
 
   createPort(id: string, name = id): FakePort {
     return new FakePort(this, id, name);
@@ -335,11 +346,38 @@ class FakeMultiplayerHub {
     for (const id of recipients) {
       const target = this.room.get(id);
       if (target === undefined) continue;
+      let payload: unknown = wireData;
+      if (this.interceptRoute !== null) {
+        payload = this.interceptRoute(id, fromId, type, wireData);
+        if (payload === DROP_ROUTED_MESSAGE) continue;
+      }
       target.port.emit({
         type: 'message',
-        message: { type, data: wireData, from: fromId },
+        message: { type, data: payload as PlaygamaJsonValue, from: fromId },
       });
     }
+  }
+
+  /** Test-only role transfer without removing the old host from the room. */
+  transferHost(fromId: string): string | null {
+    const entry = this.room.get(fromId);
+    if (entry === undefined) return null;
+    this.room.delete(fromId);
+    this.room.set(fromId, entry);
+    this.syncAll();
+    const newHostId = [...this.room.keys()][0] ?? null;
+    if (newHostId === null) return null;
+    for (const [, member] of this.room) {
+      member.port.emit({ type: 'players-changed', players: member.port.players });
+    }
+    for (const [id, member] of this.room) {
+      member.port.emit({
+        type: 'host-changed',
+        hostId: newHostId,
+        isHost: id === newHostId,
+      });
+    }
+    return newHostId;
   }
 
   injectRawMessage(toId: string, fromId: string, type: string, data: unknown): void {
@@ -483,6 +521,17 @@ function scriptedFactory(script: KernelScript, state?: ScriptedState) {
   };
 }
 
+function restoreScriptedFactory(script: KernelScript, state?: ScriptedState) {
+  const factory = scriptedFactory(script, state);
+  return (replay: MatchReplay): MatchKernel => {
+    if (replay.inputs.length !== replay.tick) throw new RangeError('replay inputs length mismatch');
+    const kernel = factory(replay.config);
+    for (const frame of replay.inputs) kernel.step(frame);
+    if (kernel.tick !== replay.tick) throw new Error('scripted restore tick mismatch');
+    return kernel;
+  };
+}
+
 function makeScriptedState(): ScriptedState {
   return { configs: [], steps: [], calls: 0 };
 }
@@ -503,6 +552,9 @@ interface ClientOptions {
   readonly inputBurst?: number;
   readonly levelId?: string;
   readonly modifiers?: MatchKernelConfig['modifiers'];
+  readonly snapshotEveryTicks?: number;
+  /** Explicit override; `null` disables the default scripted restore hook. */
+  readonly restoreKernel?: ((replay: MatchReplay) => MatchKernel) | null;
 }
 
 function makeSession(port: FakePort, options: ClientOptions = {}): PlaygamaRoomSession {
@@ -524,6 +576,14 @@ function makeSession(port: FakePort, options: ClientOptions = {}): PlaygamaRoomS
     ...(options.inputRatePerSecond !== undefined ? { inputRatePerSecond: options.inputRatePerSecond } : {}),
     ...(options.inputBurst !== undefined ? { inputBurst: options.inputBurst } : {}),
     ...(options.modifiers !== undefined ? { modifiers: options.modifiers } : {}),
+    ...(options.snapshotEveryTicks !== undefined ? { snapshotEveryTicks: options.snapshotEveryTicks } : {}),
+    ...(options.restoreKernel === null
+      ? {}
+      : options.restoreKernel !== undefined
+        ? { restoreKernel: options.restoreKernel }
+        : options.script !== undefined
+          ? { restoreKernel: restoreScriptedFactory(options.script, options.kernelState) }
+          : {}),
   };
   return new PlaygamaRoomSession(config);
 }
@@ -559,6 +619,8 @@ async function setupDuel(
     readonly now?: () => number;
     readonly inputRatePerSecond?: number;
     readonly inputBurst?: number;
+    readonly restore?: boolean;
+    readonly snapshotEveryTicks?: number;
   } = {},
 ): Promise<DuelSetup> {
   const hub = new FakeMultiplayerHub();
@@ -582,6 +644,10 @@ async function setupDuel(
       ? { inputRatePerSecond: overrides.inputRatePerSecond }
       : {}),
     ...(overrides.inputBurst !== undefined ? { inputBurst: overrides.inputBurst } : {}),
+    ...(overrides.restore === false ? { restoreKernel: null } : {}),
+    ...(overrides.snapshotEveryTicks !== undefined
+      ? { snapshotEveryTicks: overrides.snapshotEveryTicks }
+      : {}),
   });
   const guest = makeSession(guestPort, {
     mode: 'duel',
@@ -590,6 +656,10 @@ async function setupDuel(
     script,
     kernelState: guestKernel,
     autoTick: false,
+    ...(overrides.restore === false ? { restoreKernel: null } : {}),
+    ...(overrides.snapshotEveryTicks !== undefined
+      ? { snapshotEveryTicks: overrides.snapshotEveryTicks }
+      : {}),
   });
   const enteredHost = await host.enter();
   expect(enteredHost).toMatchObject({ ok: true, isHost: true });
@@ -617,6 +687,75 @@ async function startDuel(setup: DuelSetup): Promise<void> {
   await settle(setup.host, setup.guest);
   expect(setup.host.phase).toBe('active');
   expect(setup.guest.phase).toBe('active');
+}
+
+interface RealDuelSetup {
+  readonly hub: FakeMultiplayerHub;
+  readonly hostPort: FakePort;
+  readonly guestPort: FakePort;
+  readonly hostRating: RatingClient;
+  readonly guestRating: RatingClient;
+  readonly host: PlaygamaRoomSession;
+  readonly guest: PlaygamaRoomSession;
+}
+
+async function setupRealDuel(
+  overrides: {
+    readonly modifiers?: MatchKernelConfig['modifiers'];
+    readonly autoTick?: boolean;
+    readonly scheduler?: FakeScheduler;
+  } = {},
+): Promise<RealDuelSetup> {
+  const hub = new FakeMultiplayerHub();
+  const hostPort = hub.createPort(HOST_ID, 'Alpha');
+  const guestPort = hub.createPort(GUEST_ID, 'Bravo');
+  const hostRating = await createRatingClient();
+  const guestRating = await createRatingClient();
+  const modifiers = overrides.modifiers ?? { seconds: 1 };
+  const scheduler = overrides.scheduler;
+  const tickOptions = {
+    autoTick: overrides.autoTick ?? false,
+    ...(scheduler !== undefined ? { scheduler, now: () => scheduler.nowMs } : {}),
+  };
+  const host = makeSession(hostPort, {
+    mode: 'duel',
+    playerName: 'Alpha',
+    rating: hostRating.session,
+    modifiers,
+    ...tickOptions,
+  });
+  const guest = makeSession(guestPort, {
+    mode: 'duel',
+    playerName: 'Bravo',
+    rating: guestRating.session,
+    modifiers,
+    ...tickOptions,
+  });
+  await host.enter();
+  await settle(host);
+  await guest.enter();
+  await settle(host, guest);
+  await host.setReady(true);
+  await settle(host, guest);
+  await guest.setReady(true);
+  await settle(host, guest);
+  expect(host.phase).toBe('active');
+  expect(guest.phase).toBe('active');
+  return { hub, hostPort, guestPort, hostRating, guestRating, host, guest };
+}
+
+async function advanceUntilFinished(
+  host: PlaygamaRoomSession,
+  sessions: readonly PlaygamaRoomSession[],
+  stepTicks: number,
+  maxSteps = 20,
+): Promise<void> {
+  for (let step = 0; step < maxSteps; step += 1) {
+    const advance = await host.advanceTicks(stepTicks);
+    await settle(...sessions);
+    if (advance.finished) return;
+  }
+  throw new Error('match did not finish within the expected number of ticks');
 }
 
 describe('PlaygamaRoomSession lobby', () => {
@@ -1225,50 +1364,84 @@ describe('PlaygamaRoomSession forfeit', () => {
 });
 
 describe('PlaygamaRoomSession host migration and cleanup', () => {
-  it('aborts an active rated duel on host migration without inventing rating', async () => {
-    const setup = await setupDuel({ script: { finishAt: 50, score: [0, 0] } });
+  it('migrates an active rated duel when the host leaves and finishes for the remaining host', async () => {
+    const setup = await setupDuel({ script: { finishAt: 50, score: [1, 4] } });
     const { hostPort, guestPort, hostRating, guestRating, host, guest, guestKernel } = setup;
     await startDuel(setup);
     const pendingGuest = guestRating.storage.snapshot();
+    const pendingHost = hostRating.storage.snapshot();
     expect(guestPort.isHost).toBe(false);
 
     host.leave();
     await settle(host, guest);
     expect(host.phase).toBe('aborted');
     expect(host.abortReason).toBe('local_left');
-    expect(guest.phase).toBe('aborted');
-    expect(guest.abortReason).toBe('host_migration_unsupported');
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.seat).toBe(1);
+    expect(guest.perspective).toBe('B');
+    expect(guest.matchId).toBe('duel-match-1');
+    expect(guest.abortReason).toBeNull();
     expect(guest.matchEnd).toBeNull();
     expect(guest.ratingResult).toBeNull();
+    expect(guest.ratingStartResult?.status).toBe('started');
     expect(hostRating.leaderboard.calls).toHaveLength(0);
     expect(guestRating.leaderboard.calls).toHaveLength(0);
     expect(guestRating.storage.saveCalls).toBe(1);
     expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
-    expect(guestKernel.calls).toBe(0);
+    expect(guestKernel.calls).toBe(1);
+    expect(guestKernel.steps).toHaveLength(0);
     expect(hostPort.listenerCount).toBe(0);
-    expect(guestPort.listenerCount).toBe(0);
+    expect(guestPort.listenerCount).toBe(1);
     expect(
       hostPort.sent.filter((entry) => entry.type === 'match_end' || entry.type === 'match_aborted'),
     ).toHaveLength(0);
 
-    await guest.advanceTicks(1).catch(() => undefined);
-    guestPort.emit({ type: 'host-changed', hostId: HOST_ID, isHost: false });
+    const advance = await guest.advanceTicks(50);
     await settle(host, guest);
-    expect(guest.phase).toBe('aborted');
-    expect(guest.ratingResult).toBeNull();
-    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(advance.finished).toBe(true);
+    expect(guest.phase).toBe('ended');
+    expect(guest.matchEnd).toMatchObject({
+      matchId: 'duel-match-1',
+      mode: 'duel',
+      reason: 'completed',
+      outcome: 'B',
+      winnerPlayerIds: [GUEST_ID],
+      score: [1, 4],
+      tick: 50,
+      rating: { input: { a: A_START, b: B_START, outcome: 'B' } },
+    });
+    expect(guest.ratingResult?.status).toBe('applied');
+    if (guest.ratingResult?.status !== 'applied') throw new Error('expected new host rating applied');
+    expect(guest.ratingResult.perspective).toBe('B');
+    expect(guest.ratingResult.delta).toBe(16);
+    expect(guest.ratingResult.newRating).toBe(1016);
+    expect(guestRating.leaderboard.calls).toEqual([{ delta: 16, matchId: 'duel-match-1' }]);
+    expect(guestRating.storage.snapshot()).toMatchObject({
+      rating: 1016,
+      matchesPlayed: 1,
+      pendingRatedMatch: null,
+    });
+    expect(guestRating.storage.saveCalls).toBe(2);
+    // The departed old host is not charged on its behalf; its pending stays for launch recovery.
+    expect(hostRating.storage.snapshot()).toEqual(pendingHost);
+    expect(hostRating.storage.saveCalls).toBe(1);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(host.phase).toBe('aborted');
+    expect(host.matchEnd).toBeNull();
   });
 
-  it('aborts on host connection loss while keeping both pending snapshots', async () => {
+  it('migrates on host connection loss and keeps both pending snapshots until the match ends', async () => {
     const setup = await setupDuel({ script: { finishAt: 50, score: [0, 0] } });
-    const { hub, hostRating, guestRating, host, guest } = setup;
+    const { hub, hostRating, guestRating, host, guest, guestKernel } = setup;
     await startDuel(setup);
     hub.dropConnection(HOST_ID);
     await settle(host, guest);
     expect(host.phase).toBe('aborted');
     expect(host.abortReason).toBe('transport_lost');
-    expect(guest.phase).toBe('aborted');
-    expect(guest.abortReason).toBe('host_migration_unsupported');
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.abortReason).toBeNull();
     expect(hostRating.storage.saveCalls).toBe(1);
     expect(guestRating.storage.saveCalls).toBe(1);
     expect(hostRating.storage.snapshot()?.pendingRatedMatch?.matchId).toBe('duel-match-1');
@@ -1277,6 +1450,40 @@ describe('PlaygamaRoomSession host migration and cleanup', () => {
     expect(guestRating.leaderboard.calls).toHaveLength(0);
     expect(host.matchEnd).toBeNull();
     expect(guest.matchEnd).toBeNull();
+    expect(guestKernel.calls).toBe(1);
+
+    const advance = await guest.advanceTicks(50);
+    await settle(host, guest);
+    expect(advance.finished).toBe(true);
+    expect(guest.phase).toBe('ended');
+    expect(guest.matchEnd).toMatchObject({
+      reason: 'completed',
+      outcome: 'draw',
+      score: [0, 0],
+      tick: 50,
+      rating: { input: { a: A_START, b: B_START, outcome: 'draw' } },
+    });
+    expect(guest.ratingResult?.status).toBe('applied');
+    if (guest.ratingResult?.status !== 'applied') throw new Error('expected new host rating applied');
+    expect(guest.ratingResult).toMatchObject({
+      perspective: 'B',
+      delta: 0,
+      newRating: 1000,
+      matchesPlayed: 0,
+      leaderboard: 'skipped',
+    });
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(guestRating.storage.snapshot()).toMatchObject({
+      rating: 1000,
+      matchesPlayed: 0,
+      pendingRatedMatch: null,
+      lastRatedMatchId: 'duel-match-1',
+    });
+    expect(guestRating.storage.saveCalls).toBe(2);
+    expect(hostRating.storage.snapshot()?.pendingRatedMatch?.matchId).toBe('duel-match-1');
+    expect(hostRating.storage.saveCalls).toBe(1);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(host.matchEnd).toBeNull();
   });
 
   it('aborts an active siege when a seated guest leaves and broadcasts match_aborted', async () => {
@@ -1456,17 +1663,792 @@ describe('PlaygamaRoomSession host migration and cleanup', () => {
     expect(hostPort.listenerCount).toBe(0);
     expect(host.phase).toBe('aborted');
     expect(host.abortReason).toBe('local_left');
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.abortReason).toBeNull();
+    expect(guestPort.leftCalls).toBe(0);
+    expect(guestPort.listenerCount).toBe(1);
+    guest.dispose();
+    guest.dispose();
     expect(guest.phase).toBe('aborted');
-    expect(guest.abortReason).toBe('host_migration_unsupported');
-    guest.dispose();
-    guest.dispose();
+    expect(guest.abortReason).toBe('local_left');
     expect(guestPort.leftCalls).toBe(1);
     expect(guestPort.listenerCount).toBe(0);
+    expect(scheduler.activeCount).toBe(0);
     await expect(host.advanceTicks(1)).rejects.toBeInstanceOf(PlaygamaRoomSessionError);
     const second = makeSession(guestPort, { mode: 'duel' });
     expect(second.phase).toBe('idle');
     second.dispose();
     expect(guestPort.leftCalls).toBe(1);
+  });
+
+  it('migrates a real-kernel duel on host role transfer and settles both rating perspectives', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 3 } });
+    const { hub, hostRating, guestRating, host, guest } = setup;
+    expect(host.sendInput({ move: 1, aimX: 900, aimY: 820, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, aimX: 3200, aimY: 820, shield: true })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBe(12);
+    expect(host.sendInput({ move: -1, jump: true, aimX: 1000, aimY: 800 })).toEqual({ ok: true, seq: 2 });
+    expect(guest.sendInput({ move: 1, shield: false, aimX: 3100, aimY: 800 })).toEqual({ ok: true, seq: 2 });
+    await settle(host, guest);
+    await host.advanceTicks(24);
+    await settle(host, guest);
+    const confirmed = guest.latestSnapshot;
+    if (confirmed === null) throw new Error('missing confirmed snapshot');
+    expect(confirmed).toMatchObject({ tick: 36, seq: 3, matchId: 'duel-match-1', roomId: 'ROOM0001' });
+    expect(host.latestSnapshot).toEqual(confirmed);
+    const pendingHost = hostRating.storage.snapshot();
+    const pendingGuest = guestRating.storage.snapshot();
+    expect(pendingHost?.pendingRatedMatch).toMatchObject({ matchId: 'duel-match-1', perspective: 'A' });
+    expect(pendingGuest?.pendingRatedMatch).toMatchObject({ matchId: 'duel-match-1', perspective: 'B' });
+
+    expect(hub.transferHost(HOST_ID)).toBe(GUEST_ID);
+    await settle(host, guest);
+    expect(host.phase).toBe('active');
+    expect(host.isHost).toBe(false);
+    expect(host.seat).toBe(0);
+    expect(host.perspective).toBe('A');
+    expect(host.latestSnapshot).toEqual(confirmed);
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.seat).toBe(1);
+    expect(guest.perspective).toBe('B');
+    expect(guest.matchId).toBe('duel-match-1');
+    expect(guest.abortReason).toBeNull();
+    expect(guest.latestSnapshot).toEqual(confirmed);
+    expect(hostRating.storage.snapshot()).toEqual(pendingHost);
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(hostRating.storage.saveCalls).toBe(1);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(host.ratingResult).toBeNull();
+    expect(guest.ratingResult).toBeNull();
+    expect(guest.ratingStartResult?.status).toBe('started');
+
+    // Input from the demoted old host is routed to the new host and accepted.
+    expect(host.sendInput({ move: 1, fire: true, aimX: 1000, aimY: 820 })).toEqual({ ok: true, seq: 3 });
+    await settle(host, guest);
+    expect(guest.inputStats.acceptedInputs).toBe(1);
+    // The new host's own input continues its guest seq (2 -> 3) and restores its seat state.
+    expect(guest.sendInput({ move: -1, shield: true, aimX: 1050, aimY: 820 })).toEqual({ ok: true, seq: 3 });
+    await settle(host, guest);
+    expect(guest.inputStats.acceptedInputs).toBe(2);
+    // A stale sequence from the old host is rejected by the restored host engine.
+    const rejectedBefore = guest.inputStats.rejectedInputs;
+    hub.injectRawMessage(GUEST_ID, HOST_ID, 'input', { seq: 2, input: { move: 0 } });
+    await settle(host, guest);
+    expect(guest.inputStats.rejectedInputs).toBe(rejectedBefore + 1);
+
+    const afterMigration = await guest.advanceTicks(12);
+    await settle(host, guest);
+    expect(afterMigration.finished).toBe(false);
+    expect(guest.latestSnapshot?.tick).toBe(48);
+    expect(guest.latestSnapshot?.seq).toBe(4);
+    expect(host.latestSnapshot).toEqual(guest.latestSnapshot);
+    expect(guest.latestSnapshot?.snapshot.tick).toBe(48);
+
+    await advanceUntilFinished(guest, [host, guest], 60, 15);
+    expect(guest.phase).toBe('ended');
+    expect(host.phase).toBe('ended');
+    const end = guest.matchEnd;
+    if (end === null) throw new Error('missing migrated match_end');
+    expect(host.matchEnd).toEqual(end);
+    expect(end).toMatchObject({
+      matchId: 'duel-match-1',
+      roomId: 'ROOM0001',
+      mode: 'duel',
+      reason: 'completed',
+      score: [0, 0],
+      outcome: 'draw',
+    });
+    expect(end.rating).not.toBeNull();
+    if (end.rating === null) throw new Error('missing migrated rating proposal');
+    expect(end.rating.input).toEqual({ a: A_START, b: B_START, outcome: end.outcome });
+    expect(verifyRatedMatchProposal(end.rating.input, end.rating.proposal).ok).toBe(true);
+    const expected = calculateRatedMatch(end.rating.input);
+    expect(end.rating.proposal).toEqual({
+      a: { delta: expected.a.delta, newRating: expected.a.rating },
+      b: { delta: expected.b.delta, newRating: expected.b.rating },
+    });
+    const perspectives = [
+      { session: host, perspective: 'A', side: expected.a, client: hostRating },
+      { session: guest, perspective: 'B', side: expected.b, client: guestRating },
+    ] as const;
+    for (const entry of perspectives) {
+      const result = entry.session.ratingResult;
+      expect(result?.status).toBe('applied');
+      if (result?.status !== 'applied') throw new Error('expected migrated rating result applied');
+      expect(result.perspective).toBe(entry.perspective);
+      expect(result.outcome).toBe(end.outcome);
+      expect(result.delta).toBe(entry.side.delta);
+      expect(result.newRating).toBe(entry.side.rating);
+      expect(result.matchesPlayed).toBe(entry.side.matchesPlayed);
+      expect(entry.client.storage.snapshot()).toMatchObject({
+        rating: entry.side.rating,
+        matchesPlayed: entry.side.matchesPlayed,
+        lastRatedMatchId: 'duel-match-1',
+        pendingRatedMatch: null,
+      });
+      expect(entry.client.storage.saveCalls).toBe(2);
+      const expectedLeaderboard =
+        expected.rated && entry.side.delta !== 0
+          ? [{ delta: entry.side.delta, matchId: 'duel-match-1' }]
+          : [];
+      expect(entry.client.leaderboard.calls).toEqual(expectedLeaderboard);
+    }
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('migrates after host connection loss, keeps the absent host pending uncharged and finishes on the new host', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 1 } });
+    const { hub, hostPort, hostRating, guestRating, host, guest } = setup;
+    expect(host.sendInput({ move: 1, aimX: 900, aimY: 820, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, aimX: 3200, aimY: 820, shield: true })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.sendInput({ move: 1, aimX: 3100, aimY: 800 })).toEqual({ ok: true, seq: 2 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    const confirmed = guest.latestSnapshot;
+    if (confirmed === null) throw new Error('missing confirmed snapshot');
+    expect(confirmed).toMatchObject({ tick: 24, seq: 2 });
+    const pendingGuest = guestRating.storage.snapshot();
+    const pendingHost = hostRating.storage.snapshot();
+
+    hub.dropConnection(HOST_ID);
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('transport_lost');
+    expect(host.matchEnd).toBeNull();
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.abortReason).toBeNull();
+    expect(guest.latestSnapshot).toEqual(confirmed);
+    expect(guest.matchId).toBe('duel-match-1');
+    expect(guest.seat).toBe(1);
+    expect(guest.perspective).toBe('B');
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(hostRating.storage.snapshot()).toEqual(pendingHost);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(hostRating.storage.saveCalls).toBe(1);
+
+    expect(guest.sendInput({ move: -1, jump: true, aimX: 3150, aimY: 800 })).toEqual({ ok: true, seq: 3 });
+    await settle(host, guest);
+    expect(guest.inputStats.acceptedInputs).toBe(1);
+    await advanceUntilFinished(guest, [host, guest], 60, 10);
+    expect(guest.phase).toBe('ended');
+    expect(guest.latestSnapshot?.seq).toBeGreaterThan(confirmed.seq);
+    expect(guest.latestSnapshot?.tick).toBeGreaterThan(confirmed.tick);
+    expect(host.phase).toBe('aborted');
+    expect(host.matchEnd).toBeNull();
+    const end = guest.matchEnd;
+    if (end === null) throw new Error('missing new-host match_end');
+    expect(end).toMatchObject({
+      matchId: 'duel-match-1',
+      mode: 'duel',
+      reason: 'completed',
+      outcome: 'draw',
+    });
+    expect(end.rating).not.toBeNull();
+    if (end.rating === null) throw new Error('missing migrated rating');
+    const expected = calculateRatedMatch(end.rating.input);
+    expect(guest.ratingResult?.status).toBe('applied');
+    if (guest.ratingResult?.status !== 'applied') throw new Error('expected new host rating applied');
+    expect(guest.ratingResult).toMatchObject({
+      perspective: 'B',
+      delta: expected.b.delta,
+      newRating: expected.b.rating,
+      matchesPlayed: expected.b.matchesPlayed,
+    });
+    expect(guestRating.storage.snapshot()).toMatchObject({
+      rating: expected.b.rating,
+      matchesPlayed: expected.b.matchesPlayed,
+      pendingRatedMatch: null,
+      lastRatedMatchId: 'duel-match-1',
+    });
+    expect(guestRating.storage.saveCalls).toBe(2);
+    // The absent old host is never settled with an invented result; its pending snapshot stays untouched.
+    expect(hostRating.storage.snapshot()).toEqual(pendingHost);
+    expect(hostRating.storage.saveCalls).toBe(1);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(hostPort.sent.filter((entry) => entry.type === 'match_end')).toHaveLength(0);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('settles decisive Elo for both duel perspectives after a migrated finish', async () => {
+    const setup = await setupDuel({ script: { finishAt: 50, score: [1, 4] } });
+    const { hub, hostRating, guestRating, host, guest, hostKernel, guestKernel } = setup;
+    await startDuel(setup);
+    expect(host.sendInput({ move: 1, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, shield: true })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    const confirmed = guest.latestSnapshot;
+    if (confirmed === null) throw new Error('missing confirmed snapshot');
+    expect(confirmed).toMatchObject({ tick: 12, seq: 1 });
+    expect(hostKernel.steps).toHaveLength(12);
+
+    expect(hub.transferHost(HOST_ID)).toBe(GUEST_ID);
+    await settle(host, guest);
+    expect(guest.isHost).toBe(true);
+    expect(guest.phase).toBe('active');
+    expect(guest.latestSnapshot).toEqual(confirmed);
+    expect(guestKernel.calls).toBe(1);
+    expect(guestKernel.steps).toHaveLength(12);
+    expect(guestKernel.configs[0]).toMatchObject({
+      seed: 0x51a7,
+      mode: 'duel',
+      levelId: 'ridge',
+      humans: [{ index: 0 }, { index: 1 }],
+    });
+    expect(host.isHost).toBe(false);
+    expect(host.phase).toBe('active');
+    expect(host.latestSnapshot).toEqual(confirmed);
+    const pendingHost = hostRating.storage.snapshot();
+    const pendingGuest = guestRating.storage.snapshot();
+    expect(pendingHost?.pendingRatedMatch).toEqual({
+      matchId: 'duel-match-1',
+      perspective: 'A',
+      a: A_START,
+      b: B_START,
+    });
+    expect(pendingGuest?.pendingRatedMatch).toEqual({
+      matchId: 'duel-match-1',
+      perspective: 'B',
+      a: A_START,
+      b: B_START,
+    });
+
+    // Both the demoted guest and the new host can still submit input after migration.
+    expect(host.sendInput({ move: -1 })).toEqual({ ok: true, seq: 2 });
+    expect(guest.sendInput({ move: 1 })).toEqual({ ok: true, seq: 2 });
+    await settle(host, guest);
+    expect(guest.inputStats.acceptedInputs).toBe(2);
+
+    const advance = await guest.advanceTicks(38);
+    await settle(host, guest);
+    expect(advance.finished).toBe(true);
+    expect(advance.end?.tick).toBe(50);
+    expect(guestKernel.steps[12]).toEqual({ 0: { move: -1 }, 1: { move: 1 } });
+    expect(guest.phase).toBe('ended');
+    expect(host.phase).toBe('ended');
+    const end = guest.matchEnd;
+    if (end === null) throw new Error('missing decisive migrated match_end');
+    expect(host.matchEnd).toEqual(end);
+    expect(end).toMatchObject({
+      matchId: 'duel-match-1',
+      mode: 'duel',
+      reason: 'completed',
+      outcome: 'B',
+      winnerPlayerIds: [GUEST_ID],
+      score: [1, 4],
+      tick: 50,
+      rating: { input: { a: A_START, b: B_START, outcome: 'B' } },
+    });
+    const guestResult = guest.ratingResult;
+    const hostResult = host.ratingResult;
+    expect(guestResult?.status).toBe('applied');
+    if (guestResult?.status !== 'applied') throw new Error('expected guest/new-host rating applied');
+    expect(guestResult).toMatchObject({
+      perspective: 'B',
+      outcome: 'B',
+      delta: 16,
+      newRating: 1016,
+      matchesPlayed: 1,
+      leaderboard: 'submitted',
+    });
+    expect(hostResult?.status).toBe('applied');
+    if (hostResult?.status !== 'applied') throw new Error('expected demoted host rating applied');
+    expect(hostResult).toMatchObject({
+      perspective: 'A',
+      outcome: 'B',
+      delta: -16,
+      newRating: 984,
+      matchesPlayed: 1,
+      leaderboard: 'submitted',
+    });
+    expect(guestRating.leaderboard.calls).toEqual([{ delta: 16, matchId: 'duel-match-1' }]);
+    expect(hostRating.leaderboard.calls).toEqual([{ delta: -16, matchId: 'duel-match-1' }]);
+    expect(guestRating.storage.snapshot()).toMatchObject({
+      rating: 1016,
+      matchesPlayed: 1,
+      lastRatedMatchId: 'duel-match-1',
+      pendingRatedMatch: null,
+    });
+    expect(hostRating.storage.snapshot()).toMatchObject({
+      rating: 984,
+      matchesPlayed: 1,
+      lastRatedMatchId: 'duel-match-1',
+      pendingRatedMatch: null,
+    });
+    expect(guestRating.storage.saveCalls).toBe(2);
+    expect(hostRating.storage.saveCalls).toBe(2);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('lets the migrated host forfeit with its own perspective while the old host wins through match_end', async () => {
+    const setup = await setupDuel({ script: { finishAt: 50, score: [0, 0] } });
+    const { hub, hostRating, guestRating, host, guest } = setup;
+    await startDuel(setup);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(hub.transferHost(HOST_ID)).toBe(GUEST_ID);
+    await settle(host, guest);
+    expect(guest.isHost).toBe(true);
+    const outcome = await guest.forfeit();
+    await settle(host, guest);
+    expect(outcome.status).toBe('forfeited');
+    if (outcome.status !== 'forfeited') throw new Error('expected new host forfeit');
+    expect(outcome.rating?.status).toBe('applied');
+    if (outcome.rating?.status !== 'applied') throw new Error('expected migrated host forfeit applied');
+    expect(outcome.rating).toMatchObject({ perspective: 'B', delta: -16, newRating: 984, matchesPlayed: 1 });
+    expect(guest.phase).toBe('ended');
+    expect(guest.abortReason).toBeNull();
+    expect(guest.matchEnd).toEqual(outcome.matchEnd);
+    expect(outcome.matchEnd).toMatchObject({
+      reason: 'forfeit',
+      outcome: 'A',
+      winnerPlayerIds: [HOST_ID],
+      rating: { input: { a: A_START, b: B_START, outcome: 'A' } },
+    });
+    expect(host.phase).toBe('ended');
+    expect(host.matchEnd).toEqual(outcome.matchEnd);
+    expect(host.ratingResult?.status).toBe('applied');
+    if (host.ratingResult?.status !== 'applied') throw new Error('expected old host win applied');
+    expect(host.ratingResult).toMatchObject({
+      perspective: 'A',
+      delta: 16,
+      newRating: 1016,
+      matchesPlayed: 1,
+    });
+    expect(guestRating.leaderboard.calls).toEqual([{ delta: -16, matchId: 'duel-match-1' }]);
+    expect(hostRating.leaderboard.calls).toEqual([{ delta: 16, matchId: 'duel-match-1' }]);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('migrates a three-human siege to the next host, accepts remaining guest input and never touches rating', async () => {
+    const hub = new FakeMultiplayerHub();
+    const hostPort = hub.createPort(HOST_ID, 'Zulu');
+    const firstPort = hub.createPort('p-a', 'Alpha');
+    const secondPort = hub.createPort('p-b', 'Bravo');
+    const hostRating = await createRatingClient();
+    const firstRating = await createRatingClient();
+    const secondRating = await createRatingClient();
+    const modifiers = { seconds: 1 } as const;
+    const host = makeSession(hostPort, {
+      mode: 'siege',
+      playerName: 'Zulu',
+      rating: hostRating.session,
+      matchId: 'siege-migrated',
+      modifiers,
+    });
+    const first = makeSession(firstPort, {
+      mode: 'siege',
+      playerName: 'Alpha',
+      rating: firstRating.session,
+      matchId: 'siege-migrated',
+      modifiers,
+    });
+    const second = makeSession(secondPort, {
+      mode: 'siege',
+      playerName: 'Bravo',
+      rating: secondRating.session,
+      matchId: 'siege-migrated',
+      modifiers,
+    });
+    await host.createRoom();
+    await host.setReady(true);
+    await settle(host);
+    await first.enter();
+    await settle(host, first);
+    await second.enter();
+    await settle(host, first, second);
+    await first.setReady(true);
+    await second.setReady(true);
+    await settle(host, first, second);
+    expect(await host.hostStart()).toMatchObject({ ok: true, matchId: 'siege-migrated' });
+    await settle(host, first, second);
+    expect(host.matchStart?.seats.map((seat) => seat.playerId)).toEqual([HOST_ID, 'p-a', 'p-b']);
+    expect(host.matchStart?.botSeats).toEqual([3]);
+    expect(host.matchStart?.rating).toBeNull();
+    for (const session of [host, first, second]) expect(session.phase).toBe('active');
+
+    expect(host.sendInput({ move: 0, fire: true, aimX: 900, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    expect(first.sendInput({ move: 1, aimX: 1500, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    expect(second.sendInput({ move: -1, aimX: 1700, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    await settle(host, first, second);
+    await host.advanceTicks(12);
+    await settle(host, first, second);
+    const confirmed = first.latestSnapshot;
+    if (confirmed === null) throw new Error('missing siege confirmed snapshot');
+    expect(confirmed).toMatchObject({ tick: 12, seq: 1 });
+    expect(second.latestSnapshot).toEqual(confirmed);
+    expect(first.latestSnapshot).toEqual(confirmed);
+
+    hub.dropConnection(HOST_ID);
+    await settle(host, first, second);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('transport_lost');
+    expect(first.phase).toBe('active');
+    expect(first.isHost).toBe(true);
+    expect(first.seat).toBe(1);
+    expect(first.perspective).toBeNull();
+    expect(first.matchId).toBe('siege-migrated');
+    expect(first.latestSnapshot).toEqual(confirmed);
+    expect(second.phase).toBe('active');
+    expect(second.isHost).toBe(false);
+    expect(second.seat).toBe(2);
+    expect(second.latestSnapshot).toEqual(confirmed);
+
+    const acceptedBefore = first.inputStats.acceptedInputs;
+    expect(second.sendInput({ move: 1, fire: true, aimX: 1600, aimY: 820 })).toEqual({ ok: true, seq: 2 });
+    await settle(host, first, second);
+    expect(first.inputStats.acceptedInputs).toBe(acceptedBefore + 1);
+    expect(first.sendInput({ move: -1, shield: true })).toEqual({ ok: true, seq: 2 });
+    await settle(host, first, second);
+    const migrated = await first.advanceTicks(12);
+    await settle(host, first, second);
+    expect(migrated.snapshotsSent).toBe(1);
+    expect(first.latestSnapshot?.tick).toBe(24);
+    expect(first.latestSnapshot?.seq).toBe(2);
+    expect(second.latestSnapshot).toEqual(first.latestSnapshot);
+
+    await advanceUntilFinished(first, [host, first, second], 60, 10);
+    expect(first.phase).toBe('ended');
+    expect(second.phase).toBe('ended');
+    expect(host.phase).toBe('aborted');
+    const end = first.matchEnd;
+    if (end === null) throw new Error('missing migrated siege match_end');
+    expect(second.matchEnd).toEqual(end);
+    expect(host.matchEnd).toBeNull();
+    expect(end).toMatchObject({
+      matchId: 'siege-migrated',
+      mode: 'siege',
+      reason: 'completed',
+      rating: null,
+    });
+    expect(end.tick).toBeGreaterThan(24);
+    expect(first.ratingResult).toBeNull();
+    expect(second.ratingResult).toBeNull();
+    for (const client of [hostRating, firstRating, secondRating]) {
+      expect(client.storage.saveCalls).toBe(0);
+      expect(client.leaderboard.calls).toHaveLength(0);
+      expect(client.session.snapshot().rating).toBe(1000);
+      expect(client.session.snapshot().matchesPlayed).toBe(0);
+      expect(client.session.snapshot().pendingRatedMatch).toBeNull();
+    }
+    host.dispose();
+    first.dispose();
+    second.dispose();
+  });
+
+  it('aborts with host_migration_unsupported without rating when the custom kernel has no replay restore hook', async () => {
+    const setup = await setupDuel({
+      script: { finishAt: 50, score: [3, 1] },
+      restore: false,
+    });
+    const { guestPort, hostRating, guestRating, host, guest, guestKernel } = setup;
+    await startDuel(setup);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBe(12);
+    const pendingGuest = guestRating.storage.snapshot();
+    host.leave();
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('local_left');
+    expect(guest.phase).toBe('aborted');
+    expect(guest.abortReason).toBe('host_migration_unsupported');
+    expect(guest.matchEnd).toBeNull();
+    expect(guest.ratingResult).toBeNull();
+    expect(guestKernel.calls).toBe(0);
+    expect(guestKernel.steps).toHaveLength(0);
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(guestPort.listenerCount).toBe(0);
+    expect(guestPort.sent.filter((entry) => entry.type === 'match_end')).toHaveLength(0);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('aborts with replay_incomplete when replay chunks were missing, without a fake end or rating', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 3 } });
+    const { hub, hostPort, guestPort, hostRating, guestRating, host, guest } = setup;
+    hub.interceptRoute = (toId, _fromId, type, data) =>
+      toId === GUEST_ID && type === 'replay_chunk' ? DROP_ROUTED_MESSAGE : data;
+    expect(host.sendInput({ move: 1, aimX: 900, aimY: 820, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, aimX: 3200, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBe(12);
+    const pendingGuest = guestRating.storage.snapshot();
+    const pendingHost = hostRating.storage.snapshot();
+    expect(pendingGuest?.pendingRatedMatch?.matchId).toBe('duel-match-1');
+
+    hub.interceptRoute = null;
+    hub.dropConnection(HOST_ID);
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('transport_lost');
+    expect(guest.phase).toBe('aborted');
+    expect(guest.abortReason).toBe('replay_incomplete');
+    expect(guest.matchEnd).toBeNull();
+    expect(guest.ratingResult).toBeNull();
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(hostRating.storage.snapshot()).toEqual(pendingHost);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(hostRating.storage.saveCalls).toBe(1);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect(guestPort.listenerCount).toBe(0);
+    expect([...hostPort.sent, ...guestPort.sent].filter((entry) => entry.type === 'match_end')).toHaveLength(
+      0,
+    );
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('aborts with replay_incomplete when the restored state diverges from the confirmed snapshot', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 3 } });
+    const { hub, hostPort, guestPort, guestRating, hostRating, host, guest } = setup;
+    hub.interceptRoute = (toId, _fromId, type, data) => {
+      if (toId !== GUEST_ID || type !== 'replay_chunk') return data;
+      const copy = JSON.parse(JSON.stringify(data)) as {
+        changes: { tick: number; seat: number; input: { move?: number } }[];
+      };
+      for (const change of copy.changes) {
+        if (change.seat === 1) change.input.move = 1;
+      }
+      return copy;
+    };
+    expect(host.sendInput({ move: 1, aimX: 900, aimY: 820, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, aimX: 3200, aimY: 820, shield: true })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBe(12);
+    const pendingGuest = guestRating.storage.snapshot();
+    expect(pendingGuest?.pendingRatedMatch?.matchId).toBe('duel-match-1');
+
+    hub.interceptRoute = null;
+    hub.dropConnection(HOST_ID);
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('transport_lost');
+    expect(guest.phase).toBe('aborted');
+    expect(guest.abortReason).toBe('replay_incomplete');
+    expect(guest.matchEnd).toBeNull();
+    expect(guest.ratingResult).toBeNull();
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    expect([...hostPort.sent, ...guestPort.sent].filter((entry) => entry.type === 'match_end')).toHaveLength(
+      0,
+    );
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('ignores forged, out-of-order and foreign-room replay chunks while keeping the real log migratable', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 3 } });
+    const { hub, hostPort, guestPort, host, guest } = setup;
+    expect(host.sendInput({ move: 1, aimX: 900, aimY: 820, fire: true })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, aimX: 3200, aimY: 820, shield: true })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot).toMatchObject({ tick: 12, seq: 1 });
+    const sentChunk = hostPort.sent.filter((entry) => entry.type === 'replay_chunk').at(-1)?.data;
+    if (sentChunk === undefined) throw new Error('host did not broadcast a replay chunk');
+    const valid = JSON.parse(JSON.stringify(sentChunk)) as PlaygamaReplayChunk;
+    expect(valid).toMatchObject({ fromTick: 0, toTick: 12 });
+    const nextChunk = {
+      ...valid,
+      fromTick: 12,
+      toTick: 13,
+      changes: [{ tick: 12, seat: 1, input: { move: 1 } }],
+    };
+    const inject = (raw: unknown, from = HOST_ID) =>
+      hub.injectRawMessage(GUEST_ID, from, 'replay_chunk', raw);
+    // Out-of-order and duplicate chunks from the actual host.
+    inject({ ...valid, fromTick: 24, toTick: 25, changes: [], lastSeq: valid.lastSeq });
+    inject(valid);
+    // Wrong room, match, envelope or change/ack shape.
+    inject({ ...nextChunk, roomId: 'OTHERROOM' });
+    inject({ ...nextChunk, matchId: 'other-match' });
+    inject({ ...nextChunk, v: 2 });
+    inject({ ...nextChunk, game: 'other-game' });
+    inject({ ...nextChunk, rulesetVersion: '2' });
+    inject({ ...nextChunk, changes: [{ tick: 12, seat: 1, input: { bad: true } }] });
+    inject({ ...nextChunk, changes: [{ tick: 13, seat: 1, input: { move: 1 } }] });
+    inject({ ...nextChunk, changes: [{ tick: 12, seat: 4, input: { move: 1 } }] });
+    inject({
+      ...nextChunk,
+      lastSeq: [
+        { seat: 0, seq: 0 },
+        { seat: 1, seq: 1 },
+      ],
+    });
+    inject({ ...nextChunk, lastSeq: [{ seat: 0, seq: 1 }] });
+    // Forged senders that are not the current host.
+    inject(nextChunk, 'stranger');
+    inject(nextChunk, GUEST_ID);
+    await settle(host, guest);
+    expect(guest.latestSnapshot).toMatchObject({ tick: 12, seq: 1 });
+    expect(guest.phase).toBe('active');
+
+    // The host's real next chunk is still accepted; forged data neither advanced nor poisoned the log.
+    expect(host.sendInput({ move: -1, jump: true })).toEqual({ ok: true, seq: 2 });
+    await settle(host, guest);
+    await host.advanceTicks(12);
+    await settle(host, guest);
+    expect(guest.latestSnapshot).toMatchObject({ tick: 24, seq: 2 });
+    expect(hub.transferHost(HOST_ID)).toBe(GUEST_ID);
+    await settle(host, guest);
+    expect(guest.phase).toBe('active');
+    expect(guest.isHost).toBe(true);
+    expect(guest.latestSnapshot?.tick).toBe(24);
+    expect(guest.latestSnapshot?.seq).toBe(2);
+    expect(host.phase).toBe('active');
+    expect(host.isHost).toBe(false);
+    expect(guestPort.sent.some((entry) => entry.type === 'replay_chunk')).toBe(false);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('stops the old host timer, starts the new host timer and cleans both up on dispose', async () => {
+    const scheduler = new FakeScheduler();
+    const setup = await setupRealDuel({ modifiers: { seconds: 3 }, autoTick: true, scheduler });
+    const { hub, hostPort, guestPort, host, guest } = setup;
+    expect(scheduler.activeCount).toBe(1);
+    expect(scheduler.intervals.values().next().value?.intervalMs).toBe(16);
+    scheduler.fire(200);
+    await settle(host, guest);
+    const beforeTransfer = host.latestSnapshot;
+    if (beforeTransfer === null) throw new Error('missing timer-driven snapshot');
+    expect(beforeTransfer.tick).toBeGreaterThanOrEqual(12);
+    expect(guest.latestSnapshot).toEqual(beforeTransfer);
+
+    expect(hub.transferHost(HOST_ID)).toBe(GUEST_ID);
+    await settle(host, guest);
+    expect(guest.isHost).toBe(true);
+    expect(host.isHost).toBe(false);
+    expect(guest.phase).toBe('active');
+    expect(host.phase).toBe('active');
+    expect(scheduler.activeCount).toBe(1);
+    const afterTransfer = guest.latestSnapshot;
+    scheduler.fire(200);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBeGreaterThan(afterTransfer?.tick ?? 0);
+    expect(guest.latestSnapshot?.seq).toBeGreaterThan(afterTransfer?.seq ?? 0);
+    expect(host.latestSnapshot).toEqual(guest.latestSnapshot);
+
+    guest.dispose();
+    expect(guestPort.listenerCount).toBe(0);
+    expect(guestPort.leftCalls).toBe(1);
+    expect(scheduler.activeCount).toBe(0);
+    // The demoted old host never stored replay chunks as a guest and cannot become host again.
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('replay_incomplete');
+    host.dispose();
+    expect(hostPort.listenerCount).toBe(0);
+    expect(scheduler.activeCount).toBe(0);
+  });
+
+  it('recovers a lost match_end from the finished confirmed snapshot after promotion', async () => {
+    const setup = await setupRealDuel({ modifiers: { seconds: 1 } });
+    const { hub, guestPort, hostRating, guestRating, host, guest } = setup;
+    expect(host.sendInput({ move: 1, fire: true, aimX: 900, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    expect(guest.sendInput({ move: -1, shield: true, aimX: 3200, aimY: 820 })).toEqual({ ok: true, seq: 1 });
+    await settle(host, guest);
+    hub.interceptRoute = (toId, _fromId, type, data) =>
+      toId === GUEST_ID && type === 'match_end' ? DROP_ROUTED_MESSAGE : data;
+    await advanceUntilFinished(host, [host, guest], 60, 10);
+    expect(host.phase).toBe('ended');
+    expect(host.matchEnd).not.toBeNull();
+    expect(guest.phase).toBe('active');
+    expect(guest.matchEnd).toBeNull();
+    const confirmed = guest.latestSnapshot;
+    if (confirmed === null) throw new Error('missing final confirmed snapshot');
+    expect(confirmed.snapshot.finished).toBe(true);
+    expect(confirmed.tick).toBe(host.matchEnd?.tick);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+
+    hub.interceptRoute = null;
+    hub.dropConnection(HOST_ID);
+    await settle(host, guest);
+    expect(guest.phase).toBe('ended');
+    expect(guest.isHost).toBe(true);
+    const end = guest.matchEnd;
+    if (end === null) throw new Error('missing recovered match_end');
+    expect(end).toEqual(host.matchEnd);
+    expect(end.tick).toBe(confirmed.tick);
+    expect(end.rating).not.toBeNull();
+    if (end.rating === null) throw new Error('missing recovered rating');
+    const expected = calculateRatedMatch(end.rating.input);
+    expect(guest.ratingResult?.status).toBe('applied');
+    if (guest.ratingResult?.status !== 'applied') throw new Error('expected recovered rating applied');
+    expect(guest.ratingResult).toMatchObject({
+      perspective: 'B',
+      delta: expected.b.delta,
+      newRating: expected.b.rating,
+      matchesPlayed: expected.b.matchesPlayed,
+    });
+    expect(guestRating.storage.snapshot()).toMatchObject({
+      rating: expected.b.rating,
+      pendingRatedMatch: null,
+      lastRatedMatchId: 'duel-match-1',
+    });
+    expect(hostRating.leaderboard.calls).toHaveLength(expected.a.delta === 0 ? 0 : 1);
+    expect(guestRating.leaderboard.calls).toHaveLength(expected.b.delta === 0 ? 0 : 1);
+    expect(guestPort.sent.filter((entry) => entry.type === 'match_end')).toEqual([
+      { type: 'match_end', data: end, to: 'others' },
+    ]);
+    host.dispose();
+    guest.dispose();
+  });
+
+  it('aborts with replay_incomplete after the replay log overflows the tick budget', async () => {
+    const setup = await setupDuel({
+      script: { finishAt: 50_000, score: [0, 0] },
+      snapshotEveryTicks: 18,
+    });
+    const { hostRating, guestRating, host, guest } = setup;
+    await startDuel(setup);
+    await host.advanceTicks(PLAYGAMA_MAX_REPLAY_TICKS + 18);
+    await settle(host, guest);
+    expect(guest.latestSnapshot?.tick).toBe(PLAYGAMA_MAX_REPLAY_TICKS + 18);
+    const pendingGuest = guestRating.storage.snapshot();
+    host.leave();
+    await settle(host, guest);
+    expect(host.phase).toBe('aborted');
+    expect(host.abortReason).toBe('local_left');
+    expect(guest.phase).toBe('aborted');
+    expect(guest.abortReason).toBe('replay_incomplete');
+    expect(guest.matchEnd).toBeNull();
+    expect(guest.ratingResult).toBeNull();
+    expect(guestRating.storage.snapshot()).toEqual(pendingGuest);
+    expect(guestRating.storage.saveCalls).toBe(1);
+    expect(guestRating.leaderboard.calls).toHaveLength(0);
+    expect(hostRating.leaderboard.calls).toHaveLength(0);
+    host.dispose();
+    guest.dispose();
   });
 
   it('delivers snapshots to unseated extra room members without letting them simulate or apply state', async () => {
