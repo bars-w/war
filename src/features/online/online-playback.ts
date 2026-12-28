@@ -180,6 +180,9 @@ export class OnlineMatchPlayback {
     if (this.phase !== 'live') return;
     const state = this.client.state;
     if (state.status !== 'in-match' || state.match === null) return;
+    // Transport recovery keeps the last authoritative projection on screen and
+    // sends no input until `match_resumed` clears the reconnect flag.
+    if (state.reconnecting === true) return;
 
     const aim = aimFromCommand(command);
     this.lastAim = aim;

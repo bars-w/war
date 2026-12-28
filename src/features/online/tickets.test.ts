@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HttpMatchTicketProvider,
+  HttpResumeTicketProvider,
   TicketError,
   createHttpMatchTicketProvider,
+  createHttpResumeTicketProvider,
   deriveWebSocketUrl,
   type TicketFetch,
   type TicketFetchInit,
@@ -310,6 +312,159 @@ describe('HttpMatchTicketProvider', () => {
           baseUrl: 'ftp://example.test',
           fetchImpl: fetch,
         }),
+    ).toThrow(TicketError);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+const RESUME_TICKET = 'resume-secret_abcdefghijklmnopqrstuvwxyz012345';
+const RESUME_BODY = {
+  ticket: RESUME_TICKET,
+  matchId: 'match-1',
+  seat: 1,
+  expiresAt: EXPIRES_AT,
+};
+
+describe('resume ticket providers', () => {
+  it('HttpMatchTicketProvider.createResumeTicket posts {} with bearer auth and parses exactly four fields', async () => {
+    const { fetch, calls } = fakeFetch(response(201, { ...RESUME_BODY, mode: 'duel', extra: 'ignored' }));
+    const provider = new HttpMatchTicketProvider({
+      baseUrl: 'https://war.example.test/',
+      fetchImpl: fetch,
+    });
+
+    const issued = await provider.createResumeTicket(SESSION_TOKEN);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://war.example.test/matches/resume-tickets');
+    expect(calls[0]?.init).toEqual({
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${SESSION_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(issued).toEqual(RESUME_BODY);
+    expect(issued).not.toHaveProperty('mode');
+    expect(JSON.stringify(issued)).not.toContain(SESSION_TOKEN);
+  });
+
+  it('supports a standalone HttpResumeTicketProvider and its factory', async () => {
+    for (const provider of [
+      new HttpResumeTicketProvider({
+        baseUrl: 'http://127.0.0.1:9000/api/',
+        fetchImpl: fakeFetch(response(201, RESUME_BODY)).fetch,
+      }),
+      createHttpResumeTicketProvider({
+        baseUrl: 'http://127.0.0.1:9000/api/',
+        fetchImpl: fakeFetch(response(201, RESUME_BODY)).fetch,
+      }),
+    ]) {
+      await expect(provider.createResumeTicket(SESSION_TOKEN)).resolves.toEqual(RESUME_BODY);
+    }
+    const { fetch, calls } = fakeFetch(response(201, RESUME_BODY));
+    const provider = createHttpResumeTicketProvider({ baseUrl: 'http://127.0.0.1:9000', fetchImpl: fetch });
+    expect(provider).toBeInstanceOf(HttpResumeTicketProvider);
+    expect(await provider.createResumeTicket(SESSION_TOKEN)).toEqual(RESUME_BODY);
+    expect(calls[0]?.url).toBe('http://127.0.0.1:9000/matches/resume-tickets');
+  });
+
+  it('maps 404 no_active_match, 401 unauthorized and 503 to typed secret-free errors', async () => {
+    const cases = [
+      [404, { error: 'no_active_match' }, 'no_active_match', false],
+      [401, { error: 'unauthorized' }, 'unauthorized', false],
+      [503, { error: 'tickets_unavailable' }, 'tickets_unavailable', true],
+      [503, { error: 'auth_unavailable' }, 'auth_unavailable', true],
+      [500, { error: 'internal_error' }, 'internal_error', true],
+    ] as const;
+    for (const [status, payload, code, retryable] of cases) {
+      for (const provider of [
+        new HttpMatchTicketProvider({
+          baseUrl: 'http://127.0.0.1:8787',
+          fetchImpl: fakeFetch(response(status, payload)).fetch,
+        }),
+        new HttpResumeTicketProvider({
+          baseUrl: 'http://127.0.0.1:8787',
+          fetchImpl: fakeFetch(response(status, payload)).fetch,
+        }),
+      ]) {
+        const error = await expectTicketError(provider.createResumeTicket(SESSION_TOKEN));
+        expect(error.code).toBe(code);
+        expect(error.status).toBe(status);
+        expect(error.retryable).toBe(retryable);
+        expect(error.message).toContain(String(status));
+        expect(error.message).not.toContain(SESSION_TOKEN);
+        expect(error.message).not.toContain(RESUME_TICKET);
+      }
+    }
+  });
+
+  it('maps rejecting fetches and request timeouts to retryable network_error without leaking details', async () => {
+    const rejecting: TicketFetch = () => Promise.reject(new Error(`offline token=${SESSION_TOKEN}`));
+    const provider = new HttpResumeTicketProvider({
+      baseUrl: 'http://127.0.0.1:8787',
+      fetchImpl: rejecting,
+    });
+    const error = await expectTicketError(provider.createResumeTicket(SESSION_TOKEN));
+    expect(error).toMatchObject({ code: 'network_error', status: null, retryable: true });
+    expect(error.message).not.toContain(SESSION_TOKEN);
+    expect(error.message).not.toContain('offline');
+
+    const hanging: TicketFetch = () => new Promise<TicketFetchResponse>(() => undefined);
+    const timed = new HttpMatchTicketProvider({
+      baseUrl: 'http://127.0.0.1:8787',
+      fetchImpl: hanging,
+      timeoutMs: 5,
+    });
+    const timeoutError = await expectTicketError(timed.createResumeTicket(SESSION_TOKEN));
+    expect(timeoutError).toMatchObject({ code: 'network_error', retryable: true });
+  });
+
+  it('rejects malformed success bodies as invalid_response', async () => {
+    const cases: TicketFetchResponse[] = [
+      response(201, null, '{"ticket":'),
+      response(201, []),
+      response(201, null),
+      response(201, { ...RESUME_BODY, ticket: '' }),
+      response(201, { ...RESUME_BODY, ticket: 42 }),
+      response(201, { ...RESUME_BODY, ticket: 'x'.repeat(257) }),
+      response(201, { ...RESUME_BODY, matchId: '' }),
+      response(201, { ...RESUME_BODY, matchId: 'bad id!' }),
+      response(201, { ...RESUME_BODY, matchId: 'm'.repeat(65) }),
+      response(201, { ...RESUME_BODY, matchId: 7 }),
+      response(201, { ...RESUME_BODY, seat: -1 }),
+      response(201, { ...RESUME_BODY, seat: 4 }),
+      response(201, { ...RESUME_BODY, seat: 1.5 }),
+      response(201, { ...RESUME_BODY, seat: '1' }),
+      response(201, { ...RESUME_BODY, expiresAt: 'tomorrow' }),
+      response(201, { ...RESUME_BODY, expiresAt: 123 }),
+    ];
+    for (const reply of cases) {
+      const provider = new HttpMatchTicketProvider({
+        baseUrl: 'http://127.0.0.1:8787',
+        fetchImpl: fakeFetch(reply).fetch,
+      });
+      const error = await expectTicketError(provider.createResumeTicket(SESSION_TOKEN));
+      expect(error.code).toBe('invalid_response');
+      expect(error.status).toBe(201);
+      expect(error.retryable).toBe(false);
+      expect(error.message).not.toContain(SESSION_TOKEN);
+      expect(error.message).not.toContain(RESUME_TICKET);
+    }
+  });
+
+  it('rejects missing tokens and invalid provider options without calling fetch', async () => {
+    const { fetch, calls } = fakeFetch(response(201, RESUME_BODY));
+    const provider = new HttpMatchTicketProvider({ baseUrl: 'http://127.0.0.1:8787', fetchImpl: fetch });
+    expect((await expectTicketError(provider.createResumeTicket(''))).code).toBe('missing_session_token');
+    expect((await expectTicketError(provider.createResumeTicket('   '))).code).toBe('missing_session_token');
+    expect(() => new HttpResumeTicketProvider({ baseUrl: 'ftp://example.test', fetchImpl: fetch })).toThrow(
+      TicketError,
+    );
+    expect(
+      () =>
+        new HttpResumeTicketProvider({ baseUrl: 'http://127.0.0.1:8787', fetchImpl: fetch, timeoutMs: -1 }),
     ).toThrow(TicketError);
     expect(calls).toHaveLength(0);
   });

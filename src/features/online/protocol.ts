@@ -159,6 +159,44 @@ export interface SnapshotMessage {
   readonly snapshot: KernelSnapshot;
 }
 
+/** Sent to other connected participants when a seat enters server-side disconnect grace. */
+export interface ParticipantDisconnectedMessage {
+  readonly type: 'participant_disconnected';
+  readonly playerId: string;
+  readonly seat: number;
+  readonly graceMs: number;
+  /** Absolute wall-clock deadline in epoch milliseconds (`Date.now() + graceMs` on the server). */
+  readonly reconnectDeadlineMs: number;
+}
+
+/** Sent to other connected participants when a disconnected seat resumes before grace expiry. */
+export interface ParticipantReconnectedMessage {
+  readonly type: 'participant_reconnected';
+  readonly playerId: string;
+  readonly seat: number;
+}
+
+/**
+ * First and only match re-attachment message sent to a socket authenticated with
+ * a resume ticket (no `welcome` is sent on that socket). `nextSeq` is the next
+ * input sequence this client must use for its seat (always 1 on the current server).
+ */
+export interface MatchResumedMessage {
+  readonly type: 'match_resumed';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly matchId: string;
+  readonly roomId: string;
+  readonly mode: MatchMode;
+  readonly seat: number;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  readonly tickRate: typeof MATCH_TICK_RATE;
+  readonly seats: readonly MatchSeat[];
+  readonly reconnected: true;
+  readonly nextSeq: number;
+  readonly snapshot: KernelSnapshot;
+}
+
 export interface MatchRatingDelta {
   readonly playerId: string;
   readonly ratingBefore: number;
@@ -244,6 +282,9 @@ export type ServerMessage =
   | SnapshotMessage
   | MatchEndMessage
   | MatchAbortedMessage
+  | ParticipantDisconnectedMessage
+  | ParticipantReconnectedMessage
+  | MatchResumedMessage
   | ErrorMessage
   | { readonly type: 'pong' }
   | { readonly type: 'room_left'; readonly roomId: string };
@@ -687,6 +728,71 @@ function decodeSnapshot(record: Readonly<Record<string, unknown>>): ServerMessag
   };
 }
 
+function readParticipantSeat(value: unknown): number | null {
+  if (!isIntegerInRange(value, 0, MAX_PLAYERS_BY_MODE.siege - 1)) return null;
+  return value;
+}
+
+function decodeParticipantDisconnected(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const playerId = record.playerId;
+  const seat = readParticipantSeat(record.seat);
+  const graceMs = record.graceMs;
+  const reconnectDeadlineMs = record.reconnectDeadlineMs;
+  if (!isNonEmptyString(playerId, 256) || seat === null) return null;
+  if (!isNonNegativeSafeInteger(graceMs) || !isNonNegativeSafeInteger(reconnectDeadlineMs)) return null;
+  return {
+    type: 'participant_disconnected',
+    playerId,
+    seat,
+    graceMs,
+    reconnectDeadlineMs,
+  };
+}
+
+function decodeParticipantReconnected(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const playerId = record.playerId;
+  const seat = readParticipantSeat(record.seat);
+  if (!isNonEmptyString(playerId, 256) || seat === null) return null;
+  return { type: 'participant_reconnected', playerId, seat };
+}
+
+function decodeMatchResumed(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const matchId = record.matchId;
+  const roomId = record.roomId;
+  const mode = record.mode;
+  const inputClass = record.inputClass;
+  const seat = record.seat;
+  const nextSeq = record.nextSeq;
+  if (record.protocolVersion !== MATCH_PROTOCOL_VERSION || record.tickRate !== MATCH_TICK_RATE) {
+    return null;
+  }
+  if (!isNonEmptyString(matchId, 256) || !isNonEmptyString(roomId, 256)) return null;
+  if (!isMatchMode(mode) || !isInputClass(inputClass)) return null;
+  if (record.rulesetVersion !== MATCH_RULESET_VERSION) return null;
+  const seats = readSeats(record.seats, mode);
+  if (seats === null) return null;
+  if (!isIntegerInRange(seat, 0, MAX_PLAYERS_BY_MODE[mode] - 1)) return null;
+  if (!seats.some((entry) => entry.seat === seat)) return null;
+  if (record.reconnected !== true || !isPositiveSafeInteger(nextSeq)) return null;
+  const snapshot = readKernelSnapshot(record.snapshot);
+  if (snapshot === null) return null;
+  return {
+    type: 'match_resumed',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    matchId,
+    roomId,
+    mode,
+    seat,
+    rulesetVersion: MATCH_RULESET_VERSION,
+    inputClass,
+    tickRate: MATCH_TICK_RATE,
+    seats,
+    reconnected: true,
+    nextSeq,
+    snapshot,
+  };
+}
+
 function decodeMatchEnd(record: Readonly<Record<string, unknown>>): ServerMessage | null {
   const roomId = record.roomId;
   const mode = record.mode;
@@ -763,6 +869,15 @@ export function decodeServerMessage(raw: string): DecodeServerMessageResult {
       break;
     case 'match_end':
       message = decodeMatchEnd(parsed);
+      break;
+    case 'participant_disconnected':
+      message = decodeParticipantDisconnected(parsed);
+      break;
+    case 'participant_reconnected':
+      message = decodeParticipantReconnected(parsed);
+      break;
+    case 'match_resumed':
+      message = decodeMatchResumed(parsed);
       break;
     case 'match_aborted': {
       const roomId = parsed.roomId;

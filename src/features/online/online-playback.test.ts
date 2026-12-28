@@ -665,4 +665,70 @@ describe('OnlineMatchPlayback', () => {
     explicitZero.dispose();
     playback.dispose();
   });
+
+  it('keeps the last snapshot while reconnecting, resumes on match_resumed data and fails only terminally', () => {
+    const fake = new FakePlaybackClient();
+    const first = snapshotMessage(MATCH, 3, 24, snapshotAt(24, 170, 4400));
+    fake.emitNext(liveState(first));
+    const playback = new OnlineMatchPlayback(fake);
+    expect(playback.status).toBe('live');
+    const beforeReconnect = playback.snapshot;
+    const sendsBefore = fake.sendCalls;
+
+    fake.emit({
+      reconnecting: true,
+      reconnectDeadlineAt: 11_000,
+      resumeAttempt: 1,
+      status: 'in-match',
+      snapshot: first,
+    });
+    expect(playback.status).toBe('live');
+    expect(playback.finished).toBe(false);
+    expect(playback.error).toBeNull();
+    expect(playback.snapshot).toBe(beforeReconnect);
+    expect(playback.snapshot.p.x).toBe(4400);
+    playback.step(STEP, { jump: true, K: { KeyD: true } });
+    expect(fake.sendCalls).toBe(sendsBefore);
+
+    const resumed = snapshotAt(36, 170, 4300);
+    fake.emit({
+      status: 'in-match',
+      snapshot: snapshotMessage(MATCH, 4, 36, resumed),
+      selfSeat: 1,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+    });
+    expect(playback.status).toBe('live');
+    expect(playback.finished).toBe(false);
+    expect(playback.snapshot.p.i).toBe(1);
+    expect(playback.snapshot.p.x).toBe(4300);
+    expect(playback.snapshot.t).toBe(resumed.time);
+    playback.step(STEP, { K: { KeyD: true } });
+    expect(fake.accepted).toHaveLength(1);
+    playback.dispose();
+
+    const failedClient = new FakePlaybackClient();
+    failedClient.emitNext(liveState(first));
+    const failed = new OnlineMatchPlayback(failedClient);
+    failedClient.emit({
+      reconnecting: true,
+      reconnectDeadlineAt: 11_000,
+      resumeAttempt: 2,
+      lastError: ERROR,
+    });
+    expect(failed.status).toBe('live');
+    failedClient.emit({
+      status: 'failed',
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      lastError: { ...ERROR, code: 'resume_timeout' },
+    });
+    expect(failed.status).toBe('failed');
+    expect(failed.error?.code).toBe('resume_timeout');
+    expect(failed.finished).toBe(false);
+    expect(failed.end).toBeNull();
+    failed.dispose();
+  });
 });

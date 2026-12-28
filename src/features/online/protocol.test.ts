@@ -10,7 +10,10 @@ import {
   encodeClientMessage,
   type ClientMessage,
   type MatchEndMessage,
+  type MatchResumedMessage,
   type MatchStartMessage,
+  type ParticipantDisconnectedMessage,
+  type ParticipantReconnectedMessage,
   type ServerMessage,
 } from './protocol';
 
@@ -100,6 +103,39 @@ const MATCH_END: MatchEndMessage = {
   },
 };
 
+const PARTICIPANT_DISCONNECTED: ParticipantDisconnectedMessage = {
+  type: 'participant_disconnected',
+  playerId: 'guest-b',
+  seat: 1,
+  graceMs: 10_000,
+  reconnectDeadlineMs: 1_797_000_000_000,
+};
+
+const PARTICIPANT_RECONNECTED: ParticipantReconnectedMessage = {
+  type: 'participant_reconnected',
+  playerId: 'guest-b',
+  seat: 1,
+};
+
+const MATCH_RESUMED: MatchResumedMessage = {
+  type: 'match_resumed',
+  protocolVersion: MATCH_PROTOCOL_VERSION,
+  matchId: 'match-1',
+  roomId: 'room-1',
+  mode: 'duel',
+  seat: 1,
+  rulesetVersion: MATCH_RULESET_VERSION,
+  inputClass: 'keyboard_mouse',
+  tickRate: MATCH_TICK_RATE,
+  seats: [
+    { playerId: 'guest-a', seat: 0 },
+    { playerId: 'guest-b', seat: 1 },
+  ],
+  reconnected: true,
+  nextSeq: 1,
+  snapshot: kernelSnapshot(42),
+};
+
 function serverFrames(): ServerMessage[] {
   return [
     { type: 'welcome', playerId: 'guest-a', connectionId: 'conn-1' },
@@ -134,6 +170,9 @@ function serverFrames(): ServerMessage[] {
     },
     MATCH_END,
     { type: 'match_aborted', roomId: 'room-1', reason: 'participant_left' },
+    PARTICIPANT_DISCONNECTED,
+    PARTICIPANT_RECONNECTED,
+    MATCH_RESUMED,
     { type: 'room_left', roomId: 'room-1' },
     { type: 'pong' },
     { type: 'error', code: 'room_full' },
@@ -565,6 +604,141 @@ describe('server message decoder', () => {
     expect(decoded.ok).toBe(true);
     if (decoded.ok && decoded.message.type === 'snapshot') {
       expect(decoded.message.snapshot.tick).toBe(24);
+    }
+  });
+
+  it('decodes the three reconnect messages with only their typed fields', () => {
+    const disconnected = decodeOk(JSON.stringify({ ...PARTICIPANT_DISCONNECTED, ticket: 'leak', extra: 1 }));
+    expect(disconnected).toEqual(PARTICIPANT_DISCONNECTED);
+    expect(disconnected).not.toHaveProperty('ticket');
+
+    const reconnected = decodeOk(JSON.stringify({ ...PARTICIPANT_RECONNECTED, extra: true }));
+    expect(reconnected).toEqual(PARTICIPANT_RECONNECTED);
+
+    const resumedNoisy = {
+      ...MATCH_RESUMED,
+      ticket: 'resume-secret',
+      extraTop: 1,
+      seats: MATCH_RESUMED.seats.map((seat) => ({ ...seat, extraSeat: true })),
+      snapshot: { ...MATCH_RESUMED.snapshot, extraSnapshotField: 'ignored' },
+    };
+    const resumed = decodeOk(JSON.stringify(resumedNoisy));
+    expect(resumed).toEqual(MATCH_RESUMED);
+    expect(resumed).not.toHaveProperty('ticket');
+    if (resumed.type === 'match_resumed') {
+      expect(resumed.snapshot).not.toHaveProperty('extraSnapshotField');
+    }
+  });
+
+  it('accepts siege match_resumed and participant events for human seats 0..3', () => {
+    const siegeResumed: MatchResumedMessage = {
+      ...MATCH_RESUMED,
+      mode: 'siege',
+      seats: [
+        { playerId: 'guest-a', seat: 0 },
+        { playerId: 'guest-b', seat: 1 },
+      ],
+      inputClass: 'touch',
+      seat: 0,
+      nextSeq: 7,
+    };
+    expect(decodeOk(JSON.stringify(siegeResumed))).toEqual(siegeResumed);
+    expect(decodeOk(JSON.stringify({ ...PARTICIPANT_RECONNECTED, playerId: 'guest-d', seat: 3 }))).toEqual({
+      ...PARTICIPANT_RECONNECTED,
+      playerId: 'guest-d',
+      seat: 3,
+    });
+  });
+
+  it('rejects malformed participant connection events', () => {
+    const baseDisconnected = PARTICIPANT_DISCONNECTED as unknown as Record<string, unknown>;
+    const baseReconnected = PARTICIPANT_RECONNECTED as unknown as Record<string, unknown>;
+    const invalid: Record<string, unknown>[] = [
+      { ...baseDisconnected, playerId: '' },
+      { ...baseDisconnected, playerId: 42 },
+      { ...baseDisconnected, playerId: 'x'.repeat(257) },
+      { ...baseDisconnected, seat: -1 },
+      { ...baseDisconnected, seat: 4 },
+      { ...baseDisconnected, seat: 1.5 },
+      { ...baseDisconnected, seat: '1' },
+      { ...baseDisconnected, graceMs: -1 },
+      { ...baseDisconnected, graceMs: Number.NaN },
+      { ...baseDisconnected, graceMs: '10000' },
+      { ...baseDisconnected, graceMs: 10.5 },
+      { ...baseDisconnected, reconnectDeadlineMs: -1 },
+      { ...baseDisconnected, reconnectDeadlineMs: Number.POSITIVE_INFINITY },
+      { ...baseDisconnected, reconnectDeadlineMs: null },
+      { type: 'participant_disconnected', playerId: 'guest-b', seat: 1 },
+      { ...baseReconnected, playerId: '' },
+      { ...baseReconnected, playerId: null },
+      { ...baseReconnected, seat: -1 },
+      { ...baseReconnected, seat: 4 },
+      { ...baseReconnected, seat: 0.5 },
+      { type: 'participant_reconnected', playerId: 'guest-b' },
+    ];
+    for (const frame of invalid) {
+      expect(decodeServerMessage(JSON.stringify(frame))).toEqual({
+        ok: false,
+        error: { code: 'invalid_message' },
+      });
+    }
+  });
+
+  it('rejects malformed match_resumed envelopes, seats, nextSeq and snapshot payloads', () => {
+    const base = MATCH_RESUMED as unknown as Record<string, unknown>;
+    const snapshot = MATCH_RESUMED.snapshot;
+    const invalid: Record<string, unknown>[] = [
+      { ...base, protocolVersion: 2 },
+      { ...base, tickRate: 120 },
+      { ...base, rulesetVersion: '2' },
+      { ...base, mode: 'survival' },
+      { ...base, inputClass: 'gamepad' },
+      { ...base, matchId: '' },
+      { ...base, matchId: 7 },
+      { ...base, roomId: '' },
+      { ...base, roomId: ['room-1'] },
+      { ...base, seats: undefined },
+      { ...base, seats: [] },
+      { ...base, seats: [{ playerId: 'guest-a', seat: 0 }] },
+      {
+        ...base,
+        seats: [
+          { playerId: 'guest-a', seat: 1 },
+          { playerId: 'guest-b', seat: 2 },
+        ],
+      },
+      {
+        ...base,
+        seats: [
+          { playerId: 'guest-a', seat: 0 },
+          { playerId: 'guest-b', seat: 0 },
+        ],
+      },
+      { ...base, seat: -1 },
+      { ...base, seat: 2 },
+      { ...base, seat: 0.5 },
+      { ...base, seat: '1' },
+      { ...base, reconnected: false },
+      { ...base, reconnected: undefined },
+      { ...base, nextSeq: 0 },
+      { ...base, nextSeq: -1 },
+      { ...base, nextSeq: 1.5 },
+      { ...base, nextSeq: '1' },
+      { ...base, nextSeq: undefined },
+      { ...base, snapshot: undefined },
+      { ...base, snapshot: {} },
+      { ...base, snapshot: [] },
+      { ...base, snapshot: { ...snapshot, fighters: null } },
+      { ...base, snapshot: { ...snapshot, control: 1 } },
+      { ...base, snapshot: { ...snapshot, tick: -1 } },
+      { ...base, snapshot: { ...snapshot, mode: null } },
+      { ...base, snapshot: { ...snapshot, score: [0, '0'] } },
+    ];
+    for (const frame of invalid) {
+      expect(decodeServerMessage(JSON.stringify(frame))).toEqual({
+        ok: false,
+        error: { code: 'invalid_message' },
+      });
     }
   });
 });

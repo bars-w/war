@@ -7,8 +7,10 @@
  */
 import {
   MATCH_RULESET_VERSION,
+  MAX_PLAYERS_BY_MODE,
   isInputClass,
   isMatchMode,
+  isRoomId,
   type InputClass,
   type MatchMode,
   type MatchRulesetVersion,
@@ -32,10 +34,30 @@ export interface MatchTicketProvider {
   issue(sessionToken: string, request: MatchTicketRequest): Promise<IssuedMatchTicket>;
 }
 
+/** Raw HTTP success body from `POST /matches/resume-tickets`, rebuilt without extra fields. */
+export interface ResumeTicket {
+  readonly ticket: string;
+  readonly matchId: string;
+  readonly seat: number;
+  /** Server ISO timestamp; resume tickets are short-lived (30 s) and single-use. */
+  readonly expiresAt: string;
+}
+
+/**
+ * Resume-ticket port. A provider may be supplied via
+ * `OnlineMatchClientOptions.resumeTicketProvider`, or the existing
+ * `HttpMatchTicketProvider` can be used directly because it implements both ports.
+ */
+export interface ResumeTicketProvider {
+  createResumeTicket(sessionToken: string): Promise<ResumeTicket>;
+}
+
 export interface TicketFetchInit {
   readonly method: 'POST';
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
+  /** Present only when an explicit request timeout was configured. */
+  readonly signal?: AbortSignal;
 }
 
 export interface TicketFetchResponse {
@@ -51,6 +73,7 @@ export type TicketHttpErrorCode =
   | 'bad_request'
   | 'invalid_json'
   | 'unauthorized'
+  | 'no_active_match'
   | 'payload_too_large'
   | 'unsupported_media_type'
   | 'tickets_unavailable'
@@ -69,6 +92,7 @@ const KNOWN_HTTP_ERROR_CODES: ReadonlySet<string> = new Set<TicketHttpErrorCode>
   'bad_request',
   'invalid_json',
   'unauthorized',
+  'no_active_match',
   'payload_too_large',
   'unsupported_media_type',
   'tickets_unavailable',
@@ -151,22 +175,138 @@ export interface HttpMatchTicketProviderOptions {
   readonly wsUrl?: string;
   /** Injected fetch implementation; defaults to the platform global at call time. */
   readonly fetchImpl?: TicketFetch;
+  /** Optional fetch timeout in ms; undefined/0 disables it (same behavior as lobby tickets). */
+  readonly timeoutMs?: number;
 }
 
-/** `POST {baseUrl}/matches/tickets` implementation with a strict response codec. */
-export class HttpMatchTicketProvider implements MatchTicketProvider {
+export type HttpResumeTicketProviderOptions = Omit<HttpMatchTicketProviderOptions, 'wsUrl'>;
+
+function readTimeoutMs(value: number | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new TicketError('invalid_request', null);
+  }
+  return value > 0 ? value : undefined;
+}
+
+async function postTicketJson(
+  endpoint: string,
+  sessionToken: string,
+  body: string,
+  fetchImpl: TicketFetch | undefined,
+  timeoutMs: number | undefined,
+): Promise<TicketFetchResponse> {
+  if (typeof sessionToken !== 'string' || sessionToken.trim().length === 0) {
+    throw new TicketError('missing_session_token', null);
+  }
+  const implementation: TicketFetch | undefined = fetchImpl ?? globalThis.fetch;
+  if (typeof implementation !== 'function') throw new TicketError('network_error', null);
+  const init: TicketFetchInit = {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      'Content-Type': 'application/json',
+    },
+    body,
+  };
+  try {
+    if (timeoutMs === undefined) return await implementation(endpoint, init);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new TicketError('network_error', null));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([implementation(endpoint, { ...init, signal: controller.signal }), timeout]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  } catch {
+    throw new TicketError('network_error', null);
+  }
+}
+
+async function readErrorResponse(response: TicketFetchResponse): Promise<TicketError> {
+  let errorCode: TicketHttpErrorCode | 'http_error';
+  try {
+    const body = await response.text();
+    errorCode = readErrorCodeFromPayload(JSON.parse(body) as unknown);
+  } catch {
+    errorCode = 'http_error';
+  }
+  return new TicketError(errorCode, response.status);
+}
+
+async function readSuccessJson(response: TicketFetchResponse): Promise<Record<string, unknown> | null> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+  return isRecord(parsed) ? parsed : null;
+}
+
+async function requestResumeTicket(
+  endpoint: string,
+  sessionToken: string,
+  fetchImpl: TicketFetch | undefined,
+  timeoutMs: number | undefined,
+): Promise<ResumeTicket> {
+  const response = await postTicketJson(endpoint, sessionToken, '{}', fetchImpl, timeoutMs);
+  if (!response.ok) throw await readErrorResponse(response);
+  const parsed = await readSuccessJson(response);
+  if (parsed === null) throw new TicketError('invalid_response', response.status);
+  const ticket = parsed.ticket;
+  const matchId = parsed.matchId;
+  const seat = parsed.seat;
+  const expiresAt = parsed.expiresAt;
+  if (
+    typeof ticket !== 'string' ||
+    ticket.length === 0 ||
+    ticket.length > 256 ||
+    typeof matchId !== 'string' ||
+    !isRoomId(matchId) ||
+    typeof seat !== 'number' ||
+    !Number.isSafeInteger(seat) ||
+    seat < 0 ||
+    seat >= MAX_PLAYERS_BY_MODE.siege ||
+    typeof expiresAt !== 'string' ||
+    !Number.isFinite(Date.parse(expiresAt))
+  ) {
+    throw new TicketError('invalid_response', response.status);
+  }
+  return { ticket, matchId, seat, expiresAt };
+}
+
+/** `POST {baseUrl}/matches/tickets` and `/matches/resume-tickets` with strict response codecs. */
+export class HttpMatchTicketProvider implements MatchTicketProvider, ResumeTicketProvider {
   readonly webSocketUrl: string;
   private readonly endpoint: string;
+  private readonly resumeEndpoint: string;
   private readonly fetchImpl: TicketFetch | undefined;
+  private readonly timeoutMs: number | undefined;
 
   constructor(options: HttpMatchTicketProviderOptions) {
     parseBaseUrl(options.baseUrl);
     if (options.wsUrl !== undefined && options.wsUrl.length === 0) {
       throw new TicketError('invalid_request', null);
     }
-    this.endpoint = `${options.baseUrl.replace(/\/+$/, '')}/matches/tickets`;
+    const base = options.baseUrl.replace(/\/+$/, '');
+    this.endpoint = `${base}/matches/tickets`;
+    this.resumeEndpoint = `${base}/matches/resume-tickets`;
     this.webSocketUrl = options.wsUrl ?? deriveWebSocketUrl(options.baseUrl);
     this.fetchImpl = options.fetchImpl;
+    this.timeoutMs = readTimeoutMs(options.timeoutMs);
   }
 
   async issue(sessionToken: string, request: MatchTicketRequest): Promise<IssuedMatchTicket> {
@@ -174,51 +314,15 @@ export class HttpMatchTicketProvider implements MatchTicketProvider {
       throw new TicketError('missing_session_token', null);
     }
     if (!validRequest(request)) throw new TicketError('invalid_request', null);
-    const fetchImpl: TicketFetch | undefined = this.fetchImpl ?? globalThis.fetch;
-    if (typeof fetchImpl !== 'function') throw new TicketError('network_error', null);
-
-    let response: TicketFetchResponse;
-    try {
-      response = await fetchImpl(this.endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          mode: request.mode,
-          rulesetVersion: MATCH_RULESET_VERSION,
-          inputClass: request.inputClass,
-        }),
-      });
-    } catch {
-      throw new TicketError('network_error', null);
-    }
-
-    if (!response.ok) {
-      let errorCode: TicketHttpErrorCode | 'http_error';
-      try {
-        const body = await response.text();
-        errorCode = readErrorCodeFromPayload(JSON.parse(body) as unknown);
-      } catch {
-        errorCode = 'http_error';
-      }
-      throw new TicketError(errorCode, response.status);
-    }
-
-    let text: string;
-    try {
-      text = await response.text();
-    } catch {
-      throw new TicketError('invalid_response', response.status);
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text) as unknown;
-    } catch {
-      throw new TicketError('invalid_response', response.status);
-    }
-    if (!isRecord(parsed)) throw new TicketError('invalid_response', response.status);
+    const body = JSON.stringify({
+      mode: request.mode,
+      rulesetVersion: MATCH_RULESET_VERSION,
+      inputClass: request.inputClass,
+    });
+    const response = await postTicketJson(this.endpoint, sessionToken, body, this.fetchImpl, this.timeoutMs);
+    if (!response.ok) throw await readErrorResponse(response);
+    const parsed = await readSuccessJson(response);
+    if (parsed === null) throw new TicketError('invalid_response', response.status);
     const ticket = parsed.ticket;
     const mode = parsed.mode;
     const rulesetVersion = parsed.rulesetVersion;
@@ -244,10 +348,38 @@ export class HttpMatchTicketProvider implements MatchTicketProvider {
       expiresAt,
     };
   }
+
+  createResumeTicket(sessionToken: string): Promise<ResumeTicket> {
+    return requestResumeTicket(this.resumeEndpoint, sessionToken, this.fetchImpl, this.timeoutMs);
+  }
+}
+
+/** Standalone `POST {baseUrl}/matches/resume-tickets` provider for explicit injection. */
+export class HttpResumeTicketProvider implements ResumeTicketProvider {
+  private readonly endpoint: string;
+  private readonly fetchImpl: TicketFetch | undefined;
+  private readonly timeoutMs: number | undefined;
+
+  constructor(options: HttpResumeTicketProviderOptions) {
+    parseBaseUrl(options.baseUrl);
+    this.endpoint = `${options.baseUrl.replace(/\/+$/, '')}/matches/resume-tickets`;
+    this.fetchImpl = options.fetchImpl;
+    this.timeoutMs = readTimeoutMs(options.timeoutMs);
+  }
+
+  createResumeTicket(sessionToken: string): Promise<ResumeTicket> {
+    return requestResumeTicket(this.endpoint, sessionToken, this.fetchImpl, this.timeoutMs);
+  }
 }
 
 export function createHttpMatchTicketProvider(
   options: HttpMatchTicketProviderOptions,
 ): HttpMatchTicketProvider {
   return new HttpMatchTicketProvider(options);
+}
+
+export function createHttpResumeTicketProvider(
+  options: HttpResumeTicketProviderOptions,
+): HttpResumeTicketProvider {
+  return new HttpResumeTicketProvider(options);
 }

@@ -3,16 +3,21 @@
  *
  * Flow: POST /matches/tickets -> WebSocket open -> auth as the first frame ->
  * welcome -> join -> set_ready -> match_start -> sendInput -> snapshot(s) ->
- * match_end. All platform specifics arrive through injected pure ports
- * (ticket provider, transport factory, clock and timer hooks).
+ * match_end. When an active match loses its socket unexpectedly, an optional
+ * bounded resume cycle requests `POST /matches/resume-tickets`, opens a fresh
+ * transport, authenticates with the resume ticket and waits for
+ * `match_resumed` before sending inputs again from `nextSeq`.
  *
- * This is deliberately a session/codec layer only: no prediction,
- * interpolation, automatic reconnect/resume or secret persistence. A new
- * explicit connect creates a fresh ticket/socket/session.
+ * All platform specifics arrive through injected pure ports (ticket providers,
+ * transport factory, clock and timer hooks). This is still a session/codec
+ * layer only: no prediction, interpolation or simulation. The session token is
+ * kept only in private instance memory for the lifetime of the session and is
+ * never exposed in state, listeners, errors or logs.
  */
 import type { SeatInput } from '../battle/kernel/match-kernel';
 import {
   MATCH_RULESET_VERSION,
+  MATCH_TICK_RATE,
   decodeServerMessage,
   encodeClientMessage,
   isInputClass,
@@ -27,7 +32,11 @@ import {
   type MatchEndRating,
   type MatchMode,
   type MatchReadyMessage,
+  type MatchResumedMessage,
+  type MatchSeat,
   type MatchStartMessage,
+  type ParticipantDisconnectedMessage,
+  type ParticipantReconnectedMessage,
   type RealtimeErrorCode,
   type RoomParticipant,
   type RoomStateMessage,
@@ -40,12 +49,16 @@ import {
   type IssuedMatchTicket,
   type MatchTicketProvider,
   type MatchTicketRequest,
+  type ResumeTicket,
+  type ResumeTicketProvider,
   type TicketFailureCode,
 } from './tickets';
 import type { OnlineTransport, OnlineTransportCloseEvent, OnlineTransportFactory } from './transport';
 
 export const DEFAULT_INPUT_INTERVAL_MS = 1000 / 30;
 export const DEFAULT_WELCOME_TIMEOUT_MS = 5000;
+export const DEFAULT_RESUME_TIMEOUT_MS = 10_000;
+export const DEFAULT_RESUME_RETRY_DELAYS_MS: readonly number[] = Object.freeze([150, 300, 600, 1000, 1500]);
 
 export interface OnlineTimerApi {
   setTimeout(callback: () => void, delayMs: number): unknown;
@@ -64,9 +77,25 @@ const DEFAULT_TIMERS: OnlineTimerApi = {
 export interface OnlineMatchClientOptions {
   readonly transportFactory: OnlineTransportFactory;
   readonly ticketProvider: MatchTicketProvider;
+  /**
+   * Resume-ticket source for automatic recovery. Defaults to `ticketProvider`
+   * when it implements `createResumeTicket` (e.g. `HttpMatchTicketProvider`).
+   */
+  readonly resumeTicketProvider?: ResumeTicketProvider;
+  /**
+   * Automatically resume an active match after an unexpected transport loss.
+   * Default true. With no resume-ticket provider available this falls back to
+   * the legacy terminal failure; explicitly passing `true` without a provider
+   * fails with `resume_unavailable` instead.
+   */
+  readonly autoResume?: boolean;
+  /** Overall deadline for one resume cycle in ms (injected clock/timers). Default 10000. */
+  readonly resumeTimeoutMs?: number;
+  /** Delays before consecutive resume retries; the last value repeats. Default [150,300,600,1000,1500]. */
+  readonly resumeRetryDelaysMs?: readonly number[];
   /** Injected clock for input throttling; defaults to Date.now. */
   readonly nowMs?: () => number;
-  /** Injected timer API for the welcome timeout; defaults to global setTimeout/clearTimeout. */
+  /** Injected timer API for welcome/resume timeouts and retries; defaults to global setTimeout/clearTimeout. */
   readonly timers?: OnlineTimerApi;
   /** Minimum milliseconds between sent input frames. Default 1000/30 (~30 Hz); 0 disables. */
   readonly inputIntervalMs?: number;
@@ -75,7 +104,7 @@ export interface OnlineMatchClientOptions {
 }
 
 export interface ConnectOptions {
-  /** Bearer session token from the caller's VK/Android guest session. Never stored in state. */
+  /** Bearer session token from the caller's VK/Android guest session. Kept only in private session memory. */
   readonly sessionToken: string;
   readonly mode: MatchMode;
   readonly inputClass: InputClass;
@@ -104,12 +133,16 @@ export type OnlineErrorSource = 'server' | 'client' | 'transport' | 'ticket';
 export type OnlineLocalErrorCode =
   | 'socket_error'
   | 'socket_closed'
+  | 'session_replaced'
   | 'disconnected'
   | 'already_connected'
   | 'unexpected_message'
   | 'transport_send_failed'
   | 'ticket_provider_failed'
-  | 'invalid_request';
+  | 'invalid_request'
+  | 'resume_failed'
+  | 'resume_timeout'
+  | 'resume_unavailable';
 
 export type OnlineClientErrorCode = RealtimeErrorCode | TicketFailureCode | OnlineLocalErrorCode;
 
@@ -157,6 +190,28 @@ export interface OnlineMatchState {
   readonly lastError: OnlineErrorInfo | null;
   readonly selfPlayerId: string | null;
   readonly selfSeat: number | null;
+  /**
+   * True while the active match lost its transport and the resume cycle is in
+   * progress. Always present on states emitted by OnlineMatchClient; optional
+   * on the type only so hand-written legacy fixtures keep compiling.
+   */
+  readonly reconnecting?: boolean;
+  /** Client-side wall-clock deadline (epoch ms from injected clock) for the current resume cycle. */
+  readonly reconnectDeadlineAt?: number | null;
+  /** 1-based number of the current/last resume attempt; 0 outside a resume cycle. */
+  readonly resumeAttempt?: number;
+  /** Players currently reported by the server as disconnected (grace/reconnecting). */
+  readonly disconnectedPlayerIds?: readonly string[];
+  /** Per-seat connection view for the active match, including server grace deadlines for peers. */
+  readonly participantConnections?: readonly ParticipantConnection[];
+}
+
+export interface ParticipantConnection {
+  readonly playerId: string;
+  readonly seat: number;
+  readonly connected: boolean;
+  readonly graceMs: number | null;
+  readonly reconnectDeadlineMs: number | null;
 }
 
 export type OnlineCommandRejectionReason =
@@ -204,6 +259,9 @@ function createErrorInfo(
   });
 }
 
+const NO_DISCONNECTED_PLAYERS: readonly string[] = Object.freeze([]);
+const NO_PARTICIPANT_CONNECTIONS: readonly ParticipantConnection[] = Object.freeze([]);
+
 function makeInitialState(
   status: OnlineMatchStatus = 'idle',
   lastError: OnlineErrorInfo | null = null,
@@ -219,6 +277,11 @@ function makeInitialState(
     lastError,
     selfPlayerId: null,
     selfSeat: null,
+    reconnecting: false,
+    reconnectDeadlineAt: null,
+    resumeAttempt: 0,
+    disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+    participantConnections: NO_PARTICIPANT_CONNECTIONS,
   });
 }
 
@@ -281,6 +344,30 @@ function freezeMatchAborted(message: MatchAbortedMessage): MatchAbortedMessage {
   return Object.freeze({ ...message });
 }
 
+function freezeParticipantConnections(
+  connections: readonly ParticipantConnection[],
+): readonly ParticipantConnection[] {
+  return Object.freeze(connections.map((connection) => Object.freeze({ ...connection })));
+}
+
+function connectionsFromSeats(seats: readonly MatchSeat[]): readonly ParticipantConnection[] {
+  return freezeParticipantConnections(
+    seats.map((seat) => ({
+      playerId: seat.playerId,
+      seat: seat.seat,
+      connected: true,
+      graceMs: null,
+      reconnectDeadlineMs: null,
+    })),
+  );
+}
+
+function disconnectedIdsFrom(connections: readonly ParticipantConnection[]): readonly string[] {
+  return Object.freeze(
+    connections.filter((connection) => !connection.connected).map((connection) => connection.playerId),
+  );
+}
+
 function isRoomStarting(room: RoomStateMessage): boolean {
   return (
     room.status === 'waiting' &&
@@ -312,16 +399,43 @@ interface PendingWelcome {
   readonly reject: (error: OnlineClientError) => void;
 }
 
-interface ClientSession {
-  transport: OnlineTransport | null;
+interface TransportLink {
+  readonly transport: OnlineTransport;
+  readonly purpose: 'lobby' | 'resume';
+  /** Set once `welcome` (lobby) or `match_resumed` (resume) was accepted for this link. */
+  resumed: boolean;
+  detached: boolean;
+  /** Single-use lobby/resume ticket waiting for the socket to open; cleared after auth send. */
+  authTicket: string | null;
   readonly unsubscribers: Array<() => void>;
+}
+
+interface ResumeCycle {
+  readonly deadlineAt: number;
+  timeoutHandle: { readonly handle: unknown } | null;
+  retryHandle: { readonly handle: unknown } | null;
+  retryIndex: number;
+  attempt: number;
+  attemptSerial: number;
+  attemptActive: boolean;
+}
+
+interface ClientSession {
+  /** Current authoritative or in-progress resume transport. */
+  link: TransportLink | null;
+  wsUrl: string;
+  /** Private memory only; cleared when the session ends. */
+  sessionToken: string | null;
+  mode: MatchMode;
+  inputClass: InputClass;
   welcomeTimer: { readonly handle: unknown } | null;
   pendingWelcome: PendingWelcome | null;
-  ticket: string | null;
   ticketScope: TicketScope | null;
   authenticated: boolean;
   joinPending: boolean;
   activeMatch: boolean;
+  leaveRequested: boolean;
+  resume: ResumeCycle | null;
   seq: number;
   lastInputSentAtMs: number | null;
 }
@@ -362,14 +476,40 @@ function validIssuedTicket(issued: unknown, options: ConnectOptions): issued is 
   );
 }
 
+function validResumeTicket(issued: unknown, matchId: string, seat: number | null): issued is ResumeTicket {
+  if (!isRecord(issued)) return false;
+  return (
+    typeof issued.ticket === 'string' &&
+    issued.ticket.length > 0 &&
+    issued.ticket.length <= 256 &&
+    issued.matchId === matchId &&
+    typeof issued.seat === 'number' &&
+    Number.isSafeInteger(issued.seat) &&
+    issued.seat >= 0 &&
+    (seat === null || issued.seat === seat) &&
+    typeof issued.expiresAt === 'string' &&
+    Number.isFinite(Date.parse(issued.expiresAt))
+  );
+}
+
+function isResumeTicketProvider(value: unknown): value is ResumeTicketProvider {
+  return isRecord(value) && typeof value.createResumeTicket === 'function';
+}
+
 /**
  * Stateful but UI-agnostic online session orchestrator. Create one per app,
  * inject platform ports, call connect(), then drive lobby/match commands.
- * Explicit reconnect after disconnect/dispose/failure creates a fresh session.
+ * Explicit connect after disconnect/dispose/failure creates a fresh session;
+ * active matches recover automatically through a bounded resume cycle.
  */
 export class OnlineMatchClient {
   private readonly transportFactory: OnlineTransportFactory;
   private readonly ticketProvider: MatchTicketProvider;
+  private readonly resumeTicketProvider: ResumeTicketProvider | null;
+  private readonly autoResume: boolean;
+  private readonly autoResumeExplicit: boolean;
+  private readonly resumeTimeoutMs: number;
+  private readonly resumeRetryDelaysMs: readonly number[];
   private readonly nowMs: () => number;
   private readonly timers: OnlineTimerApi;
   private readonly inputIntervalMs: number;
@@ -393,8 +533,38 @@ export class OnlineMatchClient {
     if (typeof options.ticketProvider !== 'object' || options.ticketProvider === null) {
       throw new TypeError('ticketProvider is required');
     }
+    if (options.autoResume !== undefined && typeof options.autoResume !== 'boolean') {
+      throw new TypeError('autoResume must be a boolean');
+    }
+    const resumeTimeoutMs = options.resumeTimeoutMs ?? DEFAULT_RESUME_TIMEOUT_MS;
+    if (!Number.isFinite(resumeTimeoutMs) || resumeTimeoutMs <= 0) {
+      throw new RangeError('resumeTimeoutMs must be a finite positive number');
+    }
+    const rawRetryDelays = options.resumeRetryDelaysMs ?? DEFAULT_RESUME_RETRY_DELAYS_MS;
+    if (!Array.isArray(rawRetryDelays) || rawRetryDelays.length === 0) {
+      throw new RangeError('resumeRetryDelaysMs must be a non-empty array');
+    }
+    const retryDelays: number[] = [];
+    for (const delay of rawRetryDelays) {
+      if (typeof delay !== 'number' || !Number.isFinite(delay) || delay < 0) {
+        throw new RangeError('resumeRetryDelaysMs must contain finite non-negative numbers');
+      }
+      retryDelays.push(delay);
+    }
+    const explicitResumeProvider = options.resumeTicketProvider;
+    if (explicitResumeProvider !== undefined && !isResumeTicketProvider(explicitResumeProvider)) {
+      throw new TypeError('resumeTicketProvider must implement createResumeTicket');
+    }
+    const inferredResumeProvider = isResumeTicketProvider(options.ticketProvider)
+      ? options.ticketProvider
+      : null;
     this.transportFactory = options.transportFactory;
     this.ticketProvider = options.ticketProvider;
+    this.resumeTicketProvider = explicitResumeProvider ?? inferredResumeProvider;
+    this.autoResume = options.autoResume !== false;
+    this.autoResumeExplicit = options.autoResume === true;
+    this.resumeTimeoutMs = resumeTimeoutMs;
+    this.resumeRetryDelaysMs = Object.freeze(retryDelays);
     this.nowMs = options.nowMs ?? (() => Date.now());
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.inputIntervalMs = inputIntervalMs;
@@ -440,7 +610,7 @@ export class OnlineMatchClient {
       this.notify();
       return Promise.reject(new OnlineClientError(invalid));
     }
-    const session = this.createSession();
+    const session = this.createSession(options);
     this.session = session;
     this.currentState = makeInitialState('ticketing');
     this.notify();
@@ -457,7 +627,7 @@ export class OnlineMatchClient {
    */
   join(options: JoinRoomOptions): OnlineCommandResult {
     const session = this.session;
-    if (session === null || !session.authenticated || session.transport === null) {
+    if (session === null || !session.authenticated || this.activeTransport(session) === null) {
       return { sent: false, reason: 'not_authenticated' };
     }
     const status = this.currentState.status;
@@ -499,7 +669,7 @@ export class OnlineMatchClient {
   /** Update ready state of the own participant while waiting in a room. */
   setReady(ready: boolean): OnlineCommandResult {
     const session = this.session;
-    if (session === null || !session.authenticated || session.transport === null) {
+    if (session === null || !session.authenticated || this.activeTransport(session) === null) {
       return { sent: false, reason: 'not_authenticated' };
     }
     const state = this.currentState;
@@ -519,28 +689,42 @@ export class OnlineMatchClient {
   /** Leave the current room (waiting lobby or active match); server acknowledges room_left. */
   leaveRoom(): OnlineCommandResult {
     const session = this.session;
-    if (session === null || !session.authenticated || session.transport === null) {
+    if (session === null || !session.authenticated) {
       return { sent: false, reason: 'not_authenticated' };
     }
     const state = this.currentState;
+    const reconnecting = state.reconnecting === true || session.resume !== null;
+    if (state.status === 'in-match' && reconnecting && this.activeTransport(session) === null) {
+      // Explicit leave during reconnect grace abandons recovery locally and
+      // ensures no further resume tickets/transports are opened.
+      session.leaveRequested = true;
+      session.activeMatch = false;
+      this.endLocalSession();
+      return { sent: false, reason: 'transport_not_open' };
+    }
     if (
       state.room === null ||
       (state.status !== 'lobby' && state.status !== 'starting' && state.status !== 'in-match')
     ) {
       return { sent: false, reason: 'not_in_room' };
     }
+    if (this.activeTransport(session) === null) {
+      return { sent: false, reason: 'transport_not_open' };
+    }
     if (!this.sendFrame(session, { type: 'leave' })) {
       return { sent: false, reason: 'transport_not_open' };
     }
     // Stop input immediately; the server may forfeit/abort before room_left arrives.
+    session.leaveRequested = true;
     session.activeMatch = false;
+    this.cancelResumeCycle(session);
     return { sent: true };
   }
 
   /** Application-level ping; server answers with pong. */
   ping(): OnlineCommandResult {
     const session = this.session;
-    if (session === null || !session.authenticated || session.transport === null) {
+    if (session === null || !session.authenticated) {
       return { sent: false, reason: 'not_authenticated' };
     }
     if (!this.sendFrame(session, { type: 'ping' })) {
@@ -551,21 +735,25 @@ export class OnlineMatchClient {
 
   /**
    * Send one SeatInput sample only while a match is active. Unknown fields
-   * (including seat/playerId) are stripped, `seq` starts at 1 per match and
-   * only advances on sent frames, and frames are limited to ~30 Hz by default.
+   * (including seat/playerId) are stripped, `seq` starts at 1 per match (or at
+   * `match_resumed.nextSeq` after recovery) and only advances on sent frames,
+   * and frames are limited to ~30 Hz by default. No input is sent while the
+   * match is reconnecting or before `match_resumed` arrives.
    */
   sendInput(input: SeatInput): SendInputResult {
     const session = this.session;
     if (
       session === null ||
       !session.authenticated ||
-      session.transport === null ||
       this.currentState.status !== 'in-match' ||
       !session.activeMatch ||
+      session.leaveRequested ||
       this.currentState.match === null
     ) {
       return { sent: false, reason: 'match_not_active' };
     }
+    const transport = this.activeTransport(session);
+    if (transport === null) return { sent: false, reason: 'transport_not_open' };
     const normalized = normalizeSeatInput(input);
     if (!normalized.ok) return { sent: false, reason: 'invalid_input' };
     const now = this.nowMs();
@@ -579,9 +767,7 @@ export class OnlineMatchClient {
     const nextSeq = session.seq + 1;
     let sent: boolean;
     try {
-      sent = session.transport.send(
-        encodeClientMessage({ type: 'input', seq: nextSeq, input: normalized.input }),
-      );
+      sent = transport.send(encodeClientMessage({ type: 'input', seq: nextSeq, input: normalized.input }));
     } catch {
       sent = false;
     }
@@ -606,20 +792,31 @@ export class OnlineMatchClient {
     this.endLocalSession();
   }
 
-  private createSession(): ClientSession {
+  private createSession(options: ConnectOptions): ClientSession {
     return {
-      transport: null,
-      unsubscribers: [],
+      link: null,
+      wsUrl: '',
+      sessionToken: options.sessionToken,
+      mode: options.mode,
+      inputClass: options.inputClass,
       welcomeTimer: null,
       pendingWelcome: null,
-      ticket: null,
       ticketScope: null,
       authenticated: false,
       joinPending: false,
       activeMatch: false,
+      leaveRequested: false,
+      resume: null,
       seq: 0,
       lastInputSentAtMs: null,
     };
+  }
+
+  private activeTransport(session: ClientSession): OnlineTransport | null {
+    const link = session.link;
+    if (link === null || link.detached) return null;
+    if (link.purpose === 'resume' && !link.resumed) return null;
+    return link.transport;
   }
 
   private notify(): void {
@@ -659,7 +856,6 @@ export class OnlineMatchClient {
       );
       return;
     }
-    session.ticket = issued.ticket;
     session.ticketScope = { mode: issued.mode, inputClass: issued.inputClass };
 
     let url: string;
@@ -674,7 +870,9 @@ export class OnlineMatchClient {
       return;
     }
 
+    session.wsUrl = url;
     this.updateState({ status: 'connecting' });
+    if (this.session !== session) return;
     let transport: OnlineTransport;
     try {
       transport = this.transportFactory(url);
@@ -695,15 +893,16 @@ export class OnlineMatchClient {
       }
       return;
     }
-    session.transport = transport;
-    try {
-      session.unsubscribers.push(
-        transport.onOpen(() => this.handleOpen(session)),
-        transport.onMessage((raw) => this.handleMessage(session, raw)),
-        transport.onClose((event) => this.handleTransportClose(session, event)),
-        transport.onError(() => this.handleTransportError(session)),
-      );
-    } catch {
+    const link: TransportLink = {
+      transport,
+      purpose: 'lobby',
+      resumed: false,
+      detached: false,
+      authTicket: issued.ticket,
+      unsubscribers: [],
+    };
+    session.link = link;
+    if (!this.attachLink(session, link)) {
       this.failSession(
         session,
         createErrorInfo('socket_error', 'transport', 'WebSocket transport could not be attached', {
@@ -713,9 +912,71 @@ export class OnlineMatchClient {
     }
   }
 
-  private handleOpen(session: ClientSession): void {
-    if (this.session !== session || this.currentState.status !== 'connecting') return;
+  private attachLink(session: ClientSession, link: TransportLink): boolean {
+    try {
+      link.unsubscribers.push(
+        link.transport.onOpen(() => this.handleOpen(session, link)),
+        link.transport.onMessage((raw) => this.handleMessage(session, link, raw)),
+        link.transport.onClose((event) => this.handleTransportClose(session, link, event)),
+        link.transport.onError(() => this.handleTransportError(session, link)),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private detachLink(session: ClientSession, link: TransportLink): void {
+    if (link.detached) return;
+    link.detached = true;
+    if (session.link === link) session.link = null;
+    link.authTicket = null;
+    const unsubscribers = link.unsubscribers.splice(0);
+    for (const unsubscribe of unsubscribers) {
+      try {
+        unsubscribe();
+      } catch {
+        // Best-effort listener cleanup.
+      }
+    }
+    try {
+      link.transport.dispose();
+    } catch {
+      // A broken transport must not prevent state cleanup.
+    }
+  }
+
+  private handleOpen(session: ClientSession, link: TransportLink): void {
+    if (this.session !== session || session.link !== link || link.detached) return;
+    const ticket = link.authTicket;
+    link.authTicket = null;
+    if (link.purpose === 'resume') {
+      if (link.resumed) return;
+      let sent: boolean;
+      try {
+        sent = ticket !== null && link.transport.send(encodeClientMessage({ type: 'auth', ticket }));
+      } catch {
+        sent = false;
+      }
+      if (!sent) {
+        this.resumeAttemptFailed(
+          session,
+          link,
+          createErrorInfo(
+            'transport_send_failed',
+            'transport',
+            'Failed to send resume authentication frame',
+            {
+              retryable: true,
+            },
+          ),
+        );
+      }
+      return;
+    }
+    if (this.currentState.status !== 'connecting') return;
     this.updateState({ status: 'authenticating' });
+    if (this.session !== session || session.link !== link || link.detached) return;
     if (this.welcomeTimeoutMs > 0) {
       session.welcomeTimer = {
         handle: this.timers.setTimeout(() => {
@@ -724,14 +985,9 @@ export class OnlineMatchClient {
         }, this.welcomeTimeoutMs),
       };
     }
-    const ticket = session.ticket;
-    session.ticket = null;
     let sent: boolean;
     try {
-      sent =
-        ticket !== null &&
-        session.transport !== null &&
-        session.transport.send(encodeClientMessage({ type: 'auth', ticket }));
+      sent = ticket !== null && link.transport.send(encodeClientMessage({ type: 'auth', ticket }));
     } catch {
       sent = false;
     }
@@ -755,30 +1011,67 @@ export class OnlineMatchClient {
     );
   }
 
-  private handleMessage(session: ClientSession, raw: string): void {
-    if (this.session !== session) return;
+  private handleMessage(session: ClientSession, link: TransportLink, raw: string): void {
+    if (this.session !== session || session.link !== link || link.detached) return;
+    const resuming = link.purpose === 'resume' && !link.resumed;
     const decoded = decodeServerMessage(raw);
     if (!decoded.ok) {
-      this.failSession(
-        session,
-        createErrorInfo(decoded.error.code, 'server', `Invalid server message (${decoded.error.code})`),
+      const info = createErrorInfo(
+        decoded.error.code,
+        'server',
+        `Invalid server message (${decoded.error.code})`,
       );
+      if (resuming && session.resume !== null) {
+        this.resumeFailed(session, session.resume, info.message, 'server');
+      } else {
+        this.failSession(session, info);
+      }
       return;
     }
     try {
-      this.applyServerMessage(session, decoded.message);
+      this.applyServerMessage(session, link, decoded.message);
     } catch {
-      this.failSession(
-        session,
-        createErrorInfo('unexpected_message', 'client', 'Failed to process server message'),
-      );
+      if (resuming && session.resume !== null) {
+        this.resumeFailed(session, session.resume, 'failed to process server message');
+      } else {
+        this.failSession(
+          session,
+          createErrorInfo('unexpected_message', 'client', 'Failed to process server message'),
+        );
+      }
     }
   }
 
-  private applyServerMessage(session: ClientSession, message: ServerMessage): void {
+  private applyServerMessage(session: ClientSession, link: TransportLink, message: ServerMessage): void {
+    if (link.purpose === 'resume' && !link.resumed) {
+      if (message.type === 'match_resumed') {
+        this.handleMatchResumed(session, link, message);
+        return;
+      }
+      if (message.type === 'match_end' && session.resume !== null) {
+        link.resumed = true;
+        this.handleMatchEnd(session, message);
+        return;
+      }
+      if (message.type === 'match_aborted' && session.resume !== null) {
+        link.resumed = true;
+        this.handleMatchAborted(session, message);
+        return;
+      }
+      if (message.type === 'error') {
+        this.handleResumeServerError(session, link, message);
+        return;
+      }
+      if (message.type === 'pong') return;
+      const resume = session.resume;
+      if (resume !== null) {
+        this.resumeFailed(session, resume, `unexpected server message: ${message.type}`, 'server');
+      }
+      return;
+    }
     switch (message.type) {
       case 'welcome':
-        this.handleWelcome(session, message);
+        this.handleWelcome(session, link, message);
         break;
       case 'room_state':
         this.handleRoomState(session, message);
@@ -798,6 +1091,15 @@ export class OnlineMatchClient {
       case 'match_aborted':
         this.handleMatchAborted(session, message);
         break;
+      case 'participant_disconnected':
+        this.handleParticipantDisconnected(session, message);
+        break;
+      case 'participant_reconnected':
+        this.handleParticipantReconnected(session, message);
+        break;
+      case 'match_resumed':
+        this.handleMatchResumed(session, link, message);
+        break;
       case 'room_left':
         this.handleRoomLeft(session, message);
         break;
@@ -815,12 +1117,13 @@ export class OnlineMatchClient {
     });
   }
 
-  private handleWelcome(session: ClientSession, message: WelcomeMessage): void {
+  private handleWelcome(session: ClientSession, link: TransportLink, message: WelcomeMessage): void {
     if (this.currentState.status !== 'authenticating' || session.authenticated) {
       this.recordUnexpected(message.type);
       return;
     }
     session.authenticated = true;
+    link.resumed = true;
     if (session.welcomeTimer !== null) {
       const timer = session.welcomeTimer;
       session.welcomeTimer = null;
@@ -870,6 +1173,11 @@ export class OnlineMatchClient {
             matchEnd: null,
             matchAborted: null,
             selfSeat: null,
+            reconnecting: false,
+            reconnectDeadlineAt: null,
+            resumeAttempt: 0,
+            disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+            participantConnections: NO_PARTICIPANT_CONNECTIONS,
           }
         : {}),
     });
@@ -925,6 +1233,8 @@ export class OnlineMatchClient {
     }
     session.joinPending = false;
     session.activeMatch = true;
+    session.leaveRequested = false;
+    this.cancelResumeCycle(session);
     session.seq = 0;
     session.lastInputSentAtMs = null;
     this.updateState({
@@ -935,6 +1245,11 @@ export class OnlineMatchClient {
       matchEnd: null,
       matchAborted: null,
       selfSeat: ownSeat.seat,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: connectionsFromSeats(frozen.seats),
     });
   }
 
@@ -976,11 +1291,17 @@ export class OnlineMatchClient {
     }
     session.activeMatch = false;
     session.joinPending = false;
+    this.cancelResumeCycle(session);
     this.updateState({
       status: 'ended',
       room: null,
       matchEnd: freezeMatchEnd(message),
       matchAborted: null,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: NO_PARTICIPANT_CONNECTIONS,
     });
   }
 
@@ -999,10 +1320,16 @@ export class OnlineMatchClient {
     }
     session.activeMatch = false;
     session.joinPending = false;
+    this.cancelResumeCycle(session);
     this.updateState({
       status: 'ended',
       room: null,
       matchAborted: freezeMatchAborted(message),
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: NO_PARTICIPANT_CONNECTIONS,
     });
   }
 
@@ -1014,6 +1341,7 @@ export class OnlineMatchClient {
     }
     session.activeMatch = false;
     session.joinPending = false;
+    this.cancelResumeCycle(session);
     this.updateState({
       status: 'lobby',
       room: null,
@@ -1022,6 +1350,11 @@ export class OnlineMatchClient {
       matchEnd: null,
       matchAborted: null,
       selfSeat: null,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: NO_PARTICIPANT_CONNECTIONS,
     });
   }
 
@@ -1035,34 +1368,492 @@ export class OnlineMatchClient {
     this.updateState({ lastError: info });
   }
 
-  private handleTransportError(session: ClientSession): void {
+  private handleParticipantDisconnected(
+    session: ClientSession,
+    message: ParticipantDisconnectedMessage,
+  ): void {
+    const state = this.currentState;
+    const match = state.match;
+    if (
+      !session.authenticated ||
+      state.status !== 'in-match' ||
+      !session.activeMatch ||
+      match === null ||
+      !match.seats.some((seat) => seat.playerId === message.playerId && seat.seat === message.seat)
+    ) {
+      this.recordUnexpected(message.type);
+      return;
+    }
+    const current = state.participantConnections ?? connectionsFromSeats(match.seats);
+    const base = current.length === match.seats.length ? current : connectionsFromSeats(match.seats);
+    const connections = freezeParticipantConnections(
+      base.map((connection) =>
+        connection.playerId === message.playerId && connection.seat === message.seat
+          ? {
+              ...connection,
+              connected: false,
+              graceMs: message.graceMs,
+              reconnectDeadlineMs: message.reconnectDeadlineMs,
+            }
+          : connection,
+      ),
+    );
+    this.updateState({
+      participantConnections: connections,
+      disconnectedPlayerIds: disconnectedIdsFrom(connections),
+    });
+  }
+
+  private handleParticipantReconnected(session: ClientSession, message: ParticipantReconnectedMessage): void {
+    const state = this.currentState;
+    const match = state.match;
+    if (
+      !session.authenticated ||
+      state.status !== 'in-match' ||
+      !session.activeMatch ||
+      match === null ||
+      !match.seats.some((seat) => seat.playerId === message.playerId && seat.seat === message.seat)
+    ) {
+      this.recordUnexpected(message.type);
+      return;
+    }
+    const current = state.participantConnections ?? connectionsFromSeats(match.seats);
+    const base = current.length === match.seats.length ? current : connectionsFromSeats(match.seats);
+    const connections = freezeParticipantConnections(
+      base.map((connection) =>
+        connection.playerId === message.playerId && connection.seat === message.seat
+          ? {
+              ...connection,
+              connected: true,
+              graceMs: null,
+              reconnectDeadlineMs: null,
+            }
+          : connection,
+      ),
+    );
+    this.updateState({
+      participantConnections: connections,
+      disconnectedPlayerIds: disconnectedIdsFrom(connections),
+    });
+  }
+
+  private handleMatchResumed(
+    session: ClientSession,
+    link: TransportLink,
+    message: MatchResumedMessage,
+  ): void {
+    const resume = session.resume;
+    if (link.purpose !== 'resume' || link.resumed || resume === null) {
+      this.recordUnexpected(message.type);
+      return;
+    }
+    const state = this.currentState;
+    const currentMatch = state.match;
+    const selfId = state.selfPlayerId;
+    if (state.status !== 'in-match' || !session.activeMatch || currentMatch === null || selfId === null) {
+      this.resumeFailed(session, resume, 'no active match to restore');
+      return;
+    }
+    const ownSeat = message.seats.find((seat) => seat.playerId === selfId);
+    if (message.matchId !== currentMatch.matchId || ownSeat === undefined || ownSeat.seat !== message.seat) {
+      this.resumeFailed(session, resume, 'resumed match does not match the active seat');
+      return;
+    }
+    const resumedMatch = freezeMatchStart({
+      type: 'match_start',
+      protocolVersion: message.protocolVersion,
+      roomId: message.roomId,
+      matchId: message.matchId,
+      mode: message.mode,
+      rulesetVersion: message.rulesetVersion,
+      inputClass: message.inputClass,
+      tickRate: message.tickRate,
+      seats: message.seats,
+      participants: currentMatch.participants,
+    });
+    const previousSnapshot = state.snapshot;
+    // `match_resumed` has no global snapshot seq/serverTimeMs; keep the last known
+    // positive snapshot seq so the next regular snapshot (whose global seq keeps
+    // increasing across resume) still passes the monotonic check.
+    const resumedSnapshot = freezeSnapshot({
+      type: 'snapshot',
+      protocolVersion: message.protocolVersion,
+      roomId: message.roomId,
+      matchId: message.matchId,
+      seq: previousSnapshot !== null ? previousSnapshot.seq : 0,
+      tick: message.snapshot.tick,
+      serverTimeMs: Math.round((message.snapshot.tick * 1000) / MATCH_TICK_RATE),
+      snapshot: message.snapshot,
+    });
+    link.resumed = true;
+    session.authenticated = true;
+    session.activeMatch = true;
+    session.joinPending = false;
+    session.leaveRequested = false;
+    session.mode = message.mode;
+    session.inputClass = message.inputClass;
+    session.ticketScope = { mode: message.mode, inputClass: message.inputClass };
+    session.seq = message.nextSeq - 1;
+    session.lastInputSentAtMs = null;
+    this.cancelResumeCycle(session);
+    this.updateState({
+      status: 'in-match',
+      room: state.room !== null && state.room.roomId === message.roomId ? state.room : null,
+      match: resumedMatch,
+      snapshot: resumedSnapshot,
+      selfSeat: message.seat,
+      lastError: null,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: connectionsFromSeats(message.seats),
+    });
+  }
+
+  private handleResumeServerError(session: ClientSession, link: TransportLink, message: ErrorMessage): void {
+    const resume = session.resume;
+    if (resume === null) return;
+    if (message.code === 'internal_error' || message.code === 'too_many_connections') {
+      this.resumeAttemptFailed(
+        session,
+        link,
+        createErrorInfo(message.code, 'server', `Server error: ${message.code}`, {
+          retryable: true,
+        }),
+      );
+      return;
+    }
+    this.resumeFailed(session, resume, `server rejected resume (${message.code})`, 'server');
+  }
+
+  private handleTransportError(session: ClientSession, link: TransportLink): void {
+    if (this.session !== session || session.link !== link || link.detached) return;
+    const info = createErrorInfo('socket_error', 'transport', 'WebSocket transport error', {
+      retryable: true,
+    });
+    if (link.purpose === 'resume' && !link.resumed) {
+      this.resumeAttemptFailed(session, link, info);
+      return;
+    }
+    this.handleActiveTransportLost(session, link, info);
+  }
+
+  private handleTransportClose(
+    session: ClientSession,
+    link: TransportLink,
+    event: OnlineTransportCloseEvent,
+  ): void {
+    if (this.session !== session || session.link !== link || link.detached) return;
+    const code = Number.isFinite(event.code) ? event.code : 1006;
+    const reason = typeof event.reason === 'string' ? event.reason.slice(0, 123) : '';
+    const info = createErrorInfo('socket_closed', 'transport', `WebSocket closed (code ${code})`, {
+      closeCode: code,
+      closeReason: reason,
+      retryable: true,
+    });
+    if (link.purpose === 'resume' && !link.resumed) {
+      const resume = session.resume;
+      if (code === 4001 && resume !== null) {
+        this.resumeFailed(session, resume, 'session replaced by another connection', 'transport', {
+          closeCode: 4001,
+          closeReason: reason,
+          retryable: false,
+        });
+      } else {
+        this.resumeAttemptFailed(session, link, info);
+      }
+      return;
+    }
+    this.handleActiveTransportLost(session, link, info);
+  }
+
+  private handleActiveTransportLost(
+    session: ClientSession,
+    link: TransportLink,
+    info: OnlineErrorInfo,
+  ): void {
+    this.detachLink(session, link);
+    const state = this.currentState;
+    const activeMatch =
+      session.activeMatch && state.status === 'in-match' && state.match !== null && !session.leaveRequested;
+    if (!activeMatch) {
+      this.failSession(session, info);
+      return;
+    }
+    if (info.closeCode === 4001) {
+      this.failSession(
+        session,
+        createErrorInfo('session_replaced', 'transport', 'Session replaced by another connection', {
+          closeCode: 4001,
+          closeReason: info.closeReason,
+          retryable: false,
+        }),
+      );
+      return;
+    }
+    if (!this.autoResume) {
+      this.failSession(session, info);
+      return;
+    }
+    if (this.resumeTicketProvider === null) {
+      if (this.autoResumeExplicit) {
+        this.failSession(
+          session,
+          createErrorInfo(
+            'resume_unavailable',
+            'client',
+            'Automatic resume is unavailable: no resume ticket provider configured',
+          ),
+        );
+      } else {
+        this.failSession(session, info);
+      }
+      return;
+    }
+    this.startReconnect(session);
+  }
+
+  private startReconnect(session: ClientSession): void {
+    if (this.session !== session || session.resume !== null) return;
+    const deadlineAt = this.nowMs() + this.resumeTimeoutMs;
+    const resume: ResumeCycle = {
+      deadlineAt,
+      timeoutHandle: null,
+      retryHandle: null,
+      retryIndex: 0,
+      attempt: 0,
+      attemptSerial: 0,
+      attemptActive: false,
+    };
+    session.resume = resume;
+    resume.timeoutHandle = {
+      handle: this.timers.setTimeout(() => {
+        resume.timeoutHandle = null;
+        this.handleResumeTimeout(session, resume);
+      }, this.resumeTimeoutMs),
+    };
+    this.beginResumeAttempt(session, resume, true);
+  }
+
+  private beginResumeAttempt(session: ClientSession, resume: ResumeCycle, initial = false): void {
+    if (!this.resumeCycleActive(session, resume)) return;
+    if (session.link !== null) this.detachLink(session, session.link);
+    resume.attempt += 1;
+    const serial = resume.attemptSerial + 1;
+    resume.attemptSerial = serial;
+    resume.attemptActive = true;
+    const attempt = resume.attempt;
+    this.updateState(
+      initial
+        ? { reconnecting: true, reconnectDeadlineAt: resume.deadlineAt, resumeAttempt: attempt }
+        : { resumeAttempt: attempt },
+    );
+    if (!this.isResumeAttemptCurrent(session, resume, serial)) return;
+    const provider = this.resumeTicketProvider;
+    if (provider === null) {
+      this.failResume(
+        session,
+        resume,
+        createErrorInfo(
+          'resume_unavailable',
+          'client',
+          'Automatic resume is unavailable: no resume ticket provider configured',
+        ),
+      );
+      return;
+    }
+    const token = session.sessionToken;
+    if (token === null) {
+      this.resumeFailed(session, resume, 'session credentials are no longer available');
+      return;
+    }
+    void this.runResumeTicketRequest(session, resume, serial, provider, token);
+  }
+
+  private async runResumeTicketRequest(
+    session: ClientSession,
+    resume: ResumeCycle,
+    serial: number,
+    provider: ResumeTicketProvider,
+    token: string,
+  ): Promise<void> {
+    let ticket: ResumeTicket;
+    try {
+      ticket = await provider.createResumeTicket(token);
+    } catch (error) {
+      if (!this.isResumeAttemptCurrent(session, resume, serial)) return;
+      resume.attemptActive = false;
+      const info = ticketFailureInfo(error);
+      if (!info.retryable) {
+        this.failResume(session, resume, info);
+        return;
+      }
+      this.scheduleResumeRetry(session, resume);
+      return;
+    }
+    if (!this.isResumeAttemptCurrent(session, resume, serial)) return;
+    this.handleResumeTicket(session, resume, serial, ticket);
+  }
+
+  private handleResumeTicket(
+    session: ClientSession,
+    resume: ResumeCycle,
+    serial: number,
+    ticket: ResumeTicket,
+  ): void {
+    if (!this.isResumeAttemptCurrent(session, resume, serial)) return;
+    const state = this.currentState;
+    const match = state.match;
+    if (match === null || !validResumeTicket(ticket, match.matchId, state.selfSeat)) {
+      this.failResume(
+        session,
+        resume,
+        createErrorInfo('invalid_response', 'ticket', 'Resume ticket provider returned an invalid ticket'),
+      );
+      return;
+    }
+    let transport: OnlineTransport;
+    try {
+      transport = this.transportFactory(session.wsUrl);
+    } catch {
+      this.resumeAttemptFailed(
+        session,
+        null,
+        createErrorInfo('socket_error', 'transport', 'WebSocket transport unavailable', {
+          retryable: true,
+        }),
+      );
+      return;
+    }
+    if (!this.isResumeAttemptCurrent(session, resume, serial)) {
+      try {
+        transport.dispose();
+      } catch {
+        // Cancelled while the factory returned; nothing to surface.
+      }
+      return;
+    }
+    const link: TransportLink = {
+      transport,
+      purpose: 'resume',
+      resumed: false,
+      detached: false,
+      authTicket: ticket.ticket,
+      unsubscribers: [],
+    };
+    session.link = link;
+    if (!this.attachLink(session, link)) {
+      this.resumeAttemptFailed(
+        session,
+        link,
+        createErrorInfo('socket_error', 'transport', 'WebSocket transport could not be attached', {
+          retryable: true,
+        }),
+      );
+    }
+  }
+
+  private resumeAttemptFailed(
+    session: ClientSession,
+    link: TransportLink | null,
+    info: OnlineErrorInfo,
+  ): void {
     if (this.session !== session) return;
-    this.failSession(
+    const resume = session.resume;
+    if (link !== null) this.detachLink(session, link);
+    if (resume === null || session.resume !== resume || !resume.attemptActive) return;
+    resume.attemptActive = false;
+    if (!info.retryable) {
+      this.failResume(session, resume, info);
+      return;
+    }
+    this.scheduleResumeRetry(session, resume);
+  }
+
+  private scheduleResumeRetry(session: ClientSession, resume: ResumeCycle): void {
+    if (!this.resumeCycleActive(session, resume) || resume.retryHandle !== null) return;
+    const delays = this.resumeRetryDelaysMs;
+    const index = Math.min(resume.retryIndex, delays.length - 1);
+    const delay = delays[index] ?? 0;
+    resume.retryIndex += 1;
+    resume.attemptActive = false;
+    resume.retryHandle = {
+      handle: this.timers.setTimeout(() => {
+        resume.retryHandle = null;
+        if (!this.resumeCycleActive(session, resume)) return;
+        this.beginResumeAttempt(session, resume);
+      }, delay),
+    };
+  }
+
+  private handleResumeTimeout(session: ClientSession, resume: ResumeCycle): void {
+    if (!this.resumeCycleActive(session, resume)) return;
+    this.failResume(
       session,
-      createErrorInfo('socket_error', 'transport', 'WebSocket transport error', {
-        retryable: true,
-      }),
+      resume,
+      createErrorInfo('resume_timeout', 'client', 'Timed out resuming the active match'),
     );
   }
 
-  private handleTransportClose(session: ClientSession, event: OnlineTransportCloseEvent): void {
-    if (this.session !== session) return;
-    const code = Number.isFinite(event.code) ? event.code : 1006;
-    const reason = typeof event.reason === 'string' ? event.reason.slice(0, 123) : '';
-    this.failSession(
+  private resumeCycleActive(session: ClientSession, resume: ResumeCycle): boolean {
+    return this.session === session && session.resume === resume;
+  }
+
+  private isResumeAttemptCurrent(session: ClientSession, resume: ResumeCycle, serial: number): boolean {
+    return this.resumeCycleActive(session, resume) && resume.attemptActive && resume.attemptSerial === serial;
+  }
+
+  private failResume(session: ClientSession, resume: ResumeCycle, info: OnlineErrorInfo): void {
+    if (!this.resumeCycleActive(session, resume)) return;
+    this.failSession(session, info);
+  }
+
+  private resumeFailed(
+    session: ClientSession,
+    resume: ResumeCycle,
+    detail: string,
+    source: OnlineErrorSource = 'client',
+    extras: ErrorExtras = {},
+  ): void {
+    this.failResume(
       session,
-      createErrorInfo('socket_closed', 'transport', `WebSocket closed (code ${code})`, {
-        closeCode: code,
-        closeReason: reason,
-        retryable: true,
-      }),
+      resume,
+      createErrorInfo('resume_failed', source, `Resume failed: ${detail}`, extras),
     );
+  }
+
+  private cancelResumeCycle(session: ClientSession): void {
+    const resume = session.resume;
+    if (resume === null) return;
+    session.resume = null;
+    resume.attemptActive = false;
+    resume.attemptSerial += 1;
+    if (resume.timeoutHandle !== null) {
+      const handle = resume.timeoutHandle.handle;
+      resume.timeoutHandle = null;
+      try {
+        this.timers.clearTimeout(handle);
+      } catch {
+        // Best-effort timer cleanup.
+      }
+    }
+    if (resume.retryHandle !== null) {
+      const handle = resume.retryHandle.handle;
+      resume.retryHandle = null;
+      try {
+        this.timers.clearTimeout(handle);
+      } catch {
+        // Best-effort timer cleanup.
+      }
+    }
   }
 
   private sendFrame(session: ClientSession, message: Parameters<typeof encodeClientMessage>[0]): boolean {
-    if (session.transport === null) return false;
+    const transport = this.activeTransport(session);
+    if (transport === null) return false;
     try {
-      return session.transport.send(encodeClientMessage(message));
+      return transport.send(encodeClientMessage(message));
     } catch {
       return false;
     }
@@ -1072,7 +1863,9 @@ export class OnlineMatchClient {
     session.activeMatch = false;
     session.joinPending = false;
     session.authenticated = false;
-    session.ticket = null;
+    session.leaveRequested = false;
+    session.sessionToken = null;
+    this.cancelResumeCycle(session);
     if (session.welcomeTimer !== null) {
       const timer = session.welcomeTimer;
       session.welcomeTimer = null;
@@ -1082,23 +1875,11 @@ export class OnlineMatchClient {
         // Best-effort timer cleanup.
       }
     }
-    const unsubscribers = session.unsubscribers.splice(0);
-    for (const unsubscribe of unsubscribers) {
-      try {
-        unsubscribe();
-      } catch {
-        // Best-effort listener cleanup.
-      }
-    }
-    const transport = session.transport;
-    session.transport = null;
-    if (transport !== null) {
-      try {
-        transport.dispose();
-      } catch {
-        // A broken transport must not prevent state cleanup.
-      }
-    }
+    if (session.link !== null) this.detachLink(session, session.link);
+    session.ticketScope = null;
+    session.wsUrl = '';
+    session.seq = 0;
+    session.lastInputSentAtMs = null;
   }
 
   private failSession(session: ClientSession, info: OnlineErrorInfo): void {
@@ -1107,7 +1888,15 @@ export class OnlineMatchClient {
     const pending = session.pendingWelcome;
     session.pendingWelcome = null;
     this.cleanupSession(session);
-    this.updateState({ status: 'failed', lastError: info });
+    this.updateState({
+      status: 'failed',
+      lastError: info,
+      reconnecting: false,
+      reconnectDeadlineAt: null,
+      resumeAttempt: 0,
+      disconnectedPlayerIds: NO_DISCONNECTED_PLAYERS,
+      participantConnections: NO_PARTICIPANT_CONNECTIONS,
+    });
     if (pending !== null) pending.reject(new OnlineClientError(info));
   }
 
