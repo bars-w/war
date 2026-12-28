@@ -1,6 +1,7 @@
 import type { Loadout } from '../../data/data';
 import type { GearSelection } from '../arsenal/equipment';
 import type { CombatBonus, GameMode, TrialRun } from '../battle/match/model';
+import type { CampaignProgress } from '../campaign/campaign.types';
 import type { TrialRecords } from '../battle/modes/trial';
 import type { CareerPreset, RoleState } from '../roster/classes';
 import type { TrainingResistances } from '../roster/schools';
@@ -224,6 +225,7 @@ export interface PlayerProfileV4 {
   presets: Array<CareerPreset | null>;
   history: MatchReport[];
   trials: TrialRecords;
+  campaign: CampaignProgress;
   classXP: number[];
   training: number[][];
   meta?: CareerMetaV1;

@@ -63,7 +63,9 @@ test('time trial starts its timer on input, pauses with trial-specific dialog an
   // Real keyboard input moves the fighter and starts the trial clock.
   await page.keyboard.down('KeyD');
   try {
-    await page.waitForTimeout(1200);
+    // Give the 180 Hz accumulator enough wall time under software WebGL/headless
+    // frame clamping to clear the 250 ms assertion below.
+    await page.waitForTimeout(1800);
   } finally {
     await page.keyboard.up('KeyD');
   }
@@ -75,7 +77,7 @@ test('time trial starts its timer on input, pauses with trial-specific dialog an
   await expect(page.locator('#modalTitle')).toHaveText('Забег на паузе');
   const timerAfterInput = ((await timer.textContent()) ?? '').trim();
   const elapsedMs = trialMilliseconds(timerAfterInput);
-  expect(elapsedMs, 'timer value after 1.2s of movement: ' + timerAfterInput).toBeGreaterThanOrEqual(250);
+  expect(elapsedMs, 'timer value after 1.8s of movement: ' + timerAfterInput).toBeGreaterThanOrEqual(250);
   expect(elapsedMs, 'timer must reflect real elapsed trial time: ' + timerAfterInput).toBeLessThan(10_000);
   const pausedAfterInput = await hudSnapshot(page);
   await page.waitForTimeout(250);

@@ -8,7 +8,7 @@ export interface CameraTarget extends Positioned {
 
 export function follow(view: View, p: CameraTarget, dt: number, mx: number, my: number, zoom?: number): void {
   const W = p.level?.width ?? defaultWidth;
-  const target = cl(zoom ?? 1.83, 1, 2.65),
+  const target = cl(zoom ?? 2.05, 1, 2.65),
     scale = view.zoom;
   view.zoom += (target - scale) * (1 - Math.exp(-7 * dt));
   const w = 1280 / view.zoom,

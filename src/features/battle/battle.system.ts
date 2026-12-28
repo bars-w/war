@@ -4,6 +4,7 @@ import type {
   CombatBonus,
   GameMode,
   Match,
+  MatchModifiers,
   MatchCommand,
   MatchHistoryEntry,
   MatchState,
@@ -63,6 +64,7 @@ export interface BattleSetup {
   readonly levelId?: unknown;
   readonly history?: readonly MatchHistoryEntry[];
   readonly course?: TrialCourse | null;
+  readonly modifiers?: MatchModifiers;
 }
 
 export interface BattleServices {
@@ -137,6 +139,7 @@ export function createBattleSystem(setup: BattleSetup, services: BattleServices)
     setup.history,
     setup.course ?? null,
     services.environment,
+    setup.modifiers,
   );
   let disposed = false;
   return {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 /** Production smoke. No test bridge: only visible DOM, network and native APIs. */
 async function ready(page: Page): Promise<void> {
@@ -12,6 +13,7 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
 }
 
 function trackErrors(page: Page): string[] {

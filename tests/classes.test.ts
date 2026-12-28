@@ -209,7 +209,13 @@ test('medic counts effective team repairs once and never rewards overheal or sel
   source.armor = ally.armor = 0;
   ally.snare = 2;
   source.delay = 2;
-  tick(m, 1, { shield: true, mx: 1100, my: 392 });
+  // Aim in screen space using the live camera transform so camera tuning does
+  // not invalidate this gameplay-only repair assertion.
+  const aim = {
+    mx: (ally.x - m.state.X) * m.state.zoom,
+    my: (ally.y - 34 - m.state.Y) * m.state.zoom,
+  };
+  tick(m, 1, { shield: true, ...aim });
   assert.equal(ally.armor, 0);
   tick(m, 20);
   near(ally.armor, 102);

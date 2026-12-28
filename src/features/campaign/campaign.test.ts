@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CAMPAIGN_ENTRY_SCENE,
+  campaignComplete,
+  campaignIntroScene,
+  campaignProgressLabel,
+  completeCampaignMission,
+  emptyCampaignProgress,
+  getCampaignMission,
+  markCampaignScene,
+  nextCampaignMission,
+  sanitizeCampaign,
+} from './campaign';
+import { CAMPAIGN_MISSIONS } from './campaign.data';
+import { freshProfile, restore } from '../career/career';
+import { CareerStore } from '../career/career.store';
+import type { CareerStorage } from '../career/career.store';
+
+class Memory implements CareerStorage {
+  private readonly data = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.data.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.data.set(key, value);
+  }
+}
+
+describe('campaign progression', () => {
+  it('defines four ordered authored missions with explicit rules and presentation', () => {
+    expect(CAMPAIGN_MISSIONS.map((m) => m.id)).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.index)).toEqual([1, 2, 3, 4]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.mode)).toEqual(['domination', 'artifact', 'survival', 'crystal']);
+    for (const mission of CAMPAIGN_MISSIONS) {
+      expect(mission.levelId).toBe('ridge');
+      expect(mission.opening.length).toBeGreaterThanOrEqual(2);
+      expect(mission.lessons.length).toBeGreaterThanOrEqual(1);
+      expect(mission.radio.length).toBeGreaterThanOrEqual(3);
+      expect(mission.debrief.victoryTitle.length).toBeGreaterThan(3);
+      expect(mission.rules.seconds).toBeGreaterThan(0);
+    }
+    expect(CAMPAIGN_MISSIONS[0]?.rules.limit).toBe(300);
+    expect(CAMPAIGN_MISSIONS[1]?.rules.limit).toBe(40);
+    expect(CAMPAIGN_MISSIONS[3]?.rules.limit).toBe(60);
+  });
+
+  it('completes only the next mission, exactly once and in order', () => {
+    let p = emptyCampaignProgress();
+    expect(nextCampaignMission(p)?.id).toBe('first-watch');
+    expect(campaignProgressLabel(p)).toBe('СМЕНА 01 / 04');
+    expect(completeCampaignMission(p, 'breach')).toBeNull();
+    const next = completeCampaignMission(p, 'first-watch');
+    expect(next?.completed).toEqual(['first-watch']);
+    p = next ?? p;
+    expect(nextCampaignMission(p)?.id).toBe('breach');
+    expect(completeCampaignMission(p, 'first-watch')).toBeNull();
+    p = completeCampaignMission(p, 'breach') ?? p;
+    p = completeCampaignMission(p, 'colossus') ?? p;
+    expect(campaignComplete(p)).toBe(false);
+    expect(nextCampaignMission(p)?.id).toBe('quiet-hour');
+    p = completeCampaignMission(p, 'quiet-hour') ?? p;
+    expect(campaignComplete(p)).toBe(true);
+    expect(nextCampaignMission(p)).toBeNull();
+    expect(campaignProgressLabel(p)).toBe('ВСЕ СМЕНЫ ПРОЙДЕНЫ');
+    expect(completeCampaignMission(p, 'quiet-hour')).toBeNull();
+  });
+
+  it('sanitizes untrusted progress: sequential prefix only, known seen scenes only', () => {
+    expect(sanitizeCampaign(null)).toEqual(emptyCampaignProgress());
+    expect(
+      sanitizeCampaign({
+        version: 99,
+        completed: ['colossus', 'breach', 'breach'],
+        seen: ['first-watch:intro', 'bogus:intro', 'breach:intro', 42],
+      }),
+    ).toEqual({
+      version: 1,
+      completed: [],
+      seen: ['first-watch:intro', 'breach:intro'],
+    });
+    expect(sanitizeCampaign({ completed: ['first-watch', 'colossus'] }).completed).toEqual(['first-watch']);
+    expect(getCampaignMission('unknown')).toBeUndefined();
+  });
+
+  it('tracks opening scenes as one-time flags', () => {
+    const mission = CAMPAIGN_MISSIONS[0];
+    if (!mission) throw new Error('missing mission');
+    const scene = campaignIntroScene(mission);
+    const p = markCampaignScene(emptyCampaignProgress(), scene);
+    expect(p?.seen).toEqual(['first-watch:intro']);
+    expect(p && markCampaignScene(p, scene)).toBeNull();
+    expect(markCampaignScene(emptyCampaignProgress(), 'unknown:intro')).toBeNull();
+    const withEntry = markCampaignScene(emptyCampaignProgress(), CAMPAIGN_ENTRY_SCENE);
+    expect(withEntry?.seen).toEqual(['sector07:entry']);
+    expect(withEntry && markCampaignScene(withEntry, CAMPAIGN_ENTRY_SCENE)).toBeNull();
+  });
+});
+
+describe('campaign profile persistence', () => {
+  it('restores campaign defaults for legacy v4 profiles without the field', () => {
+    const raw = structuredClone(freshProfile());
+    delete (raw as Partial<typeof raw>).campaign;
+    expect(restore(raw, Date.now()).campaign).toEqual(emptyCampaignProgress());
+    expect(freshProfile().campaign).toEqual(emptyCampaignProgress());
+  });
+
+  it('preserves only valid campaign progress across import', () => {
+    const raw = freshProfile();
+    raw.campaign = {
+      version: 1,
+      completed: ['first-watch'],
+      seen: ['first-watch:intro', 'unknown:intro'],
+    };
+    const restored = restore(raw, Date.now());
+    expect(restored.campaign.completed).toEqual(['first-watch']);
+    expect(restored.campaign.seen).toEqual(['first-watch:intro']);
+  });
+
+  it('store commands persist progress, update the frozen view, and survive reload', () => {
+    const storage = new Memory();
+    const store = new CareerStore(storage, { now: () => 1_800_000_000_000, random: () => 0.5 });
+    expect(store.view.campaign.completed).toEqual([]);
+    expect(store.markCampaignScene('first-watch:intro')).toBe(true);
+    expect(store.view.campaign.seen).toEqual(['first-watch:intro']);
+    expect(store.completeCampaignMission('breach')).toBe(false);
+    expect(store.view.campaign.completed).toEqual([]);
+    expect(store.completeCampaignMission('first-watch')).toBe(true);
+    expect(store.view.campaign.completed).toEqual(['first-watch']);
+    expect(store.completeCampaignMission('first-watch')).toBe(false);
+    expect(store.markCampaignScene('first-watch:intro')).toBe(false);
+
+    const saved = JSON.parse(storage.getItem('sector07.career.v14') ?? '{}') as {
+      campaign?: unknown;
+    };
+    expect(saved.campaign).toEqual({
+      version: 1,
+      completed: ['first-watch'],
+      seen: ['first-watch:intro'],
+    });
+
+    const reloaded = new CareerStore(storage, { now: () => 1_800_000_000_000, random: () => 0.5 });
+    expect(reloaded.view.campaign.completed).toEqual(['first-watch']);
+    expect(reloaded.view.campaign.seen).toEqual(['first-watch:intro']);
+  });
+});

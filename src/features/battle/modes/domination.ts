@@ -178,8 +178,9 @@ export function updateControl(
   score: number[],
   dt: number,
   notify?: (point: ControlPoint) => void,
+  limit: number | undefined = rules[DOMINATION].limit ?? Infinity,
 ): boolean {
-  const limit = rules[DOMINATION].limit ?? Infinity;
+  const cap = limit ?? rules[DOMINATION].limit ?? Infinity;
   for (const z of control.points) {
     z.pulse = Math.max(0, z.pulse - dt);
     z.occupied.fill(0);
@@ -215,12 +216,12 @@ export function updateControl(
       const ticks = Math.floor(z.credit + 1e-9);
       if (ticks > 0) {
         z.credit = Math.max(0, z.credit - ticks);
-        score[z.owner] = Math.min(limit, (score[z.owner] ?? 0) + ticks);
+        score[z.owner] = Math.min(cap, (score[z.owner] ?? 0) + ticks);
       }
     }
   }
   // Score all three sites before deciding, including simultaneous wins.
-  return Math.max(...score) >= limit;
+  return Math.max(...score) >= cap;
 }
 
 // Give one wing to a flanker and keep a fighter in the central lane. A teammate

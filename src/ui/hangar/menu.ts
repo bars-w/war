@@ -3,6 +3,8 @@ import { bindModes, formatMode } from './modes';
 import { bindInventory } from '../inventory/dialogs';
 import { bindTransfer, downloadCorruptSave, downloadProfile } from '../settings/transfer';
 import { metaViews } from './meta-ui';
+import { campaignViews } from './campaign-ui';
+import { requireCampaignMission } from '../../features/campaign/campaign';
 import { accountRank, heroRank, crateCount, daily, weekly } from '../../features/career/meta';
 import { training } from './training';
 import { reports } from './reports';
@@ -25,7 +27,15 @@ import { rules } from '../../features/battle/modes/domination';
 import { FREE, roles, roleInfo, allowed } from '../../features/roster/classes';
 import { required } from '../../features/battle/match/model';
 import type { GameMode, MatchState, TrialRun } from '../../features/battle/match/model';
-import type { HangarActions, HangarDeps, HangarUI, ShopState } from '../components/ui.types';
+import type { CampaignMission } from '../../features/campaign/campaign.types';
+import type {
+  HangarActions,
+  HangarDeps,
+  HangarUI,
+  PauseCampaignContext,
+  PlayHandler,
+  ShopState,
+} from '../components/ui.types';
 
 const portrait: readonly string[] = slots.map(studioImage);
 const pages: readonly string[] = [
@@ -74,6 +84,11 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   let disposed = false;
   let storageNoticeDismissed = false;
   let unbindCareer: (() => void) | undefined;
+  let campaignAttempt: CampaignMission | null = null;
+  const launch: PlayHandler = (kind, missionId) => {
+    campaignAttempt = kind === 'campaign' && missionId ? requireCampaignMission(missionId) : null;
+    play(kind, missionId);
+  };
   const panel = $('body');
   const shopState: ShopState = { category: 0, tryDye: null };
   const actions: HangarActions = {
@@ -89,7 +104,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     switchTab,
     toast,
     portrait,
-    play,
+    play: launch,
     shopState,
     showReport: (r) => reports(actions).report(r, false),
     previewDye(id) {
@@ -99,6 +114,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     },
   };
   const meta = metaViews(actions);
+  const campaigns = campaignViews(actions);
 
   const inspect = (): void => {
     const active = $('base').classList.toggle('inspecting');
@@ -238,7 +254,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         getLevel(p.levelId).name +
         '</b><p>' +
         rule.detail +
-        '</p><p>Режим и карта внизу ангара. Для старта нажмите «В бой» или Enter.</p></section></div>' +
+        '</p><p>«Начать смену» или Enter — сюжетный брифинг. «Свободный бой» — выбранные режим и карта.</p></section></div>' +
         '<h3>Управление в бою</h3>' +
         hints,
     );
@@ -490,7 +506,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     );
     show(false);
   };
-  $('go').onclick = () => play();
+  $('go').onclick = () => launch();
   $('sound').onclick = audio;
   const transfer = bindTransfer({
     platform,
@@ -592,6 +608,21 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     }
     refresh();
   };
+  const shakeToggle = document.getElementById('shake');
+  if (shakeToggle instanceof HTMLInputElement) {
+    try {
+      shakeToggle.checked = platform.storage.getItem('sector07.shake') !== 'off';
+    } catch {
+      shakeToggle.checked = true;
+    }
+    shakeToggle.onchange = () => {
+      try {
+        platform.storage.setItem('sector07.shake', shakeToggle.checked ? 'on' : 'off');
+      } catch {
+        /* The current-session toggle still applies if storage is unavailable. */
+      }
+    };
+  }
   for (const [j, el] of [...$('sidearms').children].entries()) {
     if (!(el instanceof HTMLElement)) continue;
     el.title = 'Выбрать слот ' + (j + 1);
@@ -649,6 +680,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   function refresh(): void {
     const p = career.view;
     syncStorage();
+    campaigns.drawLauncher();
     $('dyePreview').hidden = shopState.tryDye === null;
     if (shopState.tryDye !== null) $('dyePreview').textContent = 'Примерка · Вернуться в магазин';
     queueMicrotask(onPreview);
@@ -802,17 +834,34 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     if (tab === 1) training(actions);
     meta.draw(tab);
   }
-  function pause(trial: TrialRun | null): void {
+  function pause(trial: TrialRun | null, campaign?: PauseCampaignContext): void {
     const p = career.view;
+    const radioLog =
+      campaign?.log && campaign.log.length
+        ? '<details class="pause-log"><summary>Журнал эфира · ' +
+          campaign.log.length +
+          '</summary>' +
+          campaign.log.map((line) => '<p><b>' + line.speaker + '</b>' + line.text + '</p>').join('') +
+          '</details>'
+        : '';
     $('menu').hidden = false;
     $('base').hidden = true;
     pop(
       'pause',
-      trial ? 'Забег на паузе' : 'Пауза',
+      campaign ? 'Смена на паузе' : trial ? 'Забег на паузе' : 'Пауза',
       trial
         ? `<p>Пройдите точки по порядку. Текущее время\u3000<b>${timeLabel(Math.round(trial.elapsed * 1000))}</b></p>
       <div class="guide"><kbd>A / D</kbd> Бег\u3000<kbd>Пробел</kbd> Прыжок\u3000<kbd>S</kbd> Пригнуться</div><p>Удерживайте M для просмотра карты. Нажмите T во время забега, чтобы начать заново.</p>`
-        : hints +
+        : campaign
+          ? '<div class="campaign-pause"><p><b>' +
+            campaign.title +
+            '</b></p><p>' +
+            campaign.goal +
+            '</p>' +
+            hints +
+            radioLog +
+            '<p class="guide">Выход до завершения смены не сохраняет её прохождение. Награды за бой не начисляются.</p></div>'
+          : hints +
             '<p>' +
             rules[p.gameType].detail +
             '</p>' +
@@ -820,7 +869,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     );
     panel.append(
       button('resume', 'Продолжить', resume, 'primary'),
-      button('leave', trial ? 'В ангар' : 'Выйти из матча', leave),
+      button('leave', campaign ? 'Выйти из смены' : trial ? 'В ангар' : 'Выйти из матча', leave),
     );
   }
   // A mouse click should not consume the next Enter shortcut.
@@ -841,10 +890,12 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
   syncStorage();
   switchTab(0);
   syncPersistenceDialog(true);
+  campaigns.maybeShowEntry();
   return {
     hide,
     pause,
     lobby() {
+      campaignAttempt = null;
       close();
       $('menu').hidden = false;
       switchTab(0);
@@ -858,7 +909,18 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         trialReport(state);
         return;
       }
+      const mission = campaignAttempt;
+      campaignAttempt = null;
       const result = career.settleMatch(state);
+      if (mission) {
+        const victory = (state.score[0] ?? 0) > Math.max(...state.score.slice(1));
+        if (victory) career.completeCampaignMission(mission.id);
+        $('menu').hidden = false;
+        switchTab(0);
+        campaigns.debrief(mission.id, result, victory);
+        if (!career.saved) toast('Скачайте профиль в настройках, чтобы не потерять прогресс');
+        return;
+      }
       if (!result) {
         close();
         $('menu').hidden = false;
@@ -905,6 +967,11 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       };
     },
     key(code: string): void {
+      if (!$('staging').hidden) {
+        if (code === 'Escape') $('stagingSkip').click();
+        else if (code === 'Enter') $('stagingBegin').click();
+        return;
+      }
       if (dialog) {
         const locked = dialog === 'recovery' || dialog === 'conflict' || dialog === 'storageUnavailable';
         if (code === 'Escape' && !locked) {
@@ -914,7 +981,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         return;
       }
       if (code === 'Escape') switchTab(0);
-      if (code === 'Enter') play();
+      if (code === 'Enter') $('campaignStart').click();
       if (/^Digit[12345]$/.test(code) && tab === 0) setSlot(Number(code.at(-1)));
     },
     dispose(): void {
@@ -923,6 +990,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       unbindCareer = undefined;
       clearTimeout(timeout);
       document.removeEventListener('click', blurClickedControl);
+      if (shakeToggle instanceof HTMLInputElement) shakeToggle.onchange = null;
       unbindAudio();
     },
   };

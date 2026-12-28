@@ -624,14 +624,6 @@ header #settings,
   width: 100%;
   margin-top: 0.65cqw;
 }
-.tier-premium {
-  padding: 0.6cqw 0.1cqw;
-  font: 0.91cqw tech;
-  color: #c2abc8;
-  border-top: 1px solid #af89d344;
-  width: 100%;
-  background: #a78bf20c;
-}
 .contract-list {
   display: grid;
   grid-template-rows: repeat(3, minmax(0, 1fr));
@@ -1128,11 +1120,6 @@ header #settings,
   .tier-card button {
     grid-column: 1/-1;
     margin: 0;
-  }
-  .tier-premium {
-    grid-column: span 2;
-    font-size: 9px;
-    padding: 2px;
   }
   .meta-page article.contract-card {
     grid-template-columns: 31px minmax(0, 1fr) 84px;

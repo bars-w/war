@@ -17,7 +17,7 @@ test('input commands work without DOM, held and one-shot actions are independent
   input.wheel(1);
   const first = input.consume();
   assert.deepEqual([first.mx, first.my, first.jump, first.swap, first.fire], [640, 360, true, 2, true]);
-  assert.ok(first.zoom < 1.83);
+  assert.ok(first.zoom < 2.05);
   const second = input.consume();
   assert.ok(second.fire && second.K.KeyD && !second.jump && !second.swap);
   input.release('KeyD');

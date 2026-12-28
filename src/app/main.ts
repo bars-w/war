@@ -1,5 +1,13 @@
 import platform from '@platform';
-import { enable, snd, toggleMute, audioScene, movement, dispose as disposeAudio } from '../audio/audio';
+import {
+  enable,
+  snd,
+  toggleMute,
+  audioScene,
+  bossMusic,
+  movement,
+  dispose as disposeAudio,
+} from '../audio/audio';
 import { GameLoop } from '../core/GameLoop';
 import { createBattleSystem } from '../features/battle/battle.system';
 import { CareerStore } from '../features/career/career.store';
@@ -139,7 +147,15 @@ function browserInput(host: WarInputHost): WarInputBinding {
 }
 
 const canvas = byId('world', HTMLCanvasElement);
-const audio: WarAudio = { enable, snd, toggleMute, audioScene, movement, dispose: disposeAudio };
+const audio: WarAudio = {
+  enable,
+  snd,
+  toggleMute,
+  audioScene,
+  boss: bossMusic,
+  movement,
+  dispose: disposeAudio,
+};
 const warPlatform: WarPlatform = platform;
 const deps: WarAppDeps = {
   platform: warPlatform,

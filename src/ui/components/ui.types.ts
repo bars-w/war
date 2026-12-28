@@ -6,8 +6,15 @@ import type { GameMode, MatchState, PresetPackage, TrialRun } from '../../featur
 export type UiToast = (message: string) => void;
 export type UiPop = (type: string, title: string, html?: string) => void;
 export type SwitchTab = (tab: number) => void;
-/** Start a normal match (no argument) or the solo timed run. */
-export type PlayHandler = (kind?: 'trial') => void;
+/** Start a normal match (no argument), the solo timed run, or a campaign mission. */
+export type PlayHandler = (kind?: 'trial' | 'campaign', campaignMissionId?: string) => void;
+
+/** Optional authored context shown in the pause panel during a campaign mission. */
+export interface PauseCampaignContext {
+  readonly title: string;
+  readonly goal: string;
+  readonly log?: readonly { readonly speaker: string; readonly text: string }[];
+}
 
 /** Storage and fullscreen slice of the legacy platform view used by the DOM UI. */
 export interface HangarStorage {
@@ -85,7 +92,7 @@ export interface HangarActions extends TrainingActions {
 /** Public controller surface consumed by the app runtime. */
 export interface HangarUI {
   hide(): void;
-  pause(trial: TrialRun | null): void;
+  pause(trial: TrialRun | null, campaign?: PauseCampaignContext): void;
   lobby(): void;
   readonly trialBest: readonly number[] | undefined;
   finish(state: MatchState): void;

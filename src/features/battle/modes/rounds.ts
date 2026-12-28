@@ -7,9 +7,9 @@ export const difficulties = ['Обычная', 'Тяжёлая', 'Кошмар']
 
 const waves: readonly (readonly RobotKind[])[] = [
   ['scout', 'scout', 'rifle', 'scout'],
-  ['rifle', 'scout', 'rifle', 'rocket'],
+  ['rifle', 'jammer', 'scout', 'rocket'],
   ['rocket', 'rifle', 'heavy', 'scout'],
-  ['heavy', 'rocket', 'rifle', 'heavy'],
+  ['heavy', 'rocket', 'jammer', 'heavy'],
   ['heavy', 'scout', 'rocket', 'boss'],
 ];
 type UnitSpec = readonly [
@@ -26,6 +26,7 @@ const units: Readonly<Record<RobotKind, UnitSpec>> = {
   rifle: ['Стрелок', 0, 250, 250, 0, 0, 1],
   rocket: ['Залп', 6, 260, 150, 0, 2, 1],
   heavy: ['Бастион', 3, 350, 330, 3, 3, 1.1],
+  jammer: ['Глушитель', 8, 230, 180, 1, 2, 1.05],
   boss: ['Колосс', 3, 1260, 840, 3, 0, 1.8],
 };
 const reserves: readonly number[] = [5, 3, 1];
@@ -40,6 +41,7 @@ export function rounds(type: string, difficulty = 0): RoundState | null {
     revives: type === SIEGE ? (reserves[difficulty] ?? 0) : 0,
     bomb: null,
     alarm: 5,
+    bossPhase: 1,
   };
 }
 export function configureRobot(a: Fighter, round: RoundState): void {
@@ -75,6 +77,7 @@ export function roundStep(
       r.rest = 0;
       r.index++;
       r.alarm = 5;
+      r.bossPhase = 1;
       if (r.siege) r.revives = reserves[r.difficulty] ?? 0;
       restart();
       announce((r.siege ? 'ВОЛНА ' : 'РАУНД ') + r.index, 0);
@@ -87,18 +90,37 @@ export function roundStep(
   if (r.siege && r.index === 5) {
     const boss = living.find((a) => a.robot === 'boss');
     if (!boss) r.bomb = null;
-    else if (r.bomb) {
-      if ((r.bomb.time -= dt) <= 0) {
-        boom({ ...r.bomb, n: 245, radius: 180, a: boss, tech: 'plasma' });
+    else {
+      const ratio = (boss.hp + boss.armor) / Math.max(1, boss.max + boss.cap);
+      const phase = ratio <= 0.34 ? 3 : ratio <= 0.67 ? 2 : 1;
+      const was = r.bossPhase ?? 1;
+      if (phase > was) {
+        // Crossing a threshold changes the rhythm immediately: an area burst
+        // clears the old telegraph and the next strike comes sooner.
+        r.bossPhase = phase;
         r.bomb = null;
-      }
-    } else if ((r.alarm -= dt) <= 0) {
-      const lead = required(P[0], 'lead player');
-      const target = lead.dead ? living.find((a) => a.r === 0) : lead;
-      if (target) {
-        r.bomb = { x: target.x, y: target.y - 12, time: 1.75 };
-        r.alarm = 6;
-        announce('УДАР СВЕРХУ', 1);
+        r.alarm = phase === 3 ? 2.4 : 3.4;
+        announce(phase === 3 ? 'ЯДРО КОЛОССА ОТКРЫТО' : 'КОЛОСС   /   ФАЗА II', 1);
+        boom({ x: boss.x, y: boss.y - 36, n: phase === 3 ? 115 : 90, radius: 235, a: boss, tech: 'plasma' });
+      } else if (r.bomb) {
+        if ((r.bomb.time -= dt) <= 0) {
+          boom({
+            ...r.bomb,
+            n: phase === 3 ? 265 : phase === 2 ? 215 : 185,
+            radius: phase === 3 ? 190 : 176,
+            a: boss,
+            tech: 'plasma',
+          });
+          r.bomb = null;
+        }
+      } else if ((r.alarm -= dt) <= 0) {
+        const lead = required(P[0], 'lead player');
+        const target = lead.dead ? living.find((a) => a.r === 0) : lead;
+        if (target) {
+          r.bomb = { x: target.x, y: target.y - 12, time: phase === 3 ? 1.3 : phase === 2 ? 1.55 : 1.75 };
+          r.alarm = phase === 3 ? 3.8 : phase === 2 ? 4.6 : 6;
+          announce(phase === 3 ? 'ЯДРО   /   УДАР СВЕРХУ' : 'УДАР СВЕРХУ', 1);
+        }
       }
     }
   }

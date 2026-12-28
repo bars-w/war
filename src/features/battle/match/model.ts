@@ -14,7 +14,7 @@ export type GameMode =
   | 'team3'
   | 'crystal3';
 
-export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'boss';
+export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss';
 export type DamageElement = 'physical' | 'energy' | 'chemical' | 'biological';
 export type StatusEffect =
   | 'defense'
@@ -182,6 +182,8 @@ export interface RoundState {
   revives: number;
   bomb: Bomb | null;
   alarm: number;
+  /** Colossus escalation stage: 1 full armour, 2 damaged, 3 exposed core. */
+  bossPhase?: number;
 }
 
 export interface TrialRun {
@@ -195,6 +197,27 @@ export interface TrialRun {
 
 export interface TrialCourse {
   readonly best?: readonly number[] | null;
+}
+
+/** Optional per-attempt rule overrides used by authored campaign missions. */
+export interface MatchModifiers {
+  readonly seconds?: number;
+  readonly limit?: number;
+  /** Periodic turbine pressure surge authored for the "breach" mission. */
+  readonly surge?: SurgeSpec;
+}
+
+export interface SurgeSpec {
+  readonly interval: number;
+  readonly warning: number;
+  readonly damage: number;
+  readonly push: number;
+}
+
+/** Live countdown exposed to the HUD while a surge hazard is active. */
+export interface SurgeState {
+  readonly timer: number;
+  readonly warning: boolean;
 }
 
 export interface BattleLevel extends LevelConfig {
@@ -582,6 +605,12 @@ export interface MatchState {
   weaponUse: Record<number, number>;
   hits: number;
   mode: number;
+  /** Effective match duration and score limit (defaults to the mode rule). */
+  modeSeconds?: number;
+  modeLimit?: number;
+  surge?: SurgeState;
+  /** Short-lived player kill confirmation pulse (seconds remaining). */
+  killMark?: number;
 }
 
 export interface Match {

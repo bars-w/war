@@ -12,6 +12,7 @@ import { getLevel, centerSpawn } from '../../arena/config';
 import { collide } from '../physics/solids';
 import { loadout, damageScale, W as defaultWidth, blue, red, gold, white, cl } from '../../../data/data';
 import { systems } from '../combat/devices';
+import { JAMMER_DURATION, JAMMER_WINDUP, jammerPulse } from '../combat/jammer';
 import { tickEffects, onHit, stacks, activate, element } from '../combat/status';
 import { createObjective, objectiveStep, guideRunner } from '../modes/objectives';
 import { move, block, lineOfFire } from '../physics/physics';
@@ -46,6 +47,7 @@ import type {
   Match,
   MatchCommand,
   MatchHistoryEntry,
+  MatchModifiers,
   MatchState,
   Objective,
   Particle,
@@ -106,6 +108,7 @@ export function createMatch(
   history: readonly MatchHistoryEntry[] = [],
   course: TrialCourse | null = null,
   environment: BattleEnvironment,
+  modifiers?: MatchModifiers,
 ): Match {
   const rand = environment.random;
   const now = environment.now;
@@ -120,10 +123,17 @@ export function createMatch(
   const objective: Objective | null = createObjective(modeType, level, rand);
   const round: RoundState | null = rounds(modeType, bonus?.difficulty);
   const teams = rules[modeType].teams ?? 2;
+  const seconds = Math.max(1, modifiers?.seconds ?? rules[modeType].seconds);
+  const scoreLimit = modifiers?.limit ?? rules[modeType].limit;
+  const surge = modifiers?.surge;
+  let surgeTimer = surge ? Math.min(10, surge.interval) : 0;
+  let surgeWarned = false;
+  const jammerTimers = new WeakMap<Fighter, number>();
   const duel = modeType === DUEL;
   let heads = 0,
     activeSeconds = 0,
-    activity = 0;
+    activity = 0,
+    confirm = 0;
   const weaponUse: Record<number, number> = {};
   const events: BattleEvent[] = [];
   let phase = 1;
@@ -163,8 +173,8 @@ export function createMatch(
       F: [],
       p,
       score: Array<number>(teams).fill(0),
-      t: rules[modeType].seconds,
-      view: { X: 0, Y: 482, zoom: 1.83 },
+      t: seconds,
+      view: { X: 0, Y: 482, zoom: 2.05 },
       shake: 0,
       hurt: 0,
       mark: 0,
@@ -295,7 +305,10 @@ export function createMatch(
         for (const [other, when] of a.attackers) if (other !== b && when - t <= 8) other.assists++;
       } else if (a !== b) b.betrayals++;
       if (a === p) snd('down');
-      else if (b === p && !ally) snd('kill');
+      else if (b === p && !ally) {
+        confirm = 0.46;
+        snd('kill');
+      }
       feed.unshift({
         txt: b.name + (head ? '   ◎   ' : '   ›   ') + a.name,
         l: 4,
@@ -523,6 +536,34 @@ export function createMatch(
       d = min(d, t);
       t = max(0, t - d);
     }
+    if (surge && phase === 1) {
+      surgeTimer -= d;
+      if (surgeTimer <= surge.warning && !surgeWarned) {
+        surgeWarned = true;
+        announce('ТУРБИНЫ   /   СБРОС ДАВЛЕНИЯ', -1);
+        snd('lost', { gain: 0.55 });
+      }
+      if (surgeTimer <= 0) {
+        surgeTimer = surge.interval;
+        surgeWarned = false;
+        const turbineX = W / 2;
+        events.push({ type: 'pulse', x: turbineX, y: 636, age: 0, team: -1, tint: '#ffc46b' });
+        shake = max(shake, 5);
+        snd('shatter', { gain: 0.42 });
+        // A pressure drop sweeps both teams. Crouching braces a fighter against
+        // it; everyone else takes shield/health damage and is thrown outward.
+        for (const a of P) {
+          if (a.dead || a.inv > 0 || a.crouch >= 0.55) continue;
+          damage(a, a, surge.damage, false, {
+            x: turbineX,
+            y: 636,
+            tech: 'plasma',
+            dot: true,
+          });
+          a.u += (a.x <= turbineX ? -1 : 1) * surge.push;
+        }
+      }
+    }
     if (round?.waiting) {
       roundStep(round, P, score, d, restart, announce, boom);
       if (!t) {
@@ -542,12 +583,14 @@ export function createMatch(
       if (event.age > 1.15) events.splice(i, 1);
     }
     mark -= d;
+    confirm = max(0, confirm - d);
     shake = max(0, shake - 21 * d);
     hurt -= d;
     feed = feed.filter((m) => (m.l -= d) > 0);
     for (const a of P) {
       for (let index = 0; index < 2; index++) a.activeCD[index] = Math.max(0, (a.activeCD[index] ?? 0) - d);
       if (a.dead) {
+        if (a.robot === 'jammer') jammerTimers.set(a, JAMMER_WINDUP);
         if (a === p && typeof swap === 'number' && Number.isInteger(swap) && swap >= 1 && swap <= 3)
           a.spawnIndex = swap - 1;
         a.rocket -= d;
@@ -569,6 +612,20 @@ export function createMatch(
       for (const key of TIMED_FIELDS) a[key] -= d;
       tickEffects(a, d, damage, fx);
       if (a.dead) continue;
+      if (a.robot === 'jammer') {
+        const pulse = jammerPulse(a, P, jammerTimers.get(a) ?? JAMMER_WINDUP, d);
+        jammerTimers.set(a, pulse.timer);
+        if (pulse.targets.length) {
+          for (const b of pulse.targets) b.jam = max(b.jam, JAMMER_DURATION);
+          events.push({ type: 'pulse', x: a.x, y: a.y - 34, age: 0, team: a.r, tint: '#b28cff' });
+          snd('lost', { dx: a.x - p.x, dy: a.y - p.y, gain: 0.9, remote: true });
+          if (pulse.targets.includes(p)) {
+            hurt = max(hurt, 0.22);
+            shake = max(shake, 2.2);
+            announce('ГЛУШИТЕЛЬ   /   СБОЙ ОГНЯ', 1);
+          }
+        }
+      }
       a.recoil = max(0, a.recoil - d * 65);
       if (a.delay <= 0) a.armor = min(a.cap, a.armor + d * 48);
       const pl = a === p;
@@ -726,28 +783,35 @@ export function createMatch(
     if (
       control &&
       !trial &&
-      updateControl(control, P, score, d, (z) => {
-        const team = z.owner;
-        const color = team ? red : blue;
-        feed.unshift({
-          txt: z.id + (team ? '    ПОТЕРЯНА' : '    ПОД КОНТРОЛЕМ'),
-          l: 3.4,
-          r: team,
-        });
-        feed.length = min(4, feed.length);
-        snd(team ? 'lost' : 'capture');
-        if (abs(z.x - p.x) < 680) {
-          fx(z.x, z.y - 8, color, 16, 112);
-          events.push({
-            type: 'pulse',
-            x: z.x,
-            y: z.y - 5,
-            team,
-            age: 0,
-            tint: color,
+      updateControl(
+        control,
+        P,
+        score,
+        d,
+        (z) => {
+          const team = z.owner;
+          const color = team ? red : blue;
+          feed.unshift({
+            txt: z.id + (team ? '    ПОТЕРЯНА' : '    ПОД КОНТРОЛЕМ'),
+            l: 3.4,
+            r: team,
           });
-        }
-      })
+          feed.length = min(4, feed.length);
+          snd(team ? 'lost' : 'capture');
+          if (abs(z.x - p.x) < 680) {
+            fx(z.x, z.y - 8, color, 16, 112);
+            events.push({
+              type: 'pulse',
+              x: z.x,
+              y: z.y - 5,
+              team,
+              age: 0,
+              tint: color,
+            });
+          }
+        },
+        scoreLimit,
+      )
     )
       finish();
     if (control) {
@@ -762,7 +826,7 @@ export function createMatch(
         }
       }
     }
-    if (objective && objectiveStep(objective, P, score, d, announce, rand)) finish();
+    if (objective && objectiveStep(objective, P, score, d, announce, rand, scoreLimit)) finish();
     if (round && roundStep(round, P, score, d, restart, announce, boom)) finish();
     if (!trial && t <= 1e-9) {
       if (round?.siege && (score[0] ?? 0) < 5) score[1] = 5;
@@ -813,6 +877,10 @@ export function createMatch(
         weaponUse: { ...weaponUse },
         hits,
         mode: phase,
+        modeSeconds: seconds,
+        modeLimit: scoreLimit,
+        killMark: confirm,
+        ...(surge ? { surge: { timer: max(0, surgeTimer), warning: surgeWarned } } : {}),
       };
     },
   };

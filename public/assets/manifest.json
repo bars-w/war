@@ -519,6 +519,11 @@
     "size": 3702170,
     "hash": "09d586cb62dc2a6b13de36e5b752b944d09b3b05810f696d06a88580d76b7ac0"
   },
+  "audio/iron-choir": {
+    "path": "assets/audio/iron-choir.wav",
+    "size": 2822444,
+    "hash": "4c7a3166ed5334dd5a9433afcac443cc6dd62e1b1395727a77b3d7a4e9c60e17"
+  },
   "audio/lanterns": {
     "path": "assets/audio/lanterns.mp3",
     "size": 3110981,

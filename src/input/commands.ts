@@ -48,7 +48,7 @@ export function createCommands({ toggle, sound, playing, state }: CommandSources
   let spawnChoice: number | undefined;
   let K: Record<string, boolean> = {};
   let hidden = false,
-    zoom = 1.83,
+    zoom = 2.05,
     mx = 890,
     my = 344,
     fire = false,

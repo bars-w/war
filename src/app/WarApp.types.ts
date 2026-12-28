@@ -19,6 +19,8 @@ export interface WarAudio {
   snd(name: string, options?: PlayOptions): void;
   toggleMute(): boolean;
   audioScene(scene: WarAudioScene): void;
+  /** Optional dedicated boss layer (separate from the regular score rotation). */
+  boss?(active: boolean): void;
   movement(p: MovementState, phase?: number | null): void;
   /** Optional final teardown supplied by the browser audio facade. */
   dispose?(): void;

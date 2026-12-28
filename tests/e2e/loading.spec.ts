@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 const MAX_COLD_HANGAR_BYTES = 15_000_000;
 
@@ -13,13 +14,28 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(Array.from(document.images, (image) => image.decode().catch(() => undefined)));
   });
 }
 
-test('cold hangar stays inside the 15 MB budget and does not prefetch battle resources', async ({ page }) => {
+/** Wait for the initial entry screen/assets without any gesture (clicking enables audio and icons). */
+async function coldReady(page: Page): Promise<void> {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(
+    () => {
+      const preparing = document.getElementById('preparing');
+      const go = document.getElementById('go');
+      return (!preparing || !preparing.isConnected) && go instanceof HTMLButtonElement && !go.disabled;
+    },
+    undefined,
+    { timeout: 90_000 },
+  );
+}
+
+test('cold entry stays inside the 15 MB budget and does not prefetch battle resources', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -38,7 +54,8 @@ test('cold hangar stays inside the 15 MB budget and does not prefetch battle res
     }
   });
 
-  await ready(page);
+  await coldReady(page);
+  await expect(page.locator('#staging')).toBeVisible();
   const assetRequests = [...responses.keys()];
   const totalBytes = [...responses.values()].reduce((sum, size) => sum + size, 0);
   expect(assetRequests.length).toBeGreaterThan(5);

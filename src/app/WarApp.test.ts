@@ -118,6 +118,7 @@ function createHarness(options: HarnessOptions = {}) {
     snd: [] as Array<{ readonly name: string; readonly options: PlayOptions | undefined }>,
     scenes: [] as WarAudioScene[],
     movement: [] as Array<{ readonly p: unknown; readonly phase: number | null | undefined }>,
+    boss: [] as boolean[],
   };
   const audio: WarAudio = {
     enable(): void {
@@ -132,6 +133,9 @@ function createHarness(options: HarnessOptions = {}) {
     },
     audioScene(scene: WarAudioScene): void {
       audioCalls.scenes.push(scene);
+    },
+    boss(active: boolean): void {
+      audioCalls.boss.push(active);
     },
     movement(p: unknown, phase?: number | null): void {
       audioCalls.movement.push({ p, phase });
@@ -940,5 +944,30 @@ describe('WarApp', () => {
     expect(h.viewCreateCount()).toBe(0);
     expect(h.loopCalls.starts).toBe(0);
     expect(h.loadingCalls.failures).toHaveLength(0);
+  });
+
+  it('switches the dedicated boss theme on only while the Colossus is alive', async () => {
+    const snapshot = {
+      ...makeSnapshot(),
+      gameType: 'survival',
+      round: { siege: true, index: 5 },
+      P: [{ robot: 'boss', dead: 0 }],
+    } as unknown as MatchState;
+    const h = createHarness({ battles: [{ snapshot }] });
+    await startMatch(h);
+    h.tick(1 / 60);
+    expect(h.audioCalls.boss).toEqual([true]);
+
+    snapshot.P = [];
+    h.tick(1 / 60);
+    expect(h.audioCalls.boss).toEqual([true, false]);
+
+    snapshot.round = { siege: true, index: 5 } as unknown as MatchState['round'];
+    snapshot.P = [{ robot: 'boss', dead: 0 }] as unknown as MatchState['P'];
+    h.tick(1 / 60);
+    expect(h.audioCalls.boss).toEqual([true, false, true]);
+
+    h.hangarDeps().leave();
+    expect(h.audioCalls.boss).toEqual([true, false, true, false]);
   });
 });

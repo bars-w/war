@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 const PROFILE_KEY = 'sector07.career.v14';
 
@@ -13,6 +14,7 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
 }
 
 test('career commands update profile v4, open the earned crate and survive reload', async ({ page }) => {
@@ -46,6 +48,7 @@ test('career commands update profile v4, open the earned crate and survive reloa
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
   await page.locator('#nav button').nth(5).click();
   await page.locator('#openCrate').click();
   await expect(page.locator('#dropDone')).toBeVisible();

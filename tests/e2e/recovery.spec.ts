@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 const PROFILE_KEY = 'sector07.career.v14';
 const BACKUP_KEY = 'sector07.career.v14.backup';
@@ -16,6 +17,7 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
 }
 
 async function readStored(page: Page, key: string): Promise<string | null> {

@@ -26,6 +26,10 @@ import {
   setFocus,
 } from './meta';
 import { saveTrial } from '../battle/modes/trial';
+import {
+  completeCampaignMission as advanceCampaign,
+  markCampaignScene as rememberCampaignScene,
+} from '../campaign/campaign';
 import { rack } from '../arsenal/arsenal';
 import { equipGear, hardware } from '../arsenal/equipment';
 import { loadout } from '../../data/data';
@@ -575,6 +579,28 @@ export class CareerStore {
       this.persist();
     }
     return ok;
+  }
+
+  /** Persist that an authored opening scene has been watched or skipped. */
+  markCampaignScene(scene: string): boolean {
+    const p = this.current();
+    const next = rememberCampaignScene(p.campaign, scene);
+    if (!next) return false;
+    p.campaign = next;
+    this.cached = undefined;
+    this.persist();
+    return true;
+  }
+
+  /** Complete the next sequential campaign mission once and persist it. */
+  completeCampaignMission(id: string): boolean {
+    const p = this.current();
+    const next = advanceCampaign(p.campaign, id);
+    if (!next) return false;
+    p.campaign = next;
+    this.cached = undefined;
+    this.persist();
+    return true;
   }
 
   /**

@@ -42,6 +42,8 @@ let score: Soundtrack | undefined;
 let foley: SoundEffects | undefined;
 let wind: AudioBufferLike | undefined;
 let air: AirLoop | null | undefined;
+let boss: { el: HTMLAudioElement; gain: GainLike } | null | undefined;
+let bossWanted = false;
 let track: HTMLSelectElement | null | undefined;
 let loading: Promise<void> | null | undefined;
 let mute = false,
@@ -58,7 +60,51 @@ function apply(): void {
     const pause = scene === 'pause' && k === 'music' ? 0.32 : 1;
     output.bus[k].gain.setTargetAtTime(silent() ? 0 : (pause * v) / 100, context.currentTime, 0.018);
   }
+  // The boss layer sits directly on the music bus; the regular score is ducked
+  // only while a boss theme is actually meant to be heard.
+  const bossAudible = bossWanted && scene === 'match' && !silent() && levels.music > 0;
+  output.score.gain.setTargetAtTime(bossWanted && scene === 'match' ? 0.12 : 1, context.currentTime, 0.16);
+  if (boss) boss.gain.gain.setTargetAtTime(bossAudible ? 1 : 0, context.currentTime, 0.18);
+  syncBossPlayback();
   score?.sync(scene === 'lobby' ? 'lobby' : 'match', !silent() && levels.music > 0);
+}
+function ensureBossTrack(): void {
+  if (boss || !ac || !mix) return;
+  try {
+    const el = new Audio(url('audio/iron-choir'));
+    el.loop = true;
+    el.preload = 'auto';
+    const gain = ac.createGain();
+    gain.gain.value = 0;
+    ac.createMediaElementSource(el).connect(gain);
+    gain.connect(mix.bus.music);
+    boss = { el, gain };
+  } catch {
+    boss = null;
+  }
+}
+function syncBossPlayback(): void {
+  if (!boss) {
+    if (!bossWanted || scene !== 'match' || silent() || levels.music <= 0) return;
+    ensureBossTrack();
+  }
+  if (!boss) return;
+  const shouldPlay = bossWanted && scene === 'match' && !silent() && levels.music > 0;
+  try {
+    if (shouldPlay) {
+      if (boss.el.paused) void boss.el.play().catch(() => {});
+    } else if (!boss.el.paused) {
+      boss.el.pause();
+    }
+  } catch {
+    /* Optional audio: a blocked playback promise or unsupported codec is non-fatal. */
+  }
+}
+/** Start/stop the dedicated Colossus theme on top of the ducked match score. */
+export function bossMusic(active: boolean): void {
+  if (bossWanted === active) return;
+  bossWanted = active;
+  apply();
 }
 function loadEffects(): void {
   if (!ac || !mix || loading || foley || silent() || (!levels.clicks && !levels.sfx)) return;
@@ -263,6 +309,13 @@ export function bindAudio(storage: AudioSettingsStorage): () => void {
 /** Final audio teardown for HMR/application disposal: listeners, decks and context. */
 export function dispose(): void {
   const context = ac;
+  if (boss) {
+    boss.el.pause();
+    boss.el.removeAttribute('src');
+    boss.el.load();
+    boss = undefined;
+  }
+  bossWanted = false;
   try {
     score?.dispose();
   } catch {

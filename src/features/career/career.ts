@@ -18,6 +18,7 @@ import {
   normalizeCareerArmory,
 } from '../roster/classes';
 import { TEAM, DOMINATION, normalizeMode, rules } from '../battle/modes/domination';
+import { emptyCampaignProgress, sanitizeCampaign } from '../campaign/campaign';
 import type { Loadout, LoadoutOptions } from '../../data/data';
 import type {
   AdditionalStatKey,
@@ -246,6 +247,7 @@ export function initial(kit: LoadoutOptions = {}): PlayerProfileV4 {
     presets: [null, null, null],
     history: [],
     trials: {},
+    campaign: emptyCampaignProgress(),
     classXP: Array.from({ length: 5 }, () => 0),
     training: Array.from({ length: 5 }, () => Array.from({ length: 9 }, () => 0)),
   };
@@ -537,6 +539,7 @@ export function restore(raw: unknown, now: number): PlayerProfileV4 {
   p.gameType = normalizeMode(raw.gameType);
   p.levelId = getLevel(raw.levelId).id;
   p.trials = readTrials(raw.trials);
+  p.campaign = sanitizeCampaign(raw.campaign);
   p.xp = num(raw.xp);
   p.credits = num(raw.credits);
   for (let id = 0; id < 5; id++) {

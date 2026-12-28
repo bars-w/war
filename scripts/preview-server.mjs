@@ -24,6 +24,7 @@ const mime = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
   '.ttf': 'font/ttf',
   '.gz': 'application/gzip',
   '.jpeg': 'image/jpeg',

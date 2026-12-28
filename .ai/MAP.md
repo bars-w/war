@@ -21,8 +21,13 @@
 ### battle
 
 - Логика: `src/features/battle/battle.system.ts`
-- Тесты: `src/features/battle/battle.determinism.test.ts`, `src/features/battle/battle.system.test.ts`
+- Тесты: `src/features/battle/battle.determinism.test.ts`, `src/features/battle/battle.system.test.ts`, `src/features/battle/combat/jammer.test.ts`, `src/features/battle/match/feedback.test.ts`, `src/features/battle/match/surge.test.ts`, `src/features/battle/modes/rounds.test.ts`
 - Ключевые слова: battle
+
+### campaign
+
+- Тесты: `src/features/campaign/campaign.test.ts`, `src/features/campaign/director.test.ts`, `tests/e2e/campaign.spec.ts`
+- Ключевые слова: campaign
 
 ### career
 
@@ -54,10 +59,10 @@
 - `src/ui/components/icons.ts`
 - `src/ui/components/previews.ts`
 - `src/ui/components/ui.types.ts`
+- `src/ui/hangar/campaign-ui.ts`
+- `src/ui/hangar/campaign.css`
 - `src/ui/hangar/hangar.css`
-- `src/ui/hangar/menu.css`
-- `src/ui/hangar/menu.ts`
-- `… +13`
+- `… +15`
 
 ### Платформы, сохранения и SDK-контракты
 
@@ -70,10 +75,10 @@
 - `public/assets/audio/azimuth.mp3`
 - `public/assets/audio/foley.mp3`
 - `public/assets/audio/furnace.mp3`
+- `public/assets/audio/iron-choir.wav`
 - `public/assets/audio/lanterns.mp3`
 - `public/assets/audio/parallax.mp3`
-- `public/assets/audio/slipstream.mp3`
-- `… +101`
+- `… +102`
 
 ## Конфигурации
 
@@ -98,12 +103,19 @@
 - `src/features/arena/arena.test.ts`
 - `src/features/battle/battle.determinism.test.ts`
 - `src/features/battle/battle.system.test.ts`
+- `src/features/battle/combat/jammer.test.ts`
+- `src/features/battle/match/feedback.test.ts`
+- `src/features/battle/match/surge.test.ts`
+- `src/features/battle/modes/rounds.test.ts`
+- `src/features/campaign/campaign.test.ts`
+- `src/features/campaign/director.test.ts`
 - `src/features/career/career.store.test.ts`
 - `tests/audio.test.ts`
 - `tests/classes.test.ts`
 - `tests/disposal.test.ts`
 - `tests/domination.test.ts`
 - `tests/e2e/a11y.spec.ts`
+- `tests/e2e/campaign.spec.ts`
 - `tests/e2e/career-advanced.spec.ts`
 - `tests/e2e/career.spec.ts`
 - `tests/e2e/errors.spec.ts`
@@ -112,13 +124,6 @@
 - `tests/e2e/loading.spec.ts`
 - `tests/e2e/modes.spec.ts`
 - `tests/e2e/recovery.spec.ts`
-- `tests/e2e/smoke.spec.ts`
-- `tests/e2e/transfer.spec.ts`
-- `tests/e2e/trial.spec.ts`
-- `tests/game.test.ts`
-- `tests/helpers/runtime.ts`
-- `tests/input.test.ts`
-- `tests/levels.test.ts`
 
 ## Типовой маршрут изменения
 

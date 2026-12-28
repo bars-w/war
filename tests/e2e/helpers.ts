@@ -73,6 +73,15 @@ export interface StoredProfile {
   meta?: StoredMeta;
 }
 
+/** Dismiss the one-time first-run staging screen so tests that target the hangar can proceed. */
+export async function skipEntry(page: Page): Promise<void> {
+  const skip = page.locator('#stagingSkip');
+  if (await skip.isVisible()) {
+    await skip.click();
+    await expect(skip).toBeHidden();
+  }
+}
+
 /** Wait until the production hangar finished its first preview and #go is usable. */
 export async function waitReady(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -84,6 +93,7 @@ export async function waitReady(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
 }
 
 /** Open the production build and wait for hangar readiness. No test bridge is used. */

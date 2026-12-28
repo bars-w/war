@@ -96,6 +96,11 @@ function ecoQualitySelected(): boolean {
   return control instanceof HTMLSelectElement && control.value === 'eco';
 }
 
+function cameraShakeEnabled(): boolean {
+  const control = document.getElementById('shake');
+  return !(control instanceof HTMLInputElement) || control.checked;
+}
+
 function droidRig(create: ViewCombat['droid'], scene: T.Scene, kind: RobotKind): FighterRig {
   const rig = create(scene, kind);
   return {
@@ -262,6 +267,7 @@ export function createView(canvas: HTMLCanvasElement): ViewDraw {
     let X = session?.state.X ?? 0;
     let Y = session?.state.Y ?? 0;
     let shake = session?.state.shake ?? 0;
+    if (!cameraShakeEnabled()) shake = 0;
     scale(menu, time);
     renderer.shadowMap.enabled = !fallback && !ecoQualitySelected();
     if (session) session.battle.turn(time, false, session.state.level, session.state);

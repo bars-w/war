@@ -139,6 +139,7 @@ export function objectiveStep(
   dt: number,
   announce: Announce,
   random: () => number,
+  limit: number | undefined = rules[obj.mode].limit ?? Infinity,
 ): boolean {
   const { bases, loot, artifact } = obj;
   for (const base of bases) base.guarded = guarded(base, players);
@@ -227,7 +228,7 @@ export function objectiveStep(
     }
   }
   obj.loot = loot.filter((z) => !z.used);
-  return Math.max(...score) >= (rules[obj.mode].limit ?? Infinity);
+  return Math.max(...score) >= (limit ?? rules[obj.mode].limit ?? Infinity);
 }
 export function guideRunner(obj: Objective, a: Fighter, cmd: BotCommand, score: number[]): BotCommand {
   const { loot, artifact, bases } = obj;

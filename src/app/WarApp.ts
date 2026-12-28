@@ -1,6 +1,9 @@
 import { PauseState, type PauseReason } from '../core/PauseState';
 import { Rng } from '../core/Rng';
 import { required } from '../features/battle/match/model';
+import { CampaignDirector } from '../features/campaign/director';
+import { requireCampaignMission } from '../features/campaign/campaign';
+import type { CampaignFeedback } from '../features/campaign/campaign.types';
 import type { BattleSystem } from '../features/battle/battle.system';
 import type { HangarUI } from '../ui/components/ui.types';
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
@@ -30,6 +33,9 @@ export class WarApp {
   private readonly subscriptions: Array<() => void> = [];
   private match: BattleSystem | undefined;
   private drawHUD: typeof DrawHUD | undefined;
+  private director: CampaignDirector | undefined;
+  private fieldFeedback: CampaignFeedback | undefined;
+  private bossActive = false;
   private ui: HangarUI | undefined;
   private render: ViewDraw | undefined;
   private mute = false;
@@ -99,6 +105,8 @@ export class WarApp {
     const active = this.match;
     this.match = undefined;
     this.drawHUD = undefined;
+    this.director = undefined;
+    this.fieldFeedback = undefined;
     try {
       active?.dispose();
     } catch (error: unknown) {
@@ -124,6 +132,7 @@ export class WarApp {
       console.error(error);
     }
     try {
+      this.setBossMusic(false);
       this.deps.audio.dispose?.();
     } catch (error: unknown) {
       console.error(error);
@@ -156,8 +165,8 @@ export class WarApp {
         random: () => careerRandom.next(),
       });
       this.ui = this.deps.createHangar({
-        play: (kind) => {
-          void this.play(kind);
+        play: (kind, campaignMissionId) => {
+          void this.play(kind, campaignMissionId);
         },
         leave: () => {
           this.leave();
@@ -194,6 +203,16 @@ export class WarApp {
     return this.state.mode === 'match' && !this.pause.isPaused;
   }
 
+  private setBossMusic(active: boolean): void {
+    if (this.bossActive === active) return;
+    this.bossActive = active;
+    try {
+      this.deps.audio.boss?.(active);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   private handleAudio(): void {
     if (this.disposed) return;
     this.mute = this.deps.audio.toggleMute();
@@ -215,6 +234,9 @@ export class WarApp {
     this.state.invalidate();
     this.pause.clear();
     this.match?.dispose();
+    this.director = undefined;
+    this.fieldFeedback = undefined;
+    this.setBossMusic(false);
     this.deps.loading.hide();
     this.deps.dom.setGoDisabled(this.lost);
     this.deps.audio.audioScene('lobby');
@@ -228,7 +250,11 @@ export class WarApp {
     this.pause.set(reason, true);
     this.deps.audio.audioScene('pause');
     this.inputs.commands.clear();
-    required(this.ui, 'hangar UI').pause(required(this.match, 'match').snapshot.trial);
+    const mission = this.director?.mission;
+    required(this.ui, 'hangar UI').pause(
+      required(this.match, 'match').snapshot.trial,
+      mission ? { title: mission.title, goal: mission.goal, log: this.director?.log ?? [] } : undefined,
+    );
   }
 
   private toggle(key: string): void {
@@ -249,10 +275,12 @@ export class WarApp {
     }
   }
 
-  private async play(kind?: 'trial'): Promise<void> {
+  private async play(kind?: 'trial' | 'campaign', campaignMissionId?: string): Promise<void> {
     if (this.disposed) return;
     const { dom, audio, loading } = this.deps;
     if (!this.render || this.lost || this.state.mode === 'loading' || dom.goDisabled) return;
+    this.setBossMusic(false);
+    const mission = kind === 'campaign' ? requireCampaignMission(campaignMissionId) : undefined;
     audio.enable();
     const token = this.state.beginMatchLoad();
     loading.show('Подготовка боя');
@@ -263,15 +291,17 @@ export class WarApp {
       if (!this.state.isCurrent(token)) return;
       const hangarUi = required(this.ui, 'hangar UI');
       const rng = new Rng(this.deps.randomSeed());
+      const bonus = mission ? { ...hangarUi.bonus, difficulty: mission.difficulty } : hangarUi.bonus;
       next = this.deps.createBattle(
         {
           hero: hangarUi.hero,
           equipment: hangarUi.kit,
-          bonus: hangarUi.bonus,
-          gameType: hangarUi.gameType,
-          levelId: hangarUi.levelId,
+          bonus,
+          gameType: mission?.mode ?? hangarUi.gameType,
+          levelId: mission?.levelId ?? hangarUi.levelId,
           history: hangarUi.history,
           course: kind === 'trial' ? { best: hangarUi.trialBest } : null,
+          modifiers: mission?.rules,
         },
         {
           sound: (cue, options) => {
@@ -280,6 +310,7 @@ export class WarApp {
           environment: { random: () => rng.next(), now: () => this.deps.now() },
         },
       );
+      const director = mission ? new CampaignDirector(mission, next.snapshot) : undefined;
       const ids = this.deps.matchAssets(next.snapshot);
       await this.deps.resources.loadGroup('match', ids, (progress) => {
         loading.update(progress);
@@ -290,6 +321,8 @@ export class WarApp {
       }
       required(this.render, 'render view').prepare(combat);
       this.match = next;
+      this.director = director;
+      this.fieldFeedback = director?.update(next.snapshot);
       next = undefined;
       this.drawHUD = combat.drawHUD;
       this.accumulator.reset();
@@ -306,7 +339,7 @@ export class WarApp {
             if (this.disposed) return;
             this.state.enterMenu();
             dom.setGoDisabled(false);
-            void this.play(kind);
+            void this.play(kind, campaignMissionId);
           },
           () => {
             this.leave();
@@ -388,13 +421,23 @@ export class WarApp {
         const active = required(this.match, 'match');
         const steps = this.accumulator.advance(elapsed);
         for (let i = 0; i < steps; i += 1) active.step(FIXED_STEP_SECONDS, this.inputs.commands.consume());
+        const inBossFight = Boolean(
+          active.snapshot.round?.siege &&
+          active.snapshot.round.index === 5 &&
+          active.snapshot.P.some((a) => a.robot === 'boss' && !a.dead),
+        );
+        this.setBossMusic(inBossFight);
+        if (this.director) this.fieldFeedback = this.director.update(active.snapshot);
         if (active.finished) {
           this.state.enterMenu();
+          this.setBossMusic(false);
           this.deps.audio.audioScene('lobby');
           this.inputs.commands.clear();
           const { score, trial } = active.snapshot;
           if (!trial) this.deps.audio.snd(resultCue(score));
           required(this.ui, 'hangar UI').finish(active.snapshot);
+          this.director = undefined;
+          this.fieldFeedback = undefined;
           active.dispose();
         }
       }
@@ -405,7 +448,7 @@ export class WarApp {
         this.deps.audio.movement(battle.p, stride);
         const drawHUD = required(this.drawHUD, 'HUD painter');
         this.deps.dom.paintHud((context) => {
-          drawHUD(context, battle, this.inputs.commands.aim, this.mute);
+          drawHUD(context, battle, this.inputs.commands.aim, this.mute, this.fieldFeedback);
         });
       } else {
         const hangarUi = required(this.ui, 'hangar UI');

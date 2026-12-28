@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 async function ready(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -11,6 +12,7 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
   await page.evaluate(() => document.fonts.ready);
 }
 

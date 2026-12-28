@@ -88,7 +88,9 @@ export function defenses(root: T.Object3D, enemy: number) {
     const shieldFlash = a.shieldFlash ?? 0;
     shield.visible = !preview && !fall && (inv > 0 || shieldFlash > 0);
     if (shield.visible) {
-      field.uniforms.power.value = inv > 0 ? 0.6 : shieldFlash / 0.26;
+      // Spawn protection stays readable as a thin protective shimmer instead
+      // of a full-size sphere hiding the silhouette at the start of a fight.
+      field.uniforms.power.value = inv > 0 ? 0.22 : shieldFlash / 0.26;
       field.uniforms.broken.value = +!!a.shieldBroken;
       if (inv > 0) field.uniforms.incoming.value.set(0, 0);
       else field.uniforms.incoming.value.set(cos(a.shieldAngle ?? 0), sin(a.shieldAngle ?? 0));

@@ -11,6 +11,7 @@ const tints: Readonly<Record<RobotKind, number>> = {
   rifle: 0x8c4c36,
   heavy: 0x585771,
   rocket: 0xb3422e,
+  jammer: 0x8069df,
   boss: 0xc63625,
 };
 
@@ -23,7 +24,8 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
   const defend = defenses(root, 1);
   const heavy = kind === 'heavy',
     boss = kind === 'boss',
-    fast = kind === 'scout';
+    fast = kind === 'scout',
+    jammer = kind === 'jammer';
   const steel = 0x75889a,
     dark = 0x1d2534,
     black = 0x0b121a,
@@ -64,6 +66,19 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     if (fast) visor.box(-10, 11, 9 * s, 13, 2.4, 2.6, tint, -0.61);
   }
   visor.finish();
+  if (jammer) {
+    // Parabolic emitter above the torso and twin shoulder aerials make the
+    // suppressor readable before its violet pulse gives away the mechanic.
+    k.pin(-13, 27, 0, 12, 3.2, dark, 'z');
+    k.pin(-10.5, 27, 0, 9.2, 2.2, tint, 'z');
+    k.pin(-8, 27, 0, 4.2, 2.4, 0xcbb9ff, 'z');
+    k.pin(-6, 27, 0, 1.7, 2.5, black, 'z');
+    for (const s of [-1, 1]) {
+      k.box(-12, 26, 12 * s, 2.2, 22, 2.2, steel, 0.3 * s);
+      k.box(-11, 37, 15 * s, 2.6, 2.6, 2.6, 0xd6c6ff, 0.3 * s);
+      k.box(-11, 8, 14 * s, 14, 5, 3, tint, 0.16 * s);
+    }
+  }
   for (const side of [-1, 1]) {
     k.box(-d * 0.45, 6, side * 7, 8, 24, 10, tint, -0.16);
     for (let i = 0; i < 4; i++) k.box(-d * 0.45, 1 + i * 3, side * 12.2, 6, 1.2, 0.7, black, 0.15);
@@ -112,6 +127,11 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       k.box(8, 5, 23 * s, 10, 21, 2, dark, 0.12);
       for (let j = 0; j < 3; j++) k.box(8, 9 - j * 4, 24 * s, 8, 2, 1, 0xe5ac4b, -0.38);
     }
+  } else if (jammer) {
+    for (const s of [-1, 1]) {
+      k.box(-2, 5, 15 * s, 10, 20, 4, black, 0.12 * s);
+      for (let j = 0; j < 3; j++) k.box(1, 10 - j * 5, 17.8 * s, 6, 1.6, 1, 0xdbcaff, 0.12 * s);
+    }
   } else if (boss) {
     for (const s of [-1, 1]) {
       const rings: readonly (readonly [r: number, z: number, color: T.ColorRepresentation])[] = [
@@ -129,7 +149,11 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     }
   }
   k.finish();
-  const core = boss ? [-1, 1].map((s) => halo(body, -5, 9, 25 * s, 39, 39, 0xff6821)) : [];
+  const core = boss
+    ? [-1, 1].map((s) => halo(body, -5, 9, 25 * s, 39, 39, 0xff6821))
+    : jammer
+      ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
+      : [];
   const scan = halo(head, 13, 5, 11, 27, 15, hot, 0.8);
   const arm = kit(gun);
   arm.box(8, 0, 0, 20, 8, 8, steel);

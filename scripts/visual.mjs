@@ -132,6 +132,12 @@ try {
   });
   await page.goto(baseURL + '/', { waitUntil: 'domcontentloaded' });
   await ready(page);
+  await capture(page, '00-entry');
+  const stagingSkip = page.locator('#stagingSkip');
+  if (await stagingSkip.isVisible()) {
+    await stagingSkip.click();
+    await stagingSkip.waitFor({ state: 'hidden' });
+  }
   await capture(page, '01-hangar');
   await captureStable(page, '01-hangar');
 

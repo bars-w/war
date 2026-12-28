@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./src/ui/hangar/menu.css">
   <link rel="stylesheet" href="./src/ui/hangar/hangar.css">
   <link rel="stylesheet" href="./src/ui/hangar/meta.css">
+  <link rel="stylesheet" href="./src/ui/hangar/campaign.css">
 </head>
 <body>
 <div id="preparing" role="status"><strong>СЕКТОР <em>07</em></strong><span>Загрузка моделей</span><progress max="1" value="0"></progress><button hidden id="retry">Повторить</button><button hidden id="cancelLoad">В ангар</button></div>
@@ -61,10 +62,39 @@
     <footer>
       <div id="modes"><button id="modePicker" aria-haspopup="dialog"></button><button id="rules" aria-haspopup="dialog"></button></div>
       <div id="briefing"></div>
-      <button id="trial" title="Опробовать карту без ботов и установить рекорд" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M12 2v3M9 2h6m-3 12 4-4m2-3 2-2"/></svg>Забег</button>
-      <button class="primary" id="go">В бой <span>Enter　→</span></button>
+      <div id="launch">
+       <button id="campaignStart" title="Сюжетная кампания «Вахта»" aria-haspopup="dialog"></button>
+       <div id="launchQuick">
+        <button id="trial" title="Опробовать карту без ботов и установить рекорд" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M12 2v3M9 2h6m-3 12 4-4m2-3 2-2"/></svg>Забег</button>
+        <button class="primary" id="go" title="Свободный бой с выбранными режимом и героем">Свободный бой</button>
+       </div>
+      </div>
     </footer>
    </div>
+   <section id="staging" role="dialog" aria-modal="true" aria-labelledby="stagingTitle" hidden>
+    <div class="staging-top">
+     <span class="staging-code">СЕКТОР 07 · ОБЪЕКТ «НЕБЕСНЫЙ РУБЕЖ»</span>
+     <span class="staging-signal"><i></i>СВЯЗЬ УСТАНОВЛЕНА · 05:40</span>
+    </div>
+    <div class="staging-mark" aria-hidden="true">07</div>
+    <div class="staging-copy">
+     <p class="staging-kicker">ОПЕРАЦИЯ «ВАХТА» · СМЕНА 01 / 04</p>
+     <h1 id="stagingTitle">ВАХТА</h1>
+     <p class="staging-sub">Первая смена начинается там, где заканчивается карта.</p>
+     <p class="staging-lead">Метеостанция «Небесный рубеж» не выходит на связь. Под турбинами просыпается то, что не значится в журнале смен.</p>
+     <div class="staging-facts">
+      <span><b>4</b>смены</span>
+      <span><b>≈ 30–40</b>минут до финала</span>
+      <span><b>4</b>оператора</span>
+     </div>
+     <div class="staging-actions">
+      <button id="stagingBegin" class="staging-primary">Начать смену<i>→</i></button>
+      <button id="stagingSkip">Осмотреть ангар</button>
+     </div>
+     <small class="staging-note">Смену можно начать в любой момент из ангара. Управление — клавиатура и мышь, подсказки появятся по ходу боя.</small>
+    </div>
+    <div class="staging-edge" aria-hidden="true"><span>НЕБЕСНЫЙ РУБЕЖ</span><span>ВЫСОТА 2 840 М · СЕКТОР 07</span></div>
+   </section>
    <div id="overlay" hidden>
     <div id="box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
      <button id="backDialog" hidden>← Назад</button><button id="close" aria-label="Закрыть">×</button>
@@ -75,6 +105,7 @@
         <label>Графика　<select id="quality"><option value="auto">Авто</option><option value="high">Максимум</option><option value="eco">Эконом</option></select></label>
         <button id="sound">Звук включён</button>
         <button id="full">На весь экран</button>
+        <label id="shakeToggle" title="Отключить тряску камеры при выстрелах и взрывах"><input id="shake" type="checkbox" checked>Тряска камеры</label>
       </div>
       <div class="row mixer">
        <label>Музыка<input id="music" type="range" min="0" max="100"></label>

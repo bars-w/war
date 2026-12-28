@@ -127,6 +127,15 @@ try {
     undefined,
     { timeout: 90_000 },
   );
+  // Cold-entry bytes are measured before any click: the first gesture enables
+  // menu audio and reveals the hangar's portrait/icon images.
+  const coldAssetBytes = [...assetResponses.values()].reduce((sum, bytes) => sum + bytes, 0);
+  const coldAssetCount = assetResponses.size;
+  const stagingSkip = page.locator('#stagingSkip');
+  if (await stagingSkip.isVisible()) {
+    await stagingSkip.click();
+    await stagingSkip.waitFor({ state: 'hidden' });
+  }
   await page.evaluate(() => document.fonts.ready);
 
   async function sampleFrames(required = 12, timeout = 60_000) {
@@ -159,8 +168,6 @@ try {
   }
 
   const hangar = await sampleFrames();
-  const coldAssetBytes = [...assetResponses.values()].reduce((sum, bytes) => sum + bytes, 0);
-  const coldAssetCount = assetResponses.size;
   await page.locator('#go').click();
   await page.waitForFunction(() => document.getElementById('menu')?.hidden === true, undefined, {
     timeout: 90_000,

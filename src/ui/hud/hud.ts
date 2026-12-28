@@ -13,6 +13,7 @@ import { hitHeight } from '../../features/battle/physics/physics';
 import { W, cl, blue, red, gold, ink, white, guns, info } from '../../data/data';
 import { required } from '../../features/battle/match/model';
 import type { EffectStack, LootItem, MatchState, StatusEffect } from '../../features/battle/match/model';
+import type { CampaignFeedback } from '../../features/campaign/campaign.types';
 import type { ModeRules } from '../../features/battle/modes/domination';
 import type { HudAim } from './hud.types';
 const M = Math;
@@ -27,11 +28,16 @@ export function drawHUD(
   state: MatchState,
   { mx, my, scoreboard, map, hidden }: HudAim,
   mute?: boolean,
+  feedback?: CampaignFeedback | null,
 ): void {
-  const mapScale = 234 / (state.level?.width ?? W);
+  const mapScale = 198 / (state.level?.width ?? W);
   const { p, P, score, t, X, Y, hurt, feed, mark, control } = state,
+    killMark = state.killMark ?? 0,
     cls = p.h;
   const rule: ModeRules = rules[state.gameType];
+  const seconds = state.modeSeconds ?? rule.seconds;
+  const scoreLimit = state.modeLimit ?? rule.limit;
+  const effectiveRule: ModeRules = { ...rule, seconds, limit: scoreLimit };
   const run = state.trial;
   if (run && scoreboard) {
     map = true;
@@ -54,7 +60,8 @@ export function drawHUD(
   }));
   function occupied(x: number, y: number): boolean {
     if (Math.abs(x - mx) < 62 && Math.abs(y - my) < 35) return true;
-    if (y < 148 && (x < 315 || x > 1021 || Math.abs(x - 640) < 184)) return true;
+    if (y > 620) return true;
+    if (y < 136 && (x < 252 || x > 1034 || Math.abs(x - 640) < 190)) return true;
     return centers.some(
       (c) => Math.abs(x - c.x) < 39 + 16 * state.zoom && Math.abs(y - 6 - c.y) < 11 + 26 * state.zoom,
     );
@@ -142,10 +149,23 @@ export function drawHUD(
     if (round.siege && round.index === 5) {
       const boss = P.find((a) => a.robot === 'boss');
       if (boss && !boss.dead) {
-        panel(463, 114, 354, 30);
-        box(470, 135, 340, 4, '#261624');
-        box(470, 135, (340 * (boss.hp + boss.armor)) / (boss.max + boss.cap), 4, red);
-        txt('КОЛОСС     •     ' + Math.ceil(boss.hp + boss.armor), 640, 130, 13, white);
+        const phase = round.bossPhase ?? 1;
+        const life = cl((boss.hp + boss.armor) / Math.max(1, boss.max + boss.cap), 0, 1);
+        panel(414, 116, 452, 40);
+        box(424, 139, 432, 5, '#261624');
+        box(424, 139, 432 * life, 5, phase === 3 ? gold : red);
+        for (const cut of [0.34, 0.67]) line(424 + 432 * cut, 137, 424 + 432 * cut, 146, '#06111be6', 2);
+        txt('КОЛОСС   ·   ФАЗА ' + phase + ' / 3', 428, 132, 12.5, white, 'left');
+        txt(Math.ceil(boss.hp + boss.armor) + ' HP', 860, 132, 11.5, phase === 3 ? gold : '#ffc1c5', 'right');
+        txt(
+          phase === 3
+            ? 'ЯДРО ОТКРЫТО · УХОДИТЕ ИЗ КРАСНЫХ КРУГОВ'
+            : 'ЦЕЛЬТЕСЬ В КОРПУС · СЛЕДИТЕ ЗА КРАСНЫМ КРУГОМ',
+          640,
+          150,
+          9.5,
+          phase === 3 ? gold : '#b8cfde',
+        );
       }
       const b = round.bomb;
       if (b) {
@@ -236,6 +256,28 @@ export function drawHUD(
         : 'РАЗБЕЙТЕ ЯЩИК ВЫСТРЕЛОМ';
     panel(504, 77, 272, 33);
     txt(label, 640, 99, 15, gold);
+  }
+  if (state.surge && !scoreboard) {
+    const hazard = state.surge;
+    const urgent = hazard.warning || hazard.timer <= 3;
+    panel(452, 116, 376, 35);
+    box(452, 116, 3, 35, urgent ? '#ff9964' : gold);
+    txt(
+      urgent
+        ? 'ТУРБИНЫ   ·   СБРОС ДАВЛЕНИЯ   ' + Math.max(0, hazard.timer).toFixed(1) + ' с'
+        : 'ТУРБИНЫ   ·   ДО СБРОСА   ' + hazard.timer.toFixed(1) + ' с',
+      640,
+      131,
+      11.5,
+      urgent ? '#ffbd88' : gold,
+    );
+    txt(
+      urgent ? 'ПРИСЯДЬТЕ  S / C   ·   НЕ ПРЫГАЙТЕ' : 'СБРОС НЕ БЬЁТ ПО ПРИСЕВШИМ',
+      640,
+      145,
+      10.2,
+      urgent ? white : '#aac7d8',
+    );
   }
   if (control && !scoreboard) {
     for (const z of control.points) {
@@ -333,16 +375,17 @@ export function drawHUD(
       );
     }
   } else {
-    // Pair the bars with words so the palette isn't the only cue.
-    panel(20, 18, 249, 85);
-    box(20, 18, 3, 85, blue);
+    // Compact status block: words stay paired with bars as non-colour cues.
+    panel(16, 14, 224, 66);
+    box(16, 14, 3, 66, blue);
     txt(
-      required(info[cls], 'hero info')[0].toUpperCase() + '   /   ' + roleInfo(p.role).name.toUpperCase(),
-      32,
-      39,
-      13,
+      required(info[cls], 'hero info')[0].toUpperCase() + '  /  ' + roleInfo(p.role).name.toUpperCase(),
+      28,
+      31,
+      12,
       white,
       'left',
+      200,
     );
     const bars: [number, string, number, number, string][] = [
       [0, 'ЗДОРОВЬЕ', p.hp, p.max, '#ff6c73'],
@@ -350,68 +393,55 @@ export function drawHUD(
       [2, 'ЭНЕРГИЯ', p.e, 100, gold],
     ];
     for (const [i, name, value, cap, color] of bars) {
-      const y = 49 + i * 17;
-      txt(name, 32, y + 9, 11, color, 'left');
-      box(104, y + 1, 112, 7, '#35505d');
-      box(104, y + 1, 112 * cl(value / cap, 0, 1), 7, color);
-      txt(Math.ceil(Math.max(0, value)), 256, y + 10, 13, white, 'right');
+      const y = 37 + i * 12;
+      txt(name, 28, y + 8, 9.5, color, 'left');
+      box(92, y + 1, 86, 5, '#35505d');
+      box(92, y + 1, 86 * cl(value / cap, 0, 1), 5, color);
+      txt(Math.ceil(Math.max(0, value)), 232, y + 8.5, 11.5, white, 'right');
     }
     if (score.length === 3) {
-      panel(385, 18, 110, 52);
-      box(385, 18, 5, 52, tint(2));
-      txt(required(score[2], 'green team score'), 443, 50, 26, tint(2));
-      txt('ЗЕЛЁНЫЕ', 443, 64, 10, tint(2));
+      panel(396, 14, 96, 46);
+      box(396, 14, 4, 46, tint(2));
+      txt(required(score[2], 'green team score'), 448, 42, 24, tint(2));
+      txt('ЗЕЛЁНЫЕ', 448, 54, 9, tint(2));
     }
     for (const s of [-1, 1]) {
       const f = s < 0 ? blue : red;
-      poly('#05111fec', 640, 18, 640 + s * 144, 18, 640 + s * 127, 71, 640, 71);
+      poly('#05111fec', 640, 14, 640 + s * 132, 14, 640 + s * 116, 62, 640, 62);
       const n = round?.siege
         ? s < 0
           ? required(score[0], 'blue team score')
           : P.filter((a) => a.r && !a.dead).length
         : required(score[s < 0 ? 0 : 1], 'team score');
-      poly(f, 640 + s * 132, 18, 640 + s * 144, 18, 640 + s * 127, 71, 640 + s * 115, 71);
-      txt(n, 640 + s * 86, 54, n >= 1000 ? 24 : 29, f);
+      poly(f, 640 + s * 121, 14, 640 + s * 132, 14, 640 + s * 116, 62, 640 + s * 105, 62);
+      txt(n, 640 + s * 79, 47, n >= 1000 ? 22 : 27, f);
       for (let i = 0; i < 15; i++)
         box(
-          640 + s * (56 + 4 * i) - 1.5,
-          62,
+          640 + s * (52 + 4 * i) - 1.5,
+          53,
           3,
           3,
-          i < (15 * n) / (rule.limit || Math.max(1, ...score)) ? f : '#476070',
+          i < (15 * n) / (scoreLimit || Math.max(1, ...score)) ? f : '#476070',
         );
     }
     txt(
       String(M.floor(t / 60)).padStart(2, '0') + ':' + String(M.floor(t % 60)).padStart(2, '0'),
       640,
-      46,
-      24,
+      41,
+      23,
     );
-    txt(round?.siege ? 'ВОЛНЫ / БОТЫ' : rule.limit ? 'ДО ' + rule.limit : 'НА ВРЕМЯ', 640, 63, 12, '#bacddc');
+    txt(round?.siege ? 'ВОЛНЫ / БОТЫ' : scoreLimit ? 'ДО ' + scoreLimit : 'НА ВРЕМЯ', 640, 56, 11, '#bacddc');
     if (control) {
       const span = control.points.length * 65 + 11;
-      panel(640 - span / 2, 75, span, 49);
+      panel(640 - span / 2, 68, span, 44);
       control.points.forEach((z, i) => {
         const x = 640 + (i - (control.points.length - 1) / 2) * 65;
-        badge(z, x, 94, 15);
-        progress(z, x, 114, 49);
-        if (control.order === i + 1) poly(white, x - 26, 89, x - 20, 94, x - 26, 99);
+        badge(z, x, 86, 14);
+        progress(z, x, 103, 49);
+        if (control.order === i + 1) poly(white, x - 25, 81, x - 19, 86, x - 25, 91);
       });
       const zone = control.points.find((z) => inside(p, z));
-      const ordered = control.order;
-      panel(20, 610, 262, 36);
-      box(30, 617, 23, 22, ordered ? gold : '#30495c');
-      txt('Q', 41, 633, 14, ordered ? ink : white);
-      txt(
-        'РИФ   /   ' +
-          (ordered ? 'УДЕРЖИВАТЬ ' + required(orderNames[ordered], 'control order') : 'ВЫБОР ЦЕЛИ АВТО'),
-        65,
-        633,
-        14,
-        ordered ? gold : white,
-        'left',
-      );
-      if (zone && !scoreboard) {
+      if (zone && !scoreboard && !feedback?.radio) {
         const own = zone.owner === 0;
         const label = zone.contested
           ? 'ИДЁТ БОЙ'
@@ -420,50 +450,38 @@ export function drawHUD(
             : zone.taking === 1
               ? 'НЕЙТРАЛИЗАЦИЯ'
               : 'ЗАХВАТ   ' + Math.floor(zone.progress * 100) + '%';
-        panel(508, 591, 264, 55);
-        badge(zone, 538, 617, 18);
-        txt(label, 570, 615, 15, zone.contested ? gold : own ? blue : white, 'left');
-        progress(zone, 660, 627, 180);
-      } else if (
-        !p.dead &&
-        t > rule.seconds - 7 &&
-        !scoreboard &&
-        !control.points.some((z) => z.owner === 0)
-      ) {
-        panel(464, 601, 352, 43);
-        txt('ЗАЙМИТЕ ЗОНУ НА 3 СЕКУНДЫ', 640, 619, 14, white);
-        txt(
-          control.points.map((z) => z.id + ' +' + z.rate).join('   •   ') + ' очка/с',
-          640,
-          635,
-          13,
-          '#b6d2e0',
-        );
+        panel(530, 610, 222, 42);
+        badge(zone, 554, 631, 15);
+        txt(label, 578, 627, 13.5, zone.contested ? gold : own ? blue : white, 'left', 158);
+        progress(zone, 662, 636, 150);
       }
-    } else if (!round && !objective && !scoreboard && t > rule.seconds - 8) {
-      panel(567, 77, 146, 23);
-      txt('TAB    •    КОМАНДЫ', 640, 93, 12, '#c7dee9');
     }
     if (p.assistTime > 0) {
-      panel(20, 108, 208, 29);
-      txt('ПОМОЩЬ   +' + Math.round(p.assistAmount), 35, 128, 14, '#62f4b2', 'left');
+      const ay = feedback?.lesson ? 161 : 86;
+      panel(16, ay, 198, 26);
+      txt('ПОМОЩЬ   +' + Math.round(p.assistAmount), 29, ay + 18, 13, '#62f4b2', 'left');
     }
   }
-  panel(1001, 18, 259, 116);
+  panel(1050, 14, 214, 90);
   g.save();
   g.beginPath();
-  g.rect(1004, 19, 250, 109);
+  g.rect(1054, 15, 206, 84);
   g.clip();
   box(
-    1010 + X * mapScale,
-    22 + Y * 0.1,
+    1058 + X * mapScale,
+    17 + Y * 0.078,
     (1280 / state.zoom) * mapScale,
-    (720 / state.zoom) * 0.1,
+    (720 / state.zoom) * 0.078,
     '#90dfff1a',
   );
   g.strokeStyle = '#c4ecff56';
   g.lineWidth = 1;
-  g.strokeRect(1010 + X * mapScale, 22 + Y * 0.1, (1280 / state.zoom) * mapScale, (720 / state.zoom) * 0.1);
+  g.strokeRect(
+    1058 + X * mapScale,
+    17 + Y * 0.078,
+    (1280 / state.zoom) * mapScale,
+    (720 / state.zoom) * 0.078,
+  );
   for (const [x, y, u, v, d, k] of state.level.floors) {
     g.beginPath();
     const corners: [number, number][] = [
@@ -472,123 +490,142 @@ export function drawHUD(
       [u, v + d],
       [x, y + d],
     ];
-    for (const [a, b] of corners) g.lineTo(1010 + a * mapScale, 22 + b * 0.1);
+    for (const [a, b] of corners) g.lineTo(1058 + a * mapScale, 17 + b * 0.078);
     g.closePath();
     g.fillStyle = k === 'vent' ? '#c08745' : '#476071';
     g.fill();
-    line(1010 + x * mapScale, 22 + y * 0.1, 1010 + u * mapScale, 22 + v * 0.1, '#9cb6c5', 1.15);
+    line(1058 + x * mapScale, 17 + y * 0.078, 1058 + u * mapScale, 17 + v * 0.078, '#9cb6c5', 1.15);
   }
   g.restore();
   for (const a of P)
-    if (!a.dead) dot(1010 + a.x * mapScale, 18 + a.y * 0.1, a === p ? 5 : 3, a === p ? white : tint(a.r));
+    if (!a.dead)
+      dot(1058 + a.x * mapScale, 15 + a.y * 0.078, a === p ? 4.5 : 2.8, a === p ? white : tint(a.r));
   if (control)
     for (const z of control.points) {
-      const x = 1010 + z.x * mapScale,
-        y = 22 + z.y * 0.1;
-      line(x, y - 9, x, y - 1, tint(z.owner), 1);
-      badge(z, x, y - 17, 10);
+      const x = 1058 + z.x * mapScale,
+        y = 17 + z.y * 0.078;
+      line(x, y - 7, x, y - 1, tint(z.owner), 1);
+      badge(z, x, y - 15, 9);
     }
   if (objective) {
     if (!objective.artifact)
-      for (const z of objective.bases) box(1007 + z.x * mapScale, 17 + z.y * 0.1, 6, 6, tint(z.r));
+      for (const z of objective.bases) box(1055 + z.x * mapScale, 14 + z.y * 0.078, 5, 5, tint(z.r));
     for (const z of objective.crates)
-      if (!z.ready) badge({ owner: -1, id: z.value || '◆' }, 1010 + z.x * mapScale, 15 + z.y * 0.1, 9);
+      if (!z.ready) badge({ owner: -1, id: z.value || '◆' }, 1058 + z.x * mapScale, 13 + z.y * 0.078, 8);
     for (const z of objective.loot)
       if (!lootHidden(z))
         badge(
           { owner: -1, id: z.value || '◆' },
-          1010 + (z.x ?? Number.NaN) * mapScale,
-          15 + (z.y ?? Number.NaN) * 0.1,
-          9,
+          1058 + (z.x ?? Number.NaN) * mapScale,
+          13 + (z.y ?? Number.NaN) * 0.078,
+          8,
         );
-    for (const a of P) if (a.cargo) badge({ owner: a.r, id: '◆' }, 1010 + a.x * mapScale, 17 + a.y * 0.1, 10);
+    for (const a of P)
+      if (a.cargo) badge({ owner: a.r, id: '◆' }, 1058 + a.x * mapScale, 14 + a.y * 0.078, 9);
   }
-  feed.forEach((m, i) => {
-    panel(1070, 141 + i * 25, 195, 23);
-    txt(m.txt, 1167, 157 + i * 25, 13, tint(m.r), 'center', 181);
+  feed.slice(0, 3).forEach((m, i) => {
+    panel(1056, 109 + i * 21, 208, 19);
+    txt(m.txt, 1160, 123 + i * 21, 11.5, tint(m.r), 'center', 194);
   });
   if (!run) {
     // The slot numbers and silhouettes are identical to the ones in the hangar.
     rack(p).forEach((w, i) => {
-      const x = 20 + i * 117,
+      const x = 16 + i * 86,
+        y = 662,
         active = w === p.gun;
-      panel(x, 648, 113, 56);
-      box(x, 648, 113, active ? 3 : 1, active ? blue : '#45617a');
+      panel(x, y, 82, 44);
+      box(x, y, 82, active ? 3 : 1, active ? blue : '#45617a');
       const gun = model(p, w),
         image = drawing(w, gun);
       if (image.complete && image.naturalWidth) {
         g.save();
         g.globalAlpha = active ? 1 : 0.76;
-        g.drawImage(image, x + 24, 652, 86, 30);
+        g.drawImage(image, x + 22, y + 3, 54, 23);
         g.restore();
       }
-      box(x + 5, 655, 18, 18, active ? blue : '#354b60');
-      txt(i + 1, x + 14, 669, 13, active ? ink : white);
+      box(x + 4, y + 4, 17, 17, active ? blue : '#354b60');
+      txt(i + 1, x + 12.5, y + 17, 12, active ? ink : white);
       txt(
-        w === 9 ? 'Ближний бой' : required(guns[w], 'weapon family')[0],
-        x + 56,
-        697,
-        13,
+        w === 9 ? 'Клинок' : required(guns[w], 'weapon family')[0],
+        x + 41,
+        y + 36,
+        11,
         active ? blue : '#ccdbe5',
+        'center',
+        78,
       );
     });
-    const commands: [string, string, number][] = [
-      ['ПКМ', p.wrist, p.rocket],
-      ['G', p.device, p.deploy],
+    const commands: [string, string, number, boolean][] = [
+      ['ПКМ', p.wrist, p.rocket, false],
+      ['G', p.device, p.deploy, false],
     ];
     const actions = p.bonus?.actions;
     if (actions?.some(Boolean))
       for (let i = 0; i < 2; i++)
         if (actions[i])
-          commands.push([i ? 'X' : 'Z', i ? 'Ремонт' : 'Форсаж', required(p.activeCD[i], 'active cooldown')]);
-    commands.forEach(([key, name, cooldown], i) => {
-      const width = 358 / commands.length,
-        x = 610 + i * width;
-      panel(x, 648, width - 4, 56);
+          commands.push([
+            i ? 'X' : 'Z',
+            i ? 'Ремонт' : 'Форсаж',
+            required(p.activeCD[i], 'active cooldown'),
+            i === 0,
+          ]);
+    if (control) {
+      const ordered = control.order;
+      commands.push([
+        'Q',
+        ordered ? 'Риф: ' + required(orderNames[ordered], 'control order') : 'Риф: авто',
+        0,
+        ordered > 0,
+      ]);
+    }
+    commands.forEach(([key, name, cooldown, hot], i) => {
+      const x = 456 + i * 72,
+        y = 662;
+      panel(x, y, 68, 44);
       const color = cooldown > 0 ? '#9fb5c7' : gold;
-      txt(key, x + width / 2 - 2, 669, 14, color);
+      txt(key, x + 34, y + 16, 12.5, color);
       txt(
         cooldown > 0 ? Math.ceil(cooldown) + ' с' : name,
-        x + width / 2 - 2,
-        693,
-        13,
+        x + 34,
+        y + 34,
+        10.5,
         cooldown > 0 ? '#b3c9dd' : white,
         'center',
-        width - 10,
+        62,
       );
-      if (cooldown <= 0) box(x, 648, width - 4, 2, gold);
+      if (cooldown <= 0) box(x, y, 68, 2, hot ? blue : gold);
     });
-    panel(973, 648, 287, 56);
-    box(973, 648, 3, 56, gold);
+    panel(1000, 662, 264, 44);
+    box(1000, 662, 3, 44, gold);
     const title = modelName(p, p.gun);
-    txt(title.toUpperCase(), 986, 669, 14, white, 'left', 255);
+    txt(title.toUpperCase(), 1012, 678, 12.5, white, 'left', 236);
     const clip = required(p.ammo[p.gun], 'current magazine');
     const spare = required(p.reserve[p.gun], 'reserve ammunition');
     const low = clip / gun.ClipSize < 0.26;
     txt(
       p.reload > 0 ? 'ПЕРЕЗАРЯДКА' : p.gun === 9 ? 'УДАРЫ' : 'БОЕЗАПАС',
-      986,
-      693,
-      12,
+      1012,
+      696,
+      10.5,
       low ? gold : '#b2cbd9',
       'left',
     );
     txt(
       p.gun === 9 ? '× ' + (clip + spare) : clip + ' / ' + spare,
-      1245,
-      694,
-      21,
+      1252,
+      697,
+      19,
       low ? gold : white,
       'right',
     );
     box(
-      978,
+      1005,
       701,
-      273 * cl(p.reload > 0 ? 1 - p.reload / (gun.ReloadTime * reloadScale(p)) : clip / gun.ClipSize, 0, 1),
-      3,
+      254 * cl(p.reload > 0 ? 1 - p.reload / (gun.ReloadTime * reloadScale(p)) : clip / gun.ClipSize, 0, 1),
+      2.5,
       p.reload > 0 ? blue : low ? gold : white,
     );
-    if (mute) txt('ЗВУК ВЫКЛ.', 40, 154, 12, white, 'left');
+    if (mute) txt('ЗВУК ВЫКЛ.', 250, 28, 10.5, '#ffb04e', 'left');
     if (!p.dead) {
       const status =
         p.jam > 0
@@ -610,29 +647,30 @@ export function drawHUD(
                         : p.guard > 0
                           ? 'ПОД КУПОЛОМ'
                           : '';
+      const conditionTop = feedback?.lesson ? 192 : 165;
       if (status) {
-        panel(20, 165, 155, 28);
-        txt(status, 97, 185, 13, gold);
+        panel(16, conditionTop, 150, 24);
+        txt(status, 91, conditionTop + 17, 12.5, gold);
       }
       let row = 0;
       for (const [type, st] of Object.entries<EffectStack[]>(p.effects)) {
         if (!isStatusEffect(type) || !st.length) continue;
         const last = st.at(-1);
         if (!last) continue;
-        const y = 197 + row++ * 22;
-        panel(20, y, 155, 21);
+        const y = conditionTop + 28 + row++ * 21;
+        panel(16, y, 150, 20);
         txt(
           effectNames[type] + ' ×' + st.length,
-          28,
-          y + 15,
-          12,
+          23,
+          y + 14,
+          11.5,
           ['defense', 'might', 'regen', 'precision', 'swiftness'].includes(type) ? blue : gold,
           'left',
         );
-        txt(Math.ceil(last.time) + ' с', 164, y + 15, 12, white, 'right');
+        txt(Math.ceil(last.time) + ' с', 157, y + 14, 11.5, white, 'right');
       }
       const atPad = p.ground && state.level.pads?.some(([x, y]) => abs(p.x - x) < 39 && abs(p.y - y) < 3);
-      if (atPad) {
+      if (atPad && !feedback?.radio) {
         panel(432, 605, 416, 31);
         txt('ПРОБЕЛ   /   ПРЫЖОК С ТРАМПЛИНА', 640, 626, 14, blue);
       }
@@ -686,7 +724,44 @@ export function drawHUD(
         line(mx + (7 + spread) * i, my, mx + (16 + spread) * i, my, f, w);
         line(mx, my + (7 + spread) * i, mx, my + (16 + spread) * i, f, w);
       }
-      if (mark > 0) for (const j of [-1, 1]) line(mx + 7 * i, my + 7 * j, mx + 15 * i, my + 15 * j, gold, 3);
+      if (mark > 0) {
+        for (const j of [-1, 1]) {
+          line(mx + 7 * i, my + 7 * j, mx + 17 * i, my + 17 * j, '#03101cd9', 5.5);
+          line(mx + 7 * i, my + 7 * j, mx + 16 * i, my + 16 * j, gold, 2.8);
+        }
+      }
+    }
+    if (killMark > 0) {
+      const k = cl(killMark / 0.46, 0, 1);
+      const radius = 23 + (1 - k) * 12;
+      g.beginPath();
+      g.arc(mx, my, radius, 0, Math.PI * 2);
+      g.strokeStyle = '#03101ce0';
+      g.lineWidth = 5;
+      g.stroke();
+      g.strokeStyle = '#ffe3a8';
+      g.lineWidth = 2.4;
+      g.stroke();
+      for (const i of [-1, 1])
+        for (const j of [-1, 1]) {
+          line(
+            mx + (radius - 6) * i,
+            my + (radius - 6) * j,
+            mx + (radius + 5) * i,
+            my + (radius + 5) * j,
+            '#03101cf0',
+            6,
+          );
+          line(
+            mx + (radius - 6) * i,
+            my + (radius - 6) * j,
+            mx + (radius + 4) * i,
+            my + (radius + 4) * j,
+            white,
+            3.2,
+          );
+        }
+      txt('ЦЕЛЬ УСТРАНЕНА', mx, my - radius - 12, 10.5, '#ffe0a0', 'center', 170);
     }
     g.beginPath();
     g.arc(mx, my, 2.8, 0, 2 * Math.PI);
@@ -697,5 +772,50 @@ export function drawHUD(
     g.lineWidth = 1.5;
     g.stroke();
   }
-  if (map || scoreboard) overlays(state, pen, { mx, my, map, scoreboard }, rule);
+  const wrap = (text: string, maxWidth: number, size: number): string[] => {
+    g.font = 'bold ' + size + 'px Arial';
+    const rows: string[] = [];
+    let line = '';
+    for (const word of text.split(/\s+/)) {
+      const next = line ? line + ' ' + word : word;
+      if (line && g.measureText(next).width > maxWidth) {
+        rows.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    }
+    if (line) rows.push(line);
+    return rows.slice(0, 2);
+  };
+  if (!run && feedback?.lesson && !scoreboard && !map) {
+    const lesson = feedback.lesson;
+    panel(16, 91, 326, 68);
+    box(16, 91, 3, 68, gold);
+    txt(
+      'ОБУЧЕНИЕ ' + (feedback.lessonDone + 1) + ' / ' + feedback.lessonCount + '  ·  ' + lesson.title,
+      28,
+      110,
+      11.5,
+      gold,
+      'left',
+      250,
+    );
+    g.font = 'bold 10.5px Arial';
+    const keyWidth = Math.min(116, Math.max(40, g.measureText(lesson.keys).width + 14));
+    box(332 - keyWidth, 98, keyWidth, 18, '#294558');
+    txt(lesson.keys, 332 - keyWidth / 2, 111, 10.5, white, 'center', keyWidth - 6);
+    wrap(lesson.body, 302, 12.2).forEach((row, i) => {
+      txt(row, 28, 130 + i * 16, 12.2, '#e4f2f9', 'left', 304);
+    });
+  }
+  if (!run && feedback?.radio && !scoreboard && !map) {
+    panel(378, 590, 524, 58);
+    box(378, 590, 3, 58, blue);
+    txt(feedback.radio.speaker.toUpperCase() + '  ·  ЭФИР', 392, 608, 10.5, gold, 'left', 480);
+    wrap(feedback.radio.text, 492, 12.5).forEach((row, i) => {
+      txt(row, 392, 626 + i * 16, 12.5, white, 'left', 496);
+    });
+  }
+  if (map || scoreboard) overlays(state, pen, { mx, my, map, scoreboard }, effectiveRule);
 }

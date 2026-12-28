@@ -381,7 +381,7 @@ export function metaViews(actions: MetaActions): MetaViews {
       meter(tier === 50 ? TIER_XP : s.xp % TIER_XP, TIER_XP) +
       '<small>' +
       (tier === 50 ? 'Максимум' : (s.xp % TIER_XP) + ' / ' + TIER_XP + ' XP') +
-      '</small></div><div><b>Премиум</b><small>Косметическая линия · после подключения платежей</small></div></div><div class="season-track">' +
+      '</small></div></div><div class="season-track">' +
       Array.from({ length: 5 }, (_, i) => view.season * 5 + i + 1)
         .map((t) => {
           const r = required(tierReward(t), 'tier reward'),
@@ -404,7 +404,7 @@ export function metaViews(actions: MetaActions): MetaViews {
             (ready ? 'meta-primary' : '') +
             '">' +
             (got ? 'Получено' : ready ? 'Забрать' : 'Закрыто') +
-            '</button><div class="tier-premium">Премиум · косметика</div></article>'
+            '</button></article>'
           );
         })
         .join('') +
@@ -509,11 +509,7 @@ export function metaViews(actions: MetaActions): MetaViews {
       .map((x, id) => ({ x, id }))
       .filter(({ x }) => (cat === 0 ? x[1] === 2 : cat === 1 ? x[1] === 0 : x[1] === 1));
     root.innerHTML =
-      title(
-        'Магазин',
-        'Прямые покупки за заработанные кредиты. Никаких платных случайных наград.',
-        '<button id="premiumInfo">Премиум / кристаллы</button>',
-      ) +
+      title('Магазин', 'Прямые покупки за заработанные кредиты. Без платных случайных наград.') +
       '<div class="meta-toolbar"><div class="slot-choices">' +
       ['Окраски', 'Импланты', 'Модули']
         .map(
@@ -568,12 +564,6 @@ export function metaViews(actions: MetaActions): MetaViews {
       if (actions.career.shopItem(id)) changed();
     });
     $('shopGear').onclick = () => $('locker').click();
-    $('premiumInfo').onclick = () =>
-      actions.pop(
-        'premium',
-        'Премиум и кристаллы',
-        '<p>Кристаллы можно получить из бесплатного боевого пропуска. Платные пакеты, премиум-пропуск и реклама появятся после подключения проверяемого платёжного SDK. В текущей сборке деньги не списываются и преимущества за реальные деньги не продаются.</p>',
-      );
   }
   return {
     armory,

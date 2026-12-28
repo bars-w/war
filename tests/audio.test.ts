@@ -30,6 +30,10 @@ test('the score and sprite are hashed resources, with isolated clip ranges', () 
     assert.ok(length > 0 && offset - end > 0.03);
     end = offset + length;
   }
+  const bossTheme = assetEntry('audio/iron-choir');
+  assert.ok(bossTheme, 'dedicated boss theme must be a hashed asset');
+  assert.ok(bossTheme.size > 1_000_000);
+  assert.ok(bossTheme.path.endsWith('iron-choir.wav'));
 });
 
 test('distant shots lose treble and level, with symmetrical stereo positioning', () => {

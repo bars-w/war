@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { skipEntry } from './helpers';
 
 async function ready(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -12,6 +13,7 @@ async function ready(page: Page): Promise<void> {
     undefined,
     { timeout: 90_000 },
   );
+  await skipEntry(page);
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -47,4 +49,26 @@ test('primary hangar, dialogs, and pause have no serious automated accessibility
   await expect(page.locator('#resume')).toBeVisible();
   await page.waitForTimeout(300);
   expect(await seriousViolations(page), 'pause').toEqual([]);
+});
+async function rawReady(page: Page): Promise<void> {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(
+    () => {
+      const preparing = document.getElementById('preparing');
+      const go = document.getElementById('go');
+      return (!preparing || !preparing.isConnected) && go instanceof HTMLButtonElement && !go.disabled;
+    },
+    undefined,
+    { timeout: 90_000 },
+  );
+}
+
+test('first-run staging has no serious automated accessibility violations', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await rawReady(page);
+  await expect(page.locator('#staging')).toBeVisible();
+  await expect(page.locator('#stagingBegin')).toBeFocused();
+  await page.waitForTimeout(350);
+  expect(await seriousViolations(page), 'staging').toEqual([]);
 });

@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest';
 import type { SettlementState } from '../career/career.types';
 import { Rng } from '../../core/Rng';
 import { createBattleSystem } from './battle.system';
+import { createControl, updateControl } from './modes/domination';
+import { objectiveStep } from './modes/objectives';
+import type { Objective } from './match/model';
 import type { BattleEnvironment } from './match/match';
 
 const NOW = 1_760_000_000_000;
@@ -54,5 +57,63 @@ describe('BattleSystem boundary', () => {
     expect(summary.trial?.best).toEqual([1200]);
     expect(summary.trial?.best).not.toBe(system.snapshot.trial?.best);
     expect(summary.trial?.splits).not.toBe(system.snapshot.trial?.splits);
+  });
+
+  test('campaign modifiers override duration and score limit without touching global rules', () => {
+    const system = createBattleSystem(
+      { hero: 0, gameType: 'domination', modifiers: { seconds: 123, limit: 300 } },
+      { environment: environment(11) },
+    );
+    expect(system.snapshot.modeSeconds).toBe(123);
+    expect(system.snapshot.modeLimit).toBe(300);
+    expect(system.snapshot.t).toBe(123);
+    system.step(1 / 180);
+    expect(system.snapshot.t).toBeCloseTo(123 - 1 / 180, 6);
+    system.dispose();
+  });
+
+  test('control capture income stops at the supplied per-mission limit', () => {
+    const control = createControl();
+    for (const zone of control.points) zone.owner = 0;
+    const score = [0, 0];
+    expect(updateControl(control, [], score, 2, undefined, 5)).toBe(true);
+    expect(score).toEqual([5, 0]);
+    // Default limit is unchanged after the override call.
+    const freshScore = [0, 0];
+    expect(updateControl(createControl(), [], freshScore, 1)).toBe(false);
+  });
+
+  test('delivery objectives finish at the per-mission score limit', () => {
+    const objective: Objective = {
+      mode: 'crystal',
+      bases: [],
+      marks: [],
+      crates: [],
+      loot: [],
+      artifact: false,
+      time: [0, 0],
+    };
+    expect(
+      objectiveStep(
+        objective,
+        [],
+        [59, 0],
+        1 / 180,
+        () => {},
+        () => 0.5,
+        60,
+      ),
+    ).toBe(false);
+    expect(
+      objectiveStep(
+        objective,
+        [],
+        [60, 0],
+        1 / 180,
+        () => {},
+        () => 0.5,
+        60,
+      ),
+    ).toBe(true);
   });
 });
