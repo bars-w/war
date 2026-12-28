@@ -22,6 +22,7 @@ export const VK_PAYMENTS_MAX_FIELDS = 64;
 export const VK_PAYMENTS_MAX_FIELD_VALUE_LENGTH = 8192;
 export const VK_PAYMENTS_MAX_ITEM_LENGTH = 64;
 export const VK_PAYMENTS_MAX_TITLE_LENGTH = 48;
+export const VK_PAYMENTS_MAX_DESCRIPTION_LENGTH = 160;
 export const VK_PAYMENTS_MAX_PRICE = 2_147_483_647;
 export const VK_PAYMENTS_MAX_EXPIRATION_SECONDS = 604_800;
 export const VK_PAYMENTS_DEFAULT_EXPIRATION_SECONDS = 3_600;
@@ -119,6 +120,7 @@ export type VkGrant = VkEntitlementGrant | VkPremiumCurrencyGrant;
 export interface VkProduct {
   readonly itemId: string;
   readonly title: string;
+  readonly description?: string;
   readonly titles: Readonly<Record<string, string>>;
   readonly photoUrl?: string;
   readonly price: number;
@@ -131,6 +133,56 @@ export interface VkPaymentsCatalog {
   readonly version: 1;
   readonly currency: typeof VK_PAYMENTS_CURRENCY;
   readonly products: readonly VkProduct[];
+}
+
+/** Public catalog product returned by GET <prefix>/catalog (client-safe subset). */
+export interface VkPublicCatalogProduct {
+  readonly itemId: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly photoUrl?: string;
+  readonly price: number;
+  readonly discount: number;
+  readonly expiration?: number;
+  readonly grant: VkGrant;
+}
+
+export interface VkPublicCatalog {
+  readonly environment: 'live';
+  readonly currency: typeof VK_PAYMENTS_CURRENCY;
+  readonly products: readonly VkPublicCatalogProduct[];
+}
+
+export interface VkInventoryOrder {
+  readonly orderId: number;
+  readonly itemId: string;
+  readonly status: VkOrderStatus;
+  readonly amount: number;
+  readonly currency: typeof VK_PAYMENTS_CURRENCY;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface VkInventoryEntitlement {
+  readonly orderId: number;
+  readonly itemId: string;
+  readonly entitlementId: string;
+  readonly grantedAt: string;
+}
+
+export interface VkInventoryCurrencyCredit {
+  readonly orderId: number;
+  readonly itemId: string;
+  readonly amount: number;
+  readonly grantedAt: string;
+}
+
+export interface VkInventoryResponse {
+  readonly playerId: string;
+  readonly environment: 'live';
+  readonly orders: readonly VkInventoryOrder[];
+  readonly entitlements: readonly VkInventoryEntitlement[];
+  readonly currencyCredits: readonly VkInventoryCurrencyCredit[];
 }
 
 /** Normalized grant snapshot stored on an order. */
@@ -522,6 +574,18 @@ function assertSafeTitle(value: unknown, label: string): string {
   return value;
 }
 
+function assertSafeDescription(value: unknown, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new VkCatalogError(`${label} must be a string`);
+  const length = Array.from(value).length;
+  if (length < 1 || length > VK_PAYMENTS_MAX_DESCRIPTION_LENGTH || hasControlCharacters(value)) {
+    throw new VkCatalogError(
+      `${label} must be 1..${VK_PAYMENTS_MAX_DESCRIPTION_LENGTH} printable characters`,
+    );
+  }
+  return value;
+}
+
 const ITEM_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 const LOCALE_PATTERN = /^[A-Za-z]{2,3}_[A-Za-z]{2,4}$/;
 const GRANT_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -546,7 +610,7 @@ export function parseVkPaymentsCatalog(value: unknown): VkPaymentsCatalog {
       !exactKeys(
         rawProduct,
         ['itemId', 'title', 'price', 'grant'],
-        ['titles', 'photoUrl', 'discount', 'expiration'],
+        ['description', 'titles', 'photoUrl', 'discount', 'expiration'],
       )
     ) {
       throw new VkCatalogError(`${label} has unknown or missing fields`);
@@ -557,6 +621,7 @@ export function parseVkPaymentsCatalog(value: unknown): VkPaymentsCatalog {
     if (seenItemIds.has(rawProduct.itemId)) throw new VkCatalogError(`${label}.itemId is duplicated`);
     seenItemIds.add(rawProduct.itemId);
     const title = assertSafeTitle(rawProduct.title, `${label}.title`);
+    const description = assertSafeDescription(rawProduct.description, `${label}.description`);
     let titles: Readonly<Record<string, string>> = {};
     if (rawProduct.titles !== undefined) {
       if (!isRecord(rawProduct.titles)) throw new VkCatalogError(`${label}.titles must be an object`);
@@ -638,6 +703,7 @@ export function parseVkPaymentsCatalog(value: unknown): VkPaymentsCatalog {
     products.push({
       itemId: rawProduct.itemId,
       title,
+      ...(description !== undefined ? { description } : {}),
       titles,
       ...(photoUrl !== undefined ? { photoUrl } : {}),
       price,
@@ -653,6 +719,108 @@ export function parseVkPaymentsCatalog(value: unknown): VkPaymentsCatalog {
   };
 }
 
+function publicVkGrant(grant: unknown): VkGrant {
+  if (!isRecord(grant)) {
+    throw new VkCatalogError('VK payments catalog contains an invalid grant');
+  }
+  if (grant.kind === 'entitlement') {
+    if (Object.keys(grant).length !== 2 || !Object.hasOwn(grant, 'entitlementId')) {
+      throw new VkCatalogError('VK payments catalog contains an invalid entitlement grant');
+    }
+    const entitlementId = grant.entitlementId;
+    if (typeof entitlementId !== 'string' || !GRANT_KEY_PATTERN.test(entitlementId)) {
+      throw new VkCatalogError('VK payments catalog contains an invalid entitlement grant');
+    }
+    return { kind: 'entitlement', entitlementId };
+  }
+  if (grant.kind === 'premium_currency') {
+    if (Object.keys(grant).length !== 2 || !Object.hasOwn(grant, 'amount')) {
+      throw new VkCatalogError('VK payments catalog contains an invalid premium_currency grant');
+    }
+    const amount = grant.amount;
+    if (
+      typeof amount !== 'number' ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      amount > VK_PAYMENTS_MAX_PRICE
+    ) {
+      throw new VkCatalogError('VK payments catalog contains an invalid premium_currency grant');
+    }
+    return { kind: 'premium_currency', amount };
+  }
+  throw new VkCatalogError('VK payments catalog contains an unsupported grant kind');
+}
+
+/**
+ * Projects the server-validated catalog into the public live catalog response.
+ * Internal localization map/file paths/secrets are never included; grant kinds
+ * are re-checked so a hand-built invalid catalog cannot leak through.
+ */
+export function getVkPublicCatalog(catalog: VkPaymentsCatalog): VkPublicCatalog {
+  if (!isRecord(catalog) || catalog.version !== 1 || catalog.currency !== VK_PAYMENTS_CURRENCY) {
+    throw new VkCatalogError('VK payments catalog is invalid');
+  }
+  if (!Array.isArray(catalog.products)) throw new VkCatalogError('VK payments catalog products are invalid');
+  const products: VkPublicCatalogProduct[] = [];
+  const seen = new Set<string>();
+  for (const [index, product] of catalog.products.entries()) {
+    const label = `products[${index}]`;
+    if (!isRecord(product)) throw new VkCatalogError(`${label} is invalid`);
+    if (
+      typeof product.itemId !== 'string' ||
+      !ITEM_ID_PATTERN.test(product.itemId) ||
+      seen.has(product.itemId)
+    ) {
+      throw new VkCatalogError(`${label}.itemId is invalid or duplicated`);
+    }
+    seen.add(product.itemId);
+    const title = assertSafeTitle(product.title, `${label}.title`);
+    const description = assertSafeDescription(product.description, `${label}.description`);
+    if (
+      typeof product.price !== 'number' ||
+      !Number.isSafeInteger(product.price) ||
+      product.price <= 0 ||
+      product.price > VK_PAYMENTS_MAX_PRICE
+    ) {
+      throw new VkCatalogError(`${label}.price is invalid`);
+    }
+    if (
+      typeof product.discount !== 'number' ||
+      !Number.isSafeInteger(product.discount) ||
+      product.discount < 0 ||
+      product.discount > 1000 ||
+      (product.discount > 0 && product.discount >= product.price)
+    ) {
+      throw new VkCatalogError(`${label}.discount is invalid`);
+    }
+    if (
+      product.photoUrl !== undefined &&
+      (typeof product.photoUrl !== 'string' || !isSafeHttpUrl(product.photoUrl))
+    ) {
+      throw new VkCatalogError(`${label}.photoUrl is invalid`);
+    }
+    if (
+      product.expiration !== undefined &&
+      (typeof product.expiration !== 'number' ||
+        !Number.isSafeInteger(product.expiration) ||
+        product.expiration <= 0 ||
+        product.expiration > VK_PAYMENTS_MAX_EXPIRATION_SECONDS)
+    ) {
+      throw new VkCatalogError(`${label}.expiration is invalid`);
+    }
+    products.push({
+      itemId: product.itemId,
+      title,
+      ...(description !== undefined ? { description } : {}),
+      ...(product.photoUrl !== undefined ? { photoUrl: product.photoUrl } : {}),
+      price: product.price,
+      discount: product.discount,
+      ...(product.expiration !== undefined ? { expiration: product.expiration } : {}),
+      grant: publicVkGrant(product.grant),
+    });
+  }
+  return { environment: 'live', currency: VK_PAYMENTS_CURRENCY, products };
+}
 export function loadVkPaymentsCatalogFile(path: string): VkPaymentsCatalog {
   let text: string;
   try {

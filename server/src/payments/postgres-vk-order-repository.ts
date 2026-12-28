@@ -27,7 +27,13 @@ import {
   type VkOrderStatus,
   type VkPurchaseOrder,
 } from './vk-payments';
-import type { VkEntitlementRecord, VkOrderEventRecord, VkOrderRepository } from './vk-order-repository';
+import type {
+  VkActiveEntitlementRecord,
+  VkConfirmedCurrencyCreditRecord,
+  VkEntitlementRecord,
+  VkOrderEventRecord,
+  VkOrderRepository,
+} from './vk-order-repository';
 
 interface VkOrderRow extends QueryResultRow {
   app_order_id: number | string;
@@ -79,6 +85,24 @@ interface EntitlementRow extends QueryResultRow {
 
 interface BalanceRow extends QueryResultRow {
   balance: number | string;
+}
+
+interface ActiveEntitlementRow extends QueryResultRow {
+  environment: string;
+  order_id: string;
+  player_id: string;
+  item_id: string;
+  entitlement_id: string;
+  granted_at: Date | string;
+}
+
+interface ConfirmedCreditRow extends QueryResultRow {
+  environment: string;
+  order_id: string;
+  player_id: string;
+  item_id: string;
+  amount: number | string;
+  granted_at: Date | string;
 }
 
 interface PlayerRow extends QueryResultRow {
@@ -141,6 +165,27 @@ const SELECT_ENTITLEMENTS_SQL = `SELECT environment, order_id, player_id, entitl
 const SELECT_BALANCE_SQL = `SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE -amount END), 0) AS balance
   FROM server_currency_ledger
   WHERE player_id = $1 AND environment = $2`;
+
+const SELECT_PLAYER_ORDERS_SQL = `SELECT ${ORDER_COLUMNS} FROM server_purchase_orders
+  WHERE player_id = $1 AND environment = $2
+  ORDER BY app_order_id ASC`;
+
+const SELECT_ACTIVE_ENTITLEMENTS_SQL = `SELECT e.environment, e.order_id, e.player_id, e.entitlement_id, e.granted_at, o.item_id
+  FROM server_entitlements e
+  JOIN server_purchase_orders o ON o.environment = e.environment AND o.order_id = e.order_id
+  WHERE e.player_id = $1 AND e.environment = $2 AND e.revoked_at IS NULL
+  ORDER BY o.app_order_id ASC, e.entitlement_id ASC`;
+
+const SELECT_CONFIRMED_CREDITS_SQL = `SELECT l.environment, l.order_id, l.player_id, l.amount, l.created_at AS granted_at, o.item_id
+  FROM server_currency_ledger l
+  JOIN server_purchase_orders o ON o.environment = l.environment AND o.order_id = l.order_id
+  LEFT JOIN server_currency_ledger d
+    ON d.environment = l.environment AND d.order_id = l.order_id AND d.direction = 'debit'
+  WHERE l.player_id = $1 AND l.environment = $2
+    AND l.currency = 'premium_currency' AND l.direction = 'credit'
+    AND o.status = 'chargeable'
+    AND d.order_id IS NULL
+  ORDER BY o.app_order_id ASC`;
 
 const MAX_TRANSACTION_ATTEMPTS = 3;
 
@@ -319,6 +364,56 @@ export class PostgresVkOrderRepository implements VkOrderRepository {
     });
   }
 
+  async listOrders(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkPurchaseOrder[]> {
+    const result = await this.pool.query<VkOrderRow>(SELECT_PLAYER_ORDERS_SQL, [playerId, environment]);
+    return result.rows.map(rowToOrder);
+  }
+
+  async listActiveEntitlements(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkActiveEntitlementRecord[]> {
+    const result = await this.pool.query<ActiveEntitlementRow>(SELECT_ACTIVE_ENTITLEMENTS_SQL, [
+      playerId,
+      environment,
+    ]);
+    return result.rows.map((row) => {
+      if (!isOrderEnvironment(row.environment)) throw new Error('entitlement.environment: invalid value');
+      return {
+        environment: row.environment,
+        playerId: row.player_id,
+        orderId: row.order_id,
+        itemId: row.item_id,
+        entitlementId: row.entitlement_id,
+        grantedAt: toIso(row.granted_at, 'entitlement.granted_at'),
+        revokedAt: null,
+      };
+    });
+  }
+
+  async listConfirmedCurrencyCredits(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkConfirmedCurrencyCreditRecord[]> {
+    const result = await this.pool.query<ConfirmedCreditRow>(SELECT_CONFIRMED_CREDITS_SQL, [
+      playerId,
+      environment,
+    ]);
+    return result.rows.map((row) => {
+      if (!isOrderEnvironment(row.environment)) throw new Error('credit.environment: invalid value');
+      return {
+        environment: row.environment,
+        playerId: row.player_id,
+        orderId: row.order_id,
+        itemId: row.item_id,
+        amount: toNumber(row.amount, 'server_currency_ledger.amount'),
+        grantedAt: toIso(row.granted_at, 'server_currency_ledger.created_at'),
+      };
+    });
+  }
   async getPremiumCurrencyBalance(
     playerId: string,
     environment: VkOrderEnvironment = 'live',

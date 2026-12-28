@@ -5,6 +5,7 @@
     {
       "itemId": "paint_aurora",
       "title": "Аврора",
+      "description": "Косметическая окраска брони «Аврора».",
       "titles": {
         "en_US": "Aurora"
       },
@@ -20,6 +21,7 @@
     {
       "itemId": "paint_ember",
       "title": "Закат",
+      "description": "Косметическая окраска брони «Закат».",
       "titles": {
         "en_US": "Ember"
       },
@@ -35,6 +37,7 @@
     {
       "itemId": "premium_credits_100",
       "title": "100 премиум-кредитов",
+      "description": "Внутренние премиум-кредиты для косметики.",
       "titles": {
         "en_US": "100 premium credits"
       },

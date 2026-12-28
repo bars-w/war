@@ -3,12 +3,14 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import {
+  VK_PAYMENTS_MAX_DESCRIPTION_LENGTH,
   VK_PAYMENTS_MAX_EXPIRATION_SECONDS,
   VK_PAYMENTS_MAX_FIELDS,
   VkCatalogError,
   applyVkOrder,
   computeVkSignature,
   getVkItemResponse,
+  getVkPublicCatalog,
   grantToOrderGrant,
   loadVkPaymentsCatalogFile,
   parseVkFormUrlEncoded,
@@ -18,6 +20,7 @@ import {
   verifyVkSignature,
   type VkOrderEvent,
   type VkPaymentsCatalog,
+  type VkPublicCatalog,
 } from '../../src/payments/vk-payments';
 
 const SECRET = 'test-secret-123';
@@ -86,6 +89,7 @@ function catalog(): VkPaymentsCatalog {
       {
         itemId: 'paint_ember',
         title: 'Закат',
+        description: 'Косметическая окраска брони «Закат».',
         titles: { en_US: 'Ember' },
         photoUrl: 'https://cdn.example.test/paint-ember.png',
         price: 18,
@@ -339,8 +343,111 @@ describe('VK payments catalog and get_item response', () => {
     expect(parsed.products[1]).toMatchObject({
       price: 18,
       discount: 3,
+      description: 'Косметическая окраска брони «Закат».',
       grant: { kind: 'entitlement', entitlementId: 'paint_ember' },
     });
+  });
+
+  it('builds the exact public live catalog without internal titles/file data or secrets', () => {
+    const publicCatalog = getVkPublicCatalog(catalog());
+    expect(publicCatalog).toEqual({
+      environment: 'live',
+      currency: 'VK',
+      products: [
+        {
+          itemId: 'paint_aurora',
+          title: 'Аврора',
+          photoUrl: 'https://cdn.example.test/paint-aurora.png',
+          price: 15,
+          discount: 0,
+          expiration: 3600,
+          grant: { kind: 'entitlement', entitlementId: 'paint_aurora' },
+        },
+        {
+          itemId: 'paint_ember',
+          title: 'Закат',
+          description: 'Косметическая окраска брони «Закат».',
+          photoUrl: 'https://cdn.example.test/paint-ember.png',
+          price: 18,
+          discount: 3,
+          expiration: 3600,
+          grant: { kind: 'entitlement', entitlementId: 'paint_ember' },
+        },
+        {
+          itemId: 'premium_credits_100',
+          title: '100 премиум-кредитов',
+          photoUrl: 'https://cdn.example.test/credits.png',
+          price: 7,
+          discount: 0,
+          grant: { kind: 'premium_currency', amount: 100 },
+        },
+      ],
+    } satisfies VkPublicCatalog);
+    expect(JSON.stringify(publicCatalog)).not.toContain('titles');
+    expect(JSON.stringify(publicCatalog)).not.toContain('secret');
+    expect(JSON.stringify(publicCatalog)).not.toContain('catalog.example.json');
+
+    const withDescription = parseVkPaymentsCatalog({
+      version: 1,
+      currency: 'VK',
+      products: [
+        {
+          itemId: 'paint_aurora',
+          title: 'Аврора',
+          description: 'Короткое описание',
+          price: 15,
+          grant: { kind: 'entitlement', entitlementId: 'paint_aurora' },
+        },
+      ],
+    });
+    expect(getVkPublicCatalog(withDescription).products[0]).toEqual({
+      itemId: 'paint_aurora',
+      title: 'Аврора',
+      description: 'Короткое описание',
+      price: 15,
+      discount: 0,
+      grant: { kind: 'entitlement', entitlementId: 'paint_aurora' },
+    });
+  });
+
+  it('rejects invalid descriptions and unknown/invalid grants in public catalog builder', () => {
+    const baseProduct = {
+      itemId: 'paint_aurora',
+      title: 'Аврора',
+      price: 15,
+      discount: 0,
+      grant: { kind: 'entitlement', entitlementId: 'paint_aurora' },
+    };
+    for (const description of [42, '', 'bad\nline', 'x'.repeat(VK_PAYMENTS_MAX_DESCRIPTION_LENGTH + 1)]) {
+      expect(() =>
+        parseVkPaymentsCatalog({
+          version: 1,
+          currency: 'VK',
+          products: [{ ...baseProduct, description }],
+        }),
+      ).toThrow(VkCatalogError);
+    }
+    const unsafeCatalogs: unknown[] = [
+      { version: 1, currency: 'VK', products: [{ ...baseProduct, grant: { kind: 'lootbox', amount: 1 } }] },
+      {
+        version: 1,
+        currency: 'VK',
+        products: [{ ...baseProduct, grant: { kind: 'entitlement', entitlementId: '../bad' } }],
+      },
+      {
+        version: 1,
+        currency: 'VK',
+        products: [{ ...baseProduct, grant: { kind: 'premium_currency', amount: 0 } }],
+      },
+      {
+        version: 1,
+        currency: 'VK',
+        products: [{ ...baseProduct, grant: { kind: 'premium_currency', amount: 100, extra: true } }],
+      },
+    ];
+    for (const unsafe of unsafeCatalogs) {
+      expect(() => getVkPublicCatalog(unsafe as VkPaymentsCatalog)).toThrow(VkCatalogError);
+    }
   });
 
   it('builds localized get_item responses with documented field names (expiration, not exp_date)', () => {

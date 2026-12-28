@@ -622,3 +622,182 @@ describe('PostgresVkOrderRepository: idempotency, grants and refunds on pg-mem',
     }
   });
 });
+
+describe('PostgresVkOrderRepository: client inventory read queries on pg-mem', () => {
+  it('returns live orders, active entitlements and confirmed credits only, with refunds and test isolation', async () => {
+    const { harness, repo, service, now } = await fixture({ players: ['1', '2'] });
+    try {
+      expect(await service.getInventoryForPlayer('vk-1')).toEqual({
+        playerId: 'vk-1',
+        environment: 'live',
+        orders: [],
+        entitlements: [],
+        currencyCredits: [],
+      });
+      const entitlementCharge = expectOrderResponse(
+        await service.handleFormBody(formBody(orderParams({ order_id: '2044861' }))),
+      );
+      const premiumCharge = expectOrderResponse(
+        await service.handleFormBody(formBody(premiumOrderParams({ order_id: '2044862' }))),
+      );
+      // Duplicate entitlement charge is idempotent and must not duplicate inventory rows.
+      expect(
+        expectOrderResponse(await service.handleFormBody(formBody(orderParams({ order_id: '2044861' })))),
+      ).toEqual(entitlementCharge);
+      // Another player's purchase must not appear in vk-1 inventory.
+      const otherCharge = expectOrderResponse(
+        await service.handleFormBody(
+          formBody(
+            premiumOrderParams({
+              order_id: '2044864',
+              user_id: '2',
+              receiver_id: '2',
+              item_id: 'vk-other-read',
+            }),
+          ),
+        ),
+      );
+      // Test-mode charge with the same order id lives in the separate test environment.
+      const testCharge = expectOrderResponse(
+        await service.handleFormBody(
+          formBody(
+            orderParams({
+              order_id: '2044861',
+              notification_type: 'order_status_change_test',
+              item_id: 'vk-test-read',
+            }),
+          ),
+        ),
+      );
+      expect(testCharge.app_order_id).not.toBe(entitlementCharge.app_order_id);
+
+      expect(await repo.listOrders('vk-1')).toHaveLength(2);
+      expect(await repo.listOrders('vk-1', 'test')).toHaveLength(1);
+      expect(await repo.listActiveEntitlements('vk-1')).toEqual([
+        {
+          environment: 'live',
+          playerId: 'vk-1',
+          orderId: '2044861',
+          itemId: 'paint_ember',
+          entitlementId: 'paint_ember',
+          grantedAt: new Date(START_MS).toISOString(),
+          revokedAt: null,
+        },
+      ]);
+      expect(await repo.listActiveEntitlements('vk-1', 'test')).toHaveLength(1);
+      expect(await repo.listConfirmedCurrencyCredits('vk-1')).toEqual([
+        {
+          environment: 'live',
+          playerId: 'vk-1',
+          orderId: '2044862',
+          itemId: 'premium_credits_100',
+          amount: 100,
+          grantedAt: new Date(START_MS).toISOString(),
+        },
+      ]);
+      expect(await repo.listConfirmedCurrencyCredits('vk-2')).toEqual([
+        {
+          environment: 'live',
+          playerId: 'vk-2',
+          orderId: '2044864',
+          itemId: 'premium_credits_100',
+          amount: 100,
+          grantedAt: new Date(START_MS).toISOString(),
+        },
+      ]);
+
+      const initial = await service.getInventoryForPlayer('vk-1');
+      expect(initial).toEqual({
+        playerId: 'vk-1',
+        environment: 'live',
+        orders: [
+          {
+            orderId: 2044861,
+            itemId: 'paint_ember',
+            status: 'chargeable',
+            amount: 18,
+            currency: 'VK',
+            createdAt: new Date(START_MS).toISOString(),
+            updatedAt: new Date(START_MS).toISOString(),
+          },
+          {
+            orderId: 2044862,
+            itemId: 'premium_credits_100',
+            status: 'chargeable',
+            amount: 7,
+            currency: 'VK',
+            createdAt: new Date(START_MS).toISOString(),
+            updatedAt: new Date(START_MS).toISOString(),
+          },
+        ],
+        entitlements: [
+          {
+            orderId: 2044861,
+            itemId: 'paint_ember',
+            entitlementId: 'paint_ember',
+            grantedAt: new Date(START_MS).toISOString(),
+          },
+        ],
+        currencyCredits: [
+          {
+            orderId: 2044862,
+            itemId: 'premium_credits_100',
+            amount: 100,
+            grantedAt: new Date(START_MS).toISOString(),
+          },
+        ],
+      });
+      const otherInventory = await service.getInventoryForPlayer('vk-2');
+      expect(otherInventory.orders).toMatchObject([{ orderId: 2044864, itemId: 'premium_credits_100' }]);
+      expect(otherInventory.entitlements).toEqual([]);
+      expect(otherInventory.currencyCredits).toMatchObject([{ orderId: 2044864, amount: 100 }]);
+      expect(JSON.stringify(otherInventory)).not.toContain('2044861');
+      expect(JSON.stringify(otherInventory)).not.toContain('2044862');
+      expect(JSON.stringify(initial)).not.toContain('vk-test-read');
+
+      now.value += 60_000;
+      expect(
+        await service.handleFormBody(formBody(orderParams({ order_id: '2044861', status: 'refunded' }))),
+      ).toEqual({ response: entitlementCharge });
+      now.value += 60_000;
+      expect(
+        await service.handleFormBody(
+          formBody(premiumOrderParams({ order_id: '2044862', status: 'refunded' })),
+        ),
+      ).toEqual({ response: premiumCharge });
+
+      expect(await repo.listActiveEntitlements('vk-1')).toEqual([]);
+      expect(await repo.listConfirmedCurrencyCredits('vk-1')).toEqual([]);
+      expect(await repo.listConfirmedCurrencyCredits('vk-2')).toHaveLength(1);
+      expect(await repo.listActiveEntitlements('vk-1', 'test')).toHaveLength(1);
+      expect(await repo.getPremiumCurrencyBalance('vk-1', 'live')).toBe(0);
+      const afterRefunds = await service.getInventoryForPlayer('vk-1');
+      expect(afterRefunds.orders).toMatchObject([
+        { orderId: 2044861, status: 'refunded', updatedAt: new Date(START_MS + 60_000).toISOString() },
+        { orderId: 2044862, status: 'refunded', updatedAt: new Date(START_MS + 120_000).toISOString() },
+      ]);
+      expect(afterRefunds.entitlements).toEqual([]);
+      expect(afterRefunds.currencyCredits).toEqual([]);
+
+      // Refund-before-charge: order visible as refunded, never appears as credit.
+      const refundFirst = expectOrderResponse(
+        await service.handleFormBody(
+          formBody(premiumOrderParams({ order_id: '2044865', status: 'refunded' })),
+        ),
+      );
+      expect(refundFirst.order_id).toBe(2044865);
+      const afterRefundFirst = await service.getInventoryForPlayer('vk-1');
+      expect(afterRefundFirst.orders.at(-1)).toMatchObject({
+        orderId: 2044865,
+        itemId: 'premium_credits_100',
+        status: 'refunded',
+        amount: 7,
+        currency: 'VK',
+      });
+      expect(afterRefundFirst.currencyCredits).toEqual([]);
+      expect(otherCharge.order_id).toBe(2044864);
+    } finally {
+      await harness.end();
+    }
+  });
+});

@@ -32,6 +32,25 @@ export interface VkOrderEventRecord {
   readonly receivedAt: string;
 }
 
+export interface VkActiveEntitlementRecord {
+  readonly environment: VkOrderEnvironment;
+  readonly playerId: string;
+  readonly orderId: string;
+  readonly itemId: string;
+  readonly entitlementId: string;
+  readonly grantedAt: string;
+  readonly revokedAt: null;
+}
+
+export interface VkConfirmedCurrencyCreditRecord {
+  readonly environment: VkOrderEnvironment;
+  readonly playerId: string;
+  readonly orderId: string;
+  readonly itemId: string;
+  readonly amount: number;
+  readonly grantedAt: string;
+}
+
 export type DefaultVirtualEnvironment = 'live';
 
 export interface VkOrderRepository {
@@ -46,6 +65,18 @@ export interface VkOrderRepository {
     playerId: string,
     environment?: VkOrderEnvironment,
   ): Promise<readonly VkEntitlementRecord[]>;
+  /** All orders for a player in one environment, deterministic app_order order. */
+  listOrders(playerId: string, environment?: VkOrderEnvironment): Promise<readonly VkPurchaseOrder[]>;
+  /** Entitlements that are currently active (revoked_at IS NULL), default live. */
+  listActiveEntitlements(
+    playerId: string,
+    environment?: VkOrderEnvironment,
+  ): Promise<readonly VkActiveEntitlementRecord[]>;
+  /** Premium-currency credits not reversed by a refund, default live. */
+  listConfirmedCurrencyCredits(
+    playerId: string,
+    environment?: VkOrderEnvironment,
+  ): Promise<readonly VkConfirmedCurrencyCreditRecord[]>;
   /** Sum of premium-currency ledger entries (credit - debit), default live environment. */
   getPremiumCurrencyBalance(playerId: string, environment?: VkOrderEnvironment): Promise<number>;
 }

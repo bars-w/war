@@ -521,6 +521,9 @@ describe('VkPaymentsService: validation, test-mode isolation and failures', () =
       listOrderEvents: () => Promise.resolve([]),
       listEntitlements: () => Promise.resolve([]),
       getPremiumCurrencyBalance: () => Promise.resolve(0),
+      listOrders: () => Promise.resolve([]),
+      listActiveEntitlements: () => Promise.resolve([]),
+      listConfirmedCurrencyCredits: () => Promise.resolve([]),
     };
     const service = new VkPaymentsService({
       appId: APP_ID,
@@ -613,5 +616,273 @@ describe('VkPaymentsService: validation, test-mode isolation and failures', () =
         expect('response' in response || 'error' in response).toBe(true);
       }
     }
+  });
+});
+
+describe('VkPaymentsService: client read projections', () => {
+  it('returns the client-safe live public catalog without internal titles or secrets', () => {
+    const { service } = createFixture();
+    const catalog = service.getPublicCatalog();
+    expect(catalog).toEqual({
+      environment: 'live',
+      currency: 'VK',
+      products: [
+        {
+          itemId: 'paint_aurora',
+          title: 'Аврора',
+          photoUrl: 'https://cdn.example.test/paint-aurora.png',
+          price: 15,
+          discount: 0,
+          expiration: 3600,
+          grant: { kind: 'entitlement', entitlementId: 'paint_aurora' },
+        },
+        {
+          itemId: 'paint_ember',
+          title: 'Закат',
+          photoUrl: 'https://cdn.example.test/paint-ember.png',
+          price: 18,
+          discount: 3,
+          expiration: 3600,
+          grant: { kind: 'entitlement', entitlementId: 'paint_ember' },
+        },
+        {
+          itemId: 'premium_credits_100',
+          title: '100 премиум-кредитов',
+          photoUrl: 'https://cdn.example.test/credits.png',
+          price: 7,
+          discount: 0,
+          expiration: 3600,
+          grant: { kind: 'premium_currency', amount: 100 },
+        },
+      ],
+    });
+    const json = JSON.stringify(catalog);
+    expect(json).not.toContain('titles');
+    expect(json).not.toContain(SECRET);
+    expect(json).not.toContain('config/');
+    expect(json).not.toContain('appSecret');
+  });
+
+  it('returns an empty live inventory for an authenticated player with no purchases', async () => {
+    const { service } = createFixture();
+    expect(await service.getInventoryForPlayer('vk-1')).toEqual({
+      playerId: 'vk-1',
+      environment: 'live',
+      orders: [],
+      entitlements: [],
+      currencyCredits: [],
+    });
+  });
+
+  it('projects only live orders, active entitlements and confirmed credits with refunds and test isolation', async () => {
+    const { service, repo, now } = createFixture();
+    const paintAurora = orderParams({
+      item: 'paint_aurora',
+      item_discount: '0',
+      item_id: 'vk-aurora-item',
+      item_photo_url: 'https://cdn.example.test/paint-aurora.png',
+      item_price: '15',
+      item_title: 'Аврора',
+      order_id: '2044863',
+    });
+    expect(await service.handleFormBody(formBody(orderParams()))).toEqual({
+      response: { order_id: 2044861, app_order_id: 1 },
+    });
+    expect(await service.handleFormBody(formBody(premiumOrderParams()))).toEqual({
+      response: { order_id: 2044862, app_order_id: 2 },
+    });
+    expect(await service.handleFormBody(formBody(paintAurora))).toEqual({
+      response: { order_id: 2044863, app_order_id: 3 },
+    });
+    // Duplicate charge and another player's order must not duplicate/leak.
+    expect(await service.handleFormBody(formBody(orderParams()))).toEqual({
+      response: { order_id: 2044861, app_order_id: 1 },
+    });
+    expect(
+      await service.handleFormBody(
+        formBody(
+          premiumOrderParams({
+            order_id: '2044864',
+            user_id: '2',
+            receiver_id: '2',
+            item_id: 'vk-other-player',
+          }),
+        ),
+      ),
+    ).toEqual({ response: { order_id: 2044864, app_order_id: 4 } });
+    // Test-mode order with the same numeric id as a live order stays out of live inventory.
+    expect(
+      await service.handleFormBody(
+        formBody(
+          orderParams({
+            notification_type: 'order_status_change_test',
+            order_id: '2044861',
+            item_id: 'vk-test-item',
+          }),
+        ),
+      ),
+    ).toMatchObject({ response: { order_id: 2044861 } });
+
+    const initial = await service.getInventoryForPlayer('vk-1');
+    expect(Object.keys(initial).sort()).toEqual([
+      'currencyCredits',
+      'entitlements',
+      'environment',
+      'orders',
+      'playerId',
+    ]);
+    expect(initial).toEqual({
+      playerId: 'vk-1',
+      environment: 'live',
+      orders: [
+        {
+          orderId: 2044861,
+          itemId: 'paint_ember',
+          status: 'chargeable',
+          amount: 18,
+          currency: 'VK',
+          createdAt: START.toISOString(),
+          updatedAt: START.toISOString(),
+        },
+        {
+          orderId: 2044862,
+          itemId: 'premium_credits_100',
+          status: 'chargeable',
+          amount: 7,
+          currency: 'VK',
+          createdAt: START.toISOString(),
+          updatedAt: START.toISOString(),
+        },
+        {
+          orderId: 2044863,
+          itemId: 'paint_aurora',
+          status: 'chargeable',
+          amount: 15,
+          currency: 'VK',
+          createdAt: START.toISOString(),
+          updatedAt: START.toISOString(),
+        },
+      ],
+      entitlements: [
+        {
+          orderId: 2044861,
+          itemId: 'paint_ember',
+          entitlementId: 'paint_ember',
+          grantedAt: START.toISOString(),
+        },
+        {
+          orderId: 2044863,
+          itemId: 'paint_aurora',
+          entitlementId: 'paint_aurora',
+          grantedAt: START.toISOString(),
+        },
+      ],
+      currencyCredits: [
+        {
+          orderId: 2044862,
+          itemId: 'premium_credits_100',
+          amount: 100,
+          grantedAt: START.toISOString(),
+        },
+      ],
+    });
+
+    const other = await service.getInventoryForPlayer('vk-2');
+    expect(other.orders).toMatchObject([{ orderId: 2044864, itemId: 'premium_credits_100' }]);
+    expect(other.entitlements).toEqual([]);
+    expect(other.currencyCredits).toMatchObject([{ orderId: 2044864, amount: 100 }]);
+    expect(JSON.stringify(other)).not.toContain('2044861');
+    expect(JSON.stringify(other)).not.toContain('2044862');
+    expect(JSON.stringify(other)).not.toContain('2044863');
+
+    // Refund the entitlement order: order remains in history as refunded, active entitlement is gone.
+    now.value = START.getTime() + 60_000;
+    const refundedAt = new Date(now.value).toISOString();
+    expect(await service.handleFormBody(formBody(orderParams({ status: 'refunded' })))).toEqual({
+      response: { order_id: 2044861, app_order_id: 1 },
+    });
+    expect(await service.handleFormBody(formBody(orderParams({ status: 'refunded' })))).toEqual({
+      response: { order_id: 2044861, app_order_id: 1 },
+    });
+    // Refund the premium credit: order stays refunded, but confirmed credit disappears.
+    now.value += 60_000;
+    expect(await service.handleFormBody(formBody(premiumOrderParams({ status: 'refunded' })))).toEqual({
+      response: { order_id: 2044862, app_order_id: 2 },
+    });
+
+    const afterRefunds = await service.getInventoryForPlayer('vk-1');
+    expect(afterRefunds.orders).toEqual([
+      {
+        orderId: 2044861,
+        itemId: 'paint_ember',
+        status: 'refunded',
+        amount: 18,
+        currency: 'VK',
+        createdAt: START.toISOString(),
+        updatedAt: refundedAt,
+      },
+      {
+        orderId: 2044862,
+        itemId: 'premium_credits_100',
+        status: 'refunded',
+        amount: 7,
+        currency: 'VK',
+        createdAt: START.toISOString(),
+        updatedAt: new Date(START.getTime() + 120_000).toISOString(),
+      },
+      {
+        orderId: 2044863,
+        itemId: 'paint_aurora',
+        status: 'chargeable',
+        amount: 15,
+        currency: 'VK',
+        createdAt: START.toISOString(),
+        updatedAt: START.toISOString(),
+      },
+    ]);
+    expect(afterRefunds.entitlements).toEqual([
+      {
+        orderId: 2044863,
+        itemId: 'paint_aurora',
+        entitlementId: 'paint_aurora',
+        grantedAt: START.toISOString(),
+      },
+    ]);
+    expect(afterRefunds.currencyCredits).toEqual([]);
+    expect(await repo.getPremiumCurrencyBalance('vk-1', 'live')).toBe(0);
+
+    // Refund-before-charge appears as a refunded order with no entitlement/credit.
+    const refundFirst = orderParams({
+      order_id: '2044865',
+      item: 'premium_credits_100',
+      item_discount: '0',
+      item_id: 'vk-refund-first',
+      item_photo_url: 'https://cdn.example.test/credits.png',
+      item_price: '7',
+      item_title: '100 премиум-кредитов',
+      status: 'refunded',
+    });
+    expect(await service.handleFormBody(formBody(refundFirst))).toEqual({
+      response: { order_id: 2044865, app_order_id: 6 },
+    });
+    expect(await service.handleFormBody(formBody({ ...refundFirst, status: 'chargeable' }))).toEqual({
+      error: { error_code: 100, error_msg: 'Order has already been refunded', critical: true },
+    });
+    const afterRefundFirst = await service.getInventoryForPlayer('vk-1');
+    expect(afterRefundFirst.orders.at(-1)).toEqual({
+      orderId: 2044865,
+      itemId: 'premium_credits_100',
+      status: 'refunded',
+      amount: 7,
+      currency: 'VK',
+      createdAt: new Date(START.getTime() + 120_000).toISOString(),
+      updatedAt: new Date(START.getTime() + 120_000).toISOString(),
+    });
+    expect(afterRefundFirst.currencyCredits).toEqual([]);
+    // Test ledger still exists in the repository under 'test', isolated from live read model.
+    expect(await repo.listOrders('vk-1', 'test')).toMatchObject([
+      { orderId: '2044861', itemId: 'paint_ember', environment: 'test' },
+    ]);
+    expect(await repo.listActiveEntitlements('vk-1', 'test')).toHaveLength(1);
   });
 });

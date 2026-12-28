@@ -11,16 +11,19 @@
  */
 import {
   getVkItemResponse,
+  getVkPublicCatalog,
   grantToOrderGrant,
   parseVkFormUrlEncoded,
   parseVkNotification,
   vkError,
   vkOrderSuccessResponse,
   verifyVkSignature,
+  type VkInventoryResponse,
   type VkNotificationParams,
   type VkNotificationResponse,
   type VkOrderEvent,
   type VkPaymentsCatalog,
+  type VkPublicCatalog,
 } from './vk-payments';
 import type { VkOrderRepository } from './vk-order-repository';
 
@@ -48,6 +51,51 @@ export class VkPaymentsService {
     this.appSecret = options.appSecret;
     this.catalog = options.catalog;
     this.repository = options.repository;
+  }
+
+  /** Client-safe live catalog (no titles map, file paths, signatures or secrets). */
+  getPublicCatalog(): VkPublicCatalog {
+    return getVkPublicCatalog(this.catalog);
+  }
+
+  /**
+   * Server-confirmed live inventory for the authenticated player. Orders include
+   * both chargeable and refunded rows; entitlements exclude revoked ones and
+   * currency credits exclude refunded/reversed orders. Test-environment ledger
+   * rows are never included. A repository failure propagates to HTTP as a
+   * generic internal error without leaking details.
+   */
+  async getInventoryForPlayer(playerId: string): Promise<VkInventoryResponse> {
+    const [orders, entitlements, currencyCredits] = await Promise.all([
+      this.repository.listOrders(playerId, 'live'),
+      this.repository.listActiveEntitlements(playerId, 'live'),
+      this.repository.listConfirmedCurrencyCredits(playerId, 'live'),
+    ]);
+    return {
+      playerId,
+      environment: 'live',
+      orders: orders.map((order) => ({
+        orderId: publicOrderId(order.orderId),
+        itemId: order.itemId,
+        status: order.status,
+        amount: order.amount,
+        currency: order.currency,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+      })),
+      entitlements: entitlements.map((record) => ({
+        orderId: publicOrderId(record.orderId),
+        itemId: record.itemId,
+        entitlementId: record.entitlementId,
+        grantedAt: record.grantedAt,
+      })),
+      currencyCredits: currencyCredits.map((record) => ({
+        orderId: publicOrderId(record.orderId),
+        itemId: record.itemId,
+        amount: record.amount,
+        grantedAt: record.grantedAt,
+      })),
+    };
   }
 
   /**
@@ -139,4 +187,11 @@ export class VkPaymentsService {
     }
     return vkOrderSuccessResponse(applied.order);
   }
+}
+
+function publicOrderId(orderId: string): number {
+  if (!/^[1-9][0-9]{0,15}$/.test(orderId)) throw new Error('Stored VK order id is invalid');
+  const value = Number(orderId);
+  if (!Number.isSafeInteger(value)) throw new Error('Stored VK order id is not a safe integer');
+  return value;
 }

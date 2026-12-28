@@ -11,7 +11,13 @@ import {
   type VkOrderGrant,
   type VkPurchaseOrder,
 } from './vk-payments';
-import type { VkEntitlementRecord, VkOrderEventRecord, VkOrderRepository } from './vk-order-repository';
+import type {
+  VkActiveEntitlementRecord,
+  VkConfirmedCurrencyCreditRecord,
+  VkEntitlementRecord,
+  VkOrderEventRecord,
+  VkOrderRepository,
+} from './vk-order-repository';
 
 type InternalEntitlement = {
   -readonly [K in keyof VkEntitlementRecord]: VkEntitlementRecord[K];
@@ -189,6 +195,80 @@ export class InMemoryVkOrderRepository implements VkOrderRepository {
     return Promise.resolve(records);
   }
 
+  listOrders(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkPurchaseOrder[]> {
+    const orders = [...this.orders.values()]
+      .filter((order) => order.playerId === playerId && order.environment === environment)
+      .sort((left, right) => left.appOrderId - right.appOrderId)
+      .map(cloneOrder);
+    return Promise.resolve(orders);
+  }
+
+  listActiveEntitlements(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkActiveEntitlementRecord[]> {
+    const records: VkActiveEntitlementRecord[] = [];
+    const sorted = [...this.entitlements.values()]
+      .filter(
+        (record) =>
+          record.playerId === playerId && record.environment === environment && record.revokedAt === null,
+      )
+      .sort((left, right) => {
+        const leftOrder = this.orders.get(orderKey(left.environment, left.orderId));
+        const rightOrder = this.orders.get(orderKey(right.environment, right.orderId));
+        const byOrder = (leftOrder?.appOrderId ?? 0) - (rightOrder?.appOrderId ?? 0);
+        return byOrder !== 0 ? byOrder : left.entitlementId.localeCompare(right.entitlementId);
+      });
+    for (const record of sorted) {
+      const order = this.orders.get(orderKey(record.environment, record.orderId));
+      if (order === undefined) throw new Error('entitlement references a missing order');
+      records.push({
+        environment: record.environment,
+        playerId: record.playerId,
+        orderId: record.orderId,
+        itemId: order.itemId,
+        entitlementId: record.entitlementId,
+        grantedAt: record.grantedAt,
+        revokedAt: null,
+      });
+    }
+    return Promise.resolve(records);
+  }
+
+  listConfirmedCurrencyCredits(
+    playerId: string,
+    environment: VkOrderEnvironment = 'live',
+  ): Promise<readonly VkConfirmedCurrencyCreditRecord[]> {
+    const credits = [...this.currencyLedger.values()]
+      .filter(
+        (entry) =>
+          entry.playerId === playerId && entry.environment === environment && entry.direction === 'credit',
+      )
+      .sort((left, right) => {
+        const leftOrder = this.orders.get(orderKey(left.environment, left.orderId));
+        const rightOrder = this.orders.get(orderKey(right.environment, right.orderId));
+        return (leftOrder?.appOrderId ?? 0) - (rightOrder?.appOrderId ?? 0);
+      });
+    const records: VkConfirmedCurrencyCreditRecord[] = [];
+    for (const entry of credits) {
+      const order = this.orders.get(orderKey(entry.environment, entry.orderId));
+      if (order === undefined) throw new Error('currency credit references a missing order');
+      if (order.status !== 'chargeable') continue;
+      if (this.currencyLedger.has(`${entry.environment}:${entry.orderId}:debit`)) continue;
+      records.push({
+        environment: entry.environment,
+        playerId: entry.playerId,
+        orderId: entry.orderId,
+        itemId: order.itemId,
+        amount: entry.amount,
+        grantedAt: entry.createdAt,
+      });
+    }
+    return Promise.resolve(records);
+  }
   getPremiumCurrencyBalance(playerId: string, environment: VkOrderEnvironment = 'live'): Promise<number> {
     let balance = 0;
     for (const entry of this.currencyLedger.values()) {

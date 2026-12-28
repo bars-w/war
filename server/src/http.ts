@@ -460,10 +460,65 @@ async function handleAuthRoute(
   }
 }
 
-function isVkPaymentsCallbackPath(pathname: string, dependencies: HttpServerDependencies): boolean {
-  if (dependencies.vkPayments === undefined) return false;
+type VkPaymentsRoute = 'get_item' | 'order_status_change' | 'catalog' | 'inventory';
+
+function resolveVkPaymentsRoute(
+  pathname: string,
+  dependencies: HttpServerDependencies,
+): VkPaymentsRoute | null {
+  if (dependencies.vkPayments === undefined) return null;
   const prefix = dependencies.vkPaymentsPathPrefix ?? '/vk/payments';
-  return pathname === `${prefix}/get_item` || pathname === `${prefix}/order_status_change`;
+  if (pathname === `${prefix}/get_item`) return 'get_item';
+  if (pathname === `${prefix}/order_status_change`) return 'order_status_change';
+  if (pathname === `${prefix}/catalog`) return 'catalog';
+  if (pathname === `${prefix}/inventory`) return 'inventory';
+  return null;
+}
+
+async function handleVkPaymentsInventory(
+  service: VkPaymentsService,
+  dependencies: HttpServerDependencies,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  const auth = dependencies.auth;
+  if (auth === undefined) {
+    request.resume();
+    sendJson(response, 503, { error: 'auth_unavailable' });
+    return;
+  }
+  const token = parseBearerToken(request);
+  if (token === null) {
+    request.resume();
+    sendUnauthorized(response);
+    return;
+  }
+  const session = await auth.authService.authenticateSession(token);
+  if (session === null) {
+    sendUnauthorized(response);
+    return;
+  }
+  const inventory = await service.getInventoryForPlayer(session.playerId);
+  sendJson(response, 200, inventory);
+}
+
+async function handleVkPaymentsRoute(
+  route: VkPaymentsRoute,
+  service: VkPaymentsService,
+  dependencies: HttpServerDependencies,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (route === 'get_item' || route === 'order_status_change') {
+    await handleVkPaymentsCallback(service, request, response);
+    return;
+  }
+  if (route === 'catalog') {
+    request.resume();
+    sendJson(response, 200, service.getPublicCatalog());
+    return;
+  }
+  await handleVkPaymentsInventory(service, dependencies, request, response);
 }
 
 async function handleVkPaymentsCallback(
@@ -507,8 +562,14 @@ async function handleRequest(
     sendJson(response, 400, { error: 'bad_request' });
     return;
   }
-  const vkPaymentsPath = isVkPaymentsCallbackPath(pathname, dependencies);
-  const requiredMethod = ROUTE_METHODS.get(pathname) ?? (vkPaymentsPath ? 'POST' : undefined);
+  const vkPaymentsRoute = resolveVkPaymentsRoute(pathname, dependencies);
+  const vkPaymentsMethod =
+    vkPaymentsRoute === null
+      ? undefined
+      : vkPaymentsRoute === 'get_item' || vkPaymentsRoute === 'order_status_change'
+        ? 'POST'
+        : 'GET';
+  const requiredMethod = ROUTE_METHODS.get(pathname) ?? vkPaymentsMethod;
   if (requiredMethod === undefined) {
     request.resume();
     sendJson(response, 404, { error: 'not_found' });
@@ -551,9 +612,9 @@ async function handleRequest(
     return;
   }
 
-  if (vkPaymentsPath && dependencies.vkPayments !== undefined) {
+  if (vkPaymentsRoute !== null && dependencies.vkPayments !== undefined) {
     try {
-      await handleVkPaymentsCallback(dependencies.vkPayments, request, response);
+      await handleVkPaymentsRoute(vkPaymentsRoute, dependencies.vkPayments, dependencies, request, response);
     } catch (error) {
       if (error instanceof HttpRequestError) {
         if (error.code === 'payload_too_large') request.resume();
