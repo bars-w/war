@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_SESSION_TTL_SECONDS } from '../config';
 import type { RatingRepository } from '../rating-repository';
 import type { AuthRepository, AuthProvider } from './auth-repository';
-import { generateOpaqueToken, hashOpaqueToken, isOpaqueToken } from './tokens';
+import { generateOpaqueToken, hashOpaqueToken, isOpaqueToken, isSha256Hex } from './tokens';
 import type { VerifiedVkLaunchParams } from './vk-launch-params';
 
 export interface AuthServiceOptions {
@@ -154,5 +154,18 @@ export class AuthService {
       tokenHash: hashOpaqueToken(token),
       now: this.currentTime(),
     });
+  }
+
+  /**
+   * Re-checks an active session by its stored hash without exposing the raw
+   * token. Used to invalidate already-issued match tickets after logout/expiry.
+   */
+  async isSessionActiveHash(sessionTokenHash: string): Promise<boolean> {
+    if (!isSha256Hex(sessionTokenHash)) return false;
+    const active = await this.repository.findActiveSession({
+      tokenHash: sessionTokenHash,
+      now: this.currentTime(),
+    });
+    return active !== null;
   }
 }

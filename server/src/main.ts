@@ -15,13 +15,17 @@ import { PostgresAuthRepository } from './auth/postgres-auth-repository';
 import { loadConfig, type ServerConfig, type ServerEnv } from './config';
 import { createHttpServer, type HttpAuthDependencies, type ReadinessStatus } from './http';
 import { PostgresRatingRepository } from './postgres-rating-repository';
+import { createRealtimeGateway, type RealtimeGateway } from './realtime/gateway';
+import { InMemoryMatchTicketStore, MatchTicketService } from './realtime/match-tickets';
 
 export interface StartedServer {
   readonly host: string;
   readonly port: number;
   readonly config: ServerConfig;
   readonly server: Server;
-  /** Idempotent graceful shutdown: stops accepting connections, then closes a configured pool. */
+  /** WebSocket lobby gateway attached on `/ws`, or null when no auth/database stack is configured. */
+  readonly realtime: RealtimeGateway | null;
+  /** Idempotent graceful shutdown: closes realtime sockets, HTTP, then a configured pool. */
   close(): Promise<void>;
 }
 
@@ -78,7 +82,15 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     };
   }
 
-  const server = createHttpServer({ readinessCheck, auth });
+  let ticketService: MatchTicketService | null = null;
+  if (pool !== null && auth !== undefined) {
+    ticketService = new MatchTicketService(new InMemoryMatchTicketStore(), auth.authService);
+  }
+  const server = createHttpServer({
+    readinessCheck,
+    auth,
+    matchTickets: ticketService ?? undefined,
+  });
   const closePool = async (): Promise<void> => {
     if (pool === null) return;
     const activePool = pool;
@@ -114,10 +126,28 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     throw new Error('server: expected a TCP listening address');
   }
 
+  let realtime: RealtimeGateway | null = null;
+  try {
+    if (auth !== undefined && ticketService !== null) {
+      realtime = createRealtimeGateway({
+        server,
+        authService: auth.authService,
+        matchTicketService: ticketService,
+      });
+    }
+  } catch (error) {
+    await new Promise<void>((resolveClosed) => {
+      server.close(() => resolveClosed());
+    });
+    await closePool().catch(() => undefined);
+    throw error;
+  }
+
   let closed = false;
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    if (realtime !== null) await realtime.close();
     await new Promise<void>((resolveClosed, rejectClosed) => {
       server.close((error) => {
         if (error) rejectClosed(error);
@@ -127,7 +157,7 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     await closePool();
   };
 
-  return { host: config.host, port: address.port, config, server, close };
+  return { host: config.host, port: address.port, config, server, realtime, close };
 }
 
 /** Starts the server, logs one safe startup line, and wires graceful SIGINT/SIGTERM handling. */

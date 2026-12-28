@@ -10,6 +10,7 @@ import { TextDecoder } from 'node:util';
 import type { AuthService } from './auth/auth-service';
 import { isOpaqueToken } from './auth/tokens';
 import { verifyVkLaunchParams } from './auth/vk-launch-params';
+import { parseMatchTicketRequest, type MatchTicketService } from './realtime/match-tickets';
 
 export type ReadinessStatus = { readonly ready: true } | { readonly ready: false; readonly reason: string };
 
@@ -28,6 +29,7 @@ export interface HttpAuthDependencies {
 export interface HttpServerDependencies {
   readonly readinessCheck: () => ReadinessStatus | Promise<ReadinessStatus>;
   readonly auth?: HttpAuthDependencies;
+  readonly matchTickets?: MatchTicketService;
 }
 
 export const MAX_AUTH_BODY_BYTES = 16 * 1024;
@@ -46,6 +48,7 @@ const ROUTE_METHODS: ReadonlyMap<string, 'GET' | 'POST'> = new Map([
   ['/auth/android/recover', 'POST'],
   ['/auth/logout', 'POST'],
   ['/me', 'GET'],
+  ['/matches/tickets', 'POST'],
 ]);
 
 const BEARER_TOKEN_PATTERN = /^Bearer ([A-Za-z0-9_-]{43})$/i;
@@ -226,7 +229,38 @@ async function handleAuthRoute(
   request: IncomingMessage,
   response: ServerResponse,
   auth: HttpAuthDependencies,
+  tickets: MatchTicketService | undefined,
 ): Promise<void> {
+  if (pathname === '/matches/tickets') {
+    if (tickets === undefined) {
+      request.resume();
+      sendJson(response, 503, { error: 'tickets_unavailable' });
+      return;
+    }
+    const token = parseBearerToken(request);
+    if (token === null) {
+      request.resume();
+      sendUnauthorized(response);
+      return;
+    }
+    const body = await readJsonObject(request, false);
+    const ticketRequest = parseMatchTicketRequest(body);
+    if (ticketRequest === null) throw new HttpRequestError(400, 'bad_request');
+    const issued = await tickets.issueForSession(token, ticketRequest);
+    if (issued === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    sendJson(response, 201, {
+      ticket: issued.ticket,
+      mode: issued.mode,
+      rulesetVersion: issued.rulesetVersion,
+      inputClass: issued.inputClass,
+      expiresAt: issued.expiresAt.toISOString(),
+    });
+    return;
+  }
+
   if (pathname === '/auth/vk') {
     const vk = auth.vk;
     if (vk === undefined) {
@@ -376,7 +410,7 @@ async function handleRequest(
     return;
   }
   try {
-    await handleAuthRoute(pathname, request, response, auth);
+    await handleAuthRoute(pathname, request, response, auth, dependencies.matchTickets);
   } catch (error) {
     if (error instanceof HttpRequestError) {
       if (error.code === 'payload_too_large') request.resume();
