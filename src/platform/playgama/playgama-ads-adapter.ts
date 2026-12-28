@@ -1,10 +1,10 @@
 /**
  * Playgama Bridge 2.5.3 advertisement adapter (`AdsPort`).
  *
- * Only this directory may import `@playgama/bridge`. The adapter is not wired
- * into the app bundle: the Playgama composition root constructs it from the
- * official bridge after `bridge.initialize()` has resolved and calls
- * `initialize()` before using any capability.
+ * Only this directory (plus the Playgama-only app composition) may import
+ * `@playgama/bridge`. `app/commerce-playgama.ts` constructs this adapter from
+ * the official bridge after `bridge.initialize()` has resolved and calls
+ * `initialize()` before using any capability; web/VK never import it.
  *
  * Verified SDK 2.5.3 behaviour this adapter relies on:
  * - `bridge.advertisement.on(EVENT_NAME.*_STATE_CHANGED, listener)` receives

@@ -10,6 +10,7 @@ import { allVariants, craftCost, masteryRank } from '../../features/career/meta'
 import { icon } from '../components/icons';
 import { required } from '../../features/battle/match/model';
 import type { TrainingActions } from '../components/ui.types';
+import { bindCommerceActions, renderCommerceSection } from './commerce-ui';
 
 export interface MetaActions extends TrainingActions {
   readonly previewDye: (id: number) => void;
@@ -366,7 +367,11 @@ export function metaViews(actions: MetaActions): MetaViews {
   function drawStore(): void {
     const p = actions.career.view,
       root = $('store');
-    root.innerHTML =
+    const commerce = actions.commerce;
+    const commerceMarkup = commerce ? renderCommerceSection(commerce.view()) : '';
+    const showCommerce = commerceMarkup.length > 0;
+    root.classList.toggle('has-commerce', showCommerce);
+    const storefront =
       title('Магазин', 'Косметика за заработанные кредиты или премиальную валюту. Не влияет на бой.') +
       '<div class="meta-grid shop-grid">' +
       paints
@@ -402,11 +407,15 @@ export function metaViews(actions: MetaActions): MetaViews {
         })
         .join('') +
       '</div><small>Окраска меняет цвета костюма и подсветки. Характеристики не меняются.</small>';
+    root.innerHTML = showCommerce
+      ? '<div class="store-scroll">' + storefront + commerceMarkup + '</div>'
+      : storefront;
     bind(root, '[data-dye]', (el) => actions.previewDye(Number(el.dataset.dye)));
     bind(root, '[data-buy]', (el) => {
       const id = Number(el.dataset.buy);
       if (actions.career.shopItem(id)) changed();
     });
+    if (showCommerce && commerce) bindCommerceActions(root, commerce);
   }
   return {
     armory,

@@ -75,6 +75,7 @@ export function hangar({
   career,
   onPreview,
   online,
+  commerce,
 }: HangarDeps): HangarUI {
   let tab = 0;
   let slot = 1;
@@ -86,6 +87,7 @@ export function hangar({
   let campaignAttempt: CampaignMission | null = null;
   let onlineView: OnlineView | undefined;
   let unbindOnline: (() => void) | undefined;
+  let unbindCommerce: (() => void) | undefined;
   const launch: PlayHandler = (kind, missionId) => {
     campaignAttempt = kind === 'campaign' && missionId ? requireCampaignMission(missionId) : null;
     play(kind, missionId);
@@ -107,6 +109,7 @@ export function hangar({
     portrait,
     play: launch,
     shopState,
+    ...(commerce !== undefined ? { commerce } : {}),
     showReport: (r) => reports(actions).report(r, false),
     previewDye(id) {
       switchTab(0);
@@ -257,6 +260,7 @@ export function hangar({
     $('inspect').hidden = n !== 0;
     $('turntable').hidden = n > 1;
     $('base').className = required(pages[tab], 'page name');
+    if (n === 2) commerce?.open();
     refresh();
   }
   function setSlot(n: number): void {
@@ -881,6 +885,9 @@ export function hangar({
   unbindOnline = online?.subscribe(() => {
     if (!disposed) syncOnline();
   });
+  unbindCommerce = commerce?.subscribe(() => {
+    if (!disposed) refresh();
+  });
   syncStorage();
   switchTab(0);
   syncPersistenceDialog(true);
@@ -997,6 +1004,8 @@ export function hangar({
       unbindCareer = undefined;
       unbindOnline?.();
       unbindOnline = undefined;
+      unbindCommerce?.();
+      unbindCommerce = undefined;
       onlineView?.dispose();
       onlineView = undefined;
       clearTimeout(timeout);

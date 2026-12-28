@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyPurchase,
   emptyMonetizationState,
+  readMonetizationState,
   revokePurchase,
   spendCurrency,
   type ProductDefinition,
@@ -151,5 +152,38 @@ describe('monetization entitlements', () => {
     expect(spendCurrency(bought, 'premium', -3).applied).toBe(false);
     expect(spendCurrency(bought, 'soft', 1).applied).toBe(false);
     expect(spendCurrency(bought, 'premium', 60).state.accounts.premium).toEqual({ balance: 0, debt: 0 });
+  });
+
+  it('round-trips a persisted journal, including debt and refunded records', () => {
+    const bought = applyPurchase(emptyMonetizationState(), crystalPack, 'order-1').state;
+    const spent = spendCurrency(bought, 'premium', 45).state;
+    const refunded = revokePurchase(spent, 'order-1').state;
+    const owned = applyPurchase(refunded, skin, 'order-2').state;
+    expect(readMonetizationState(JSON.parse(JSON.stringify(owned)) as unknown)).toEqual(owned);
+  });
+
+  it('rejects malformed persisted ledgers instead of dropping them silently', () => {
+    const valid = applyPurchase(emptyMonetizationState(), crystalPack, 'order-1').state;
+    const clone = (): Record<string, unknown> => JSON.parse(JSON.stringify(valid)) as Record<string, unknown>;
+    const corruptions: unknown[] = [
+      null,
+      [],
+      {},
+      { ...clone(), version: 2 },
+      { ...clone(), accounts: null },
+      { ...clone(), accounts: { soft: { balance: -1, debt: 0 }, premium: { balance: 0, debt: 0 } } },
+      { ...clone(), accounts: { soft: { balance: 0, debt: 0 }, premium: { balance: 1.5, debt: 0 } } },
+      { ...clone(), ownedEntitlements: [''] },
+      { ...clone(), ownedEntitlements: ['paint:magma', 'paint:magma'] },
+      { ...clone(), transactions: 'bad' },
+    ];
+    for (const bad of corruptions) expect(readMonetizationState(bad)).toBeNull();
+    const badTx = clone();
+    badTx.transactions = [{ transactionId: 't1', productId: 'crystals_60', status: 'pending', grant: {} }];
+    expect(readMonetizationState(badTx)).toBeNull();
+    const duplicateTx = clone();
+    const tx = (duplicateTx.transactions as unknown[])[0];
+    duplicateTx.transactions = [tx, tx];
+    expect(readMonetizationState(duplicateTx)).toBeNull();
   });
 });

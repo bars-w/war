@@ -1,6 +1,6 @@
 # ADR 0009 — Playgama commerce adapters: реклама и покупки через Bridge 2.5.3
 
-- **Статус:** принято; адаптеры реализованы и покрыты unit-тестами на fake bridge, но ещё не подключены к UI/композиции и не проверены в реальном Playgama QA/Sandbox.
+- **Статус:** принято; адаптеры реализованы, покрыты unit-тестами на fake bridge и подключены к приложению/магазину через композицию `@commerce` (см. [ADR 0011](0011-playgama-commerce-composition.md)). Реальный Playgama QA/Sandbox/платежи/реклама по-прежнему не проверялись; SKU/placements/цены должны быть заведены в кабинете.
 - **Дата:** 28.12.2026.
 - **Связанные документы:** [ADR 0001](0001-online-authority-and-rating.md), [ADR 0002](0002-commerce-boundaries.md), [план v2](../plans/2026-12-28-war-top-indie-v2-plan.md) (D0, D1 п. 3 и 6, D4, D5).
 

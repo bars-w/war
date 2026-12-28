@@ -173,6 +173,69 @@ export interface HangarOnline {
   returnToLobby(): void;
 }
 
+/** Visual tone of a commerce status message (live region in the store). */
+export type CommerceNoticeTone = 'info' | 'success' | 'busy' | 'error';
+
+export interface CommerceNoticeView {
+  readonly tone: CommerceNoticeTone;
+  readonly message: string;
+}
+
+export type CommerceCatalogState = 'loading' | 'ready' | 'empty' | 'error' | 'unavailable';
+
+/** One SDK-catalog product enriched with its configured grant (price stays SDK-only). */
+export interface CommerceProductView {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  /** Display price exactly as supplied by the platform catalog. */
+  readonly price: string;
+  /** ISO currency code supplied by the platform catalog. */
+  readonly currencyCode: string;
+  readonly kind: 'consumable' | 'entitlement';
+  /** Configured grant description, e.g. «+80 ◆» or «Окраска «Полярная ночь»». */
+  readonly benefit: string;
+  /** Permanent cosmetic already present in the profile. */
+  readonly owned: boolean;
+  readonly busy: boolean;
+  readonly canBuy: boolean;
+}
+
+export interface CommerceRewardedView {
+  readonly amount: number;
+  readonly busy: boolean;
+  readonly canWatch: boolean;
+}
+
+/** Pure view model of the optional premium storefront; no SDK objects. */
+export interface CommerceView {
+  /** False hides the whole section (unsupported platform, preview without payments/ads). */
+  readonly visible: boolean;
+  readonly status: 'loading' | 'ready' | 'unavailable';
+  readonly purchasesAvailable: boolean;
+  readonly catalog: CommerceCatalogState;
+  readonly products: readonly CommerceProductView[];
+  /** Rendered only when rewarded ads are ready and supported. */
+  readonly rewarded: CommerceRewardedView | null;
+  /** Last safe status of an explicit purchase/reward/restore attempt. */
+  readonly notice: CommerceNoticeView | null;
+  readonly restoring: boolean;
+  /** Current crystal balance mirrored from the career wallet. */
+  readonly balance: number;
+}
+
+/** Actions the hangar storefront forwards to the app commerce controller. */
+export interface HangarCommerce {
+  view(): CommerceView;
+  subscribe(listener: () => void): () => void;
+  /** Store opened: warm catalog and run an idempotent restore. */
+  open(): void;
+  /** Explicit purchase click for one product id shown in the catalog. */
+  buy(productId: string): void;
+  /** Explicit rewarded-ad click; never automatic. */
+  watchRewarded(): void;
+}
+
 /** Dependencies injected by the composition root into hangar(). */
 export interface HangarDeps {
   readonly play: PlayHandler;
@@ -184,6 +247,8 @@ export interface HangarDeps {
   readonly onPreview: () => void;
   /** Online lobby bridge; absent only in isolated UI harnesses. */
   readonly online?: HangarOnline;
+  /** Optional platform commerce controller; absent on web/VK. */
+  readonly commerce?: HangarCommerce;
 }
 
 /** Shared state/actions passed from the hangar controller to its screens. */
@@ -198,6 +263,8 @@ export interface TrainingActions {
   readonly close: () => void;
   readonly switchTab: SwitchTab;
   readonly toast: UiToast;
+  /** Optional premium storefront controller; absent on web/VK. */
+  readonly commerce?: HangarCommerce;
 }
 
 /** Inventory dialogs also need the currently previewed weapon slot. */

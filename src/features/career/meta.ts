@@ -71,7 +71,7 @@ export function enableMeta(p: PlayerProfileV4, raw: unknown, _now?: number): Car
   const meta: CareerMetaV1 = {
     version: 1,
     owned,
-    crystals: int(old?.crystals),
+    crystals: p.commerce ? p.commerce.accounts.premium.balance : int(old?.crystals),
     heroXP: Array.from({ length: 4 }, (_, i) =>
       old ? int(itemAt(old.heroXP, i)) : Math.max(p.xp, 180 * (p.skills[i]?.reduce((a, b) => a + b, 0) ?? 0)),
     ),

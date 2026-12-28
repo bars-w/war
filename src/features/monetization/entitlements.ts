@@ -62,6 +62,7 @@ export interface LedgerResult {
 }
 
 const CURRENCIES: readonly CurrencyId[] = ['soft', 'premium'];
+const MAX_LEDGER_TRANSACTIONS = 10_000;
 
 export function emptyMonetizationState(): MonetizationState {
   return {
@@ -110,6 +111,77 @@ function validProduct(value: unknown): value is ProductDefinition {
 
 function validAmount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function validNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readGrant(value: unknown): ProductGrant | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === 'entitlement') {
+    return isIdentifier(value.entitlementId)
+      ? { kind: 'entitlement', entitlementId: value.entitlementId }
+      : null;
+  }
+  if (value.kind === 'consumable' && validCurrency(value.currency) && validAmount(value.amount)) {
+    return { kind: 'consumable', currency: value.currency, amount: value.amount };
+  }
+  return null;
+}
+
+function readAccount(value: unknown): CurrencyAccount | null {
+  if (!isRecord(value) || !validNonNegativeInteger(value.balance) || !validNonNegativeInteger(value.debt)) {
+    return null;
+  }
+  return { balance: value.balance, debt: value.debt };
+}
+
+/**
+ * Validates an untrusted persisted ledger (profile `commerce` field). The
+ * whole value is rejected on any malformed account, transaction or
+ * entitlement so a damaged journal is preserved for recovery instead of being
+ * silently dropped (dropping processed ids could re-grant purchases).
+ */
+export function readMonetizationState(raw: unknown): MonetizationState | null {
+  if (!isRecord(raw) || raw.version !== 1) return null;
+  if (!isRecord(raw.accounts)) return null;
+  const soft = readAccount(raw.accounts.soft);
+  const premium = readAccount(raw.accounts.premium);
+  if (soft === null || premium === null) return null;
+  if (!Array.isArray(raw.transactions) || raw.transactions.length > MAX_LEDGER_TRANSACTIONS) return null;
+  if (!Array.isArray(raw.ownedEntitlements)) return null;
+
+  const transactions: TransactionRecord[] = [];
+  const seenTransactions = new Set<string>();
+  for (const entry of raw.transactions) {
+    if (!isRecord(entry) || !isIdentifier(entry.transactionId) || !isIdentifier(entry.productId)) return null;
+    if (entry.status !== 'applied' && entry.status !== 'refunded') return null;
+    const grant = readGrant(entry.grant);
+    if (grant === null || seenTransactions.has(entry.transactionId)) return null;
+    seenTransactions.add(entry.transactionId);
+    transactions.push({
+      transactionId: entry.transactionId,
+      productId: entry.productId,
+      status: entry.status,
+      grant,
+    });
+  }
+
+  const owned: string[] = [];
+  const seenEntitlements = new Set<string>();
+  for (const entitlementId of raw.ownedEntitlements) {
+    if (!isIdentifier(entitlementId) || seenEntitlements.has(entitlementId)) return null;
+    seenEntitlements.add(entitlementId);
+    owned.push(entitlementId);
+  }
+
+  return {
+    version: 1,
+    accounts: { soft, premium },
+    ownedEntitlements: owned,
+    transactions,
+  };
 }
 
 function withAccount(

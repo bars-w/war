@@ -21,6 +21,7 @@ import type { WarAppDeps, WarInputBinding, WarLoop } from './WarApp.types';
 import { formatOnlineConnectionNotice } from './online-connection';
 import type { OnlineMatchConnectionNotice } from './online-connection';
 import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
+import type { WarCommerce } from './commerce-types';
 
 /**
  * Application runtime: owns the phase/token state, hangar and battle lifetimes,
@@ -49,6 +50,7 @@ export class WarApp {
   private disposed = false;
   private initPromise: Promise<void> | undefined;
   private online: WarOnlineDriver | undefined;
+  private commerce: WarCommerce | undefined;
   private onlineMatch: OnlineMatchSession | undefined;
   private onlinePending: OnlineMatchSession | undefined;
   private onlineConnectionNotice: OnlineMatchConnectionNotice | null = null;
@@ -145,6 +147,13 @@ export class WarApp {
     } catch (error: unknown) {
       console.error(error);
     }
+    const commerce = this.commerce;
+    this.commerce = undefined;
+    try {
+      commerce?.dispose();
+    } catch (error: unknown) {
+      console.error(error);
+    }
     const view = this.render;
     this.render = undefined;
     try {
@@ -195,6 +204,23 @@ export class WarApp {
         now: () => this.deps.now(),
         random: () => careerRandom.next(),
       });
+      if (this.deps.commerce) {
+        try {
+          const commerce = this.deps.commerce({
+            career,
+            isSafeToShowRewarded: () => !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
+          });
+          if (commerce) {
+            this.commerce = commerce;
+            void commerce.start().catch((error: unknown) => {
+              console.error(error);
+            });
+          }
+        } catch (error: unknown) {
+          // Optional commerce must never prevent the game from booting.
+          console.error(error);
+        }
+      }
       if (this.deps.online) {
         const platform = this.deps.platform;
         const vkLaunchParams =
@@ -236,6 +262,7 @@ export class WarApp {
           void this.onPreview();
         },
         online: this.online,
+        ...(this.commerce !== undefined ? { commerce: this.commerce.ui } : {}),
       });
       this.subscriptions.push(
         dom.onPosesClick(() => {

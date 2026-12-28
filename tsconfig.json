@@ -24,7 +24,8 @@
     "types": ["node", "vite/client"],
     "paths": {
       "@platform": ["./src/platform/web/index.ts"],
-      "@online": ["./src/app/online-own-server.ts"]
+      "@online": ["./src/app/online-own-server.ts"],
+      "@commerce": ["./src/app/commerce-none.ts"]
     }
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]

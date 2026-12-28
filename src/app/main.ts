@@ -1,4 +1,5 @@
 import { createWarOnline } from '@online';
+import { createWarCommerce } from '@commerce';
 import platform from '@platform';
 import {
   enable,
@@ -186,6 +187,7 @@ const deps: WarAppDeps = {
   randomSeed: nextSeed,
   reload: () => location.reload(),
   online: createWarOnline,
+  commerce: createWarCommerce,
 };
 const app = new WarApp(deps);
 void app.init();

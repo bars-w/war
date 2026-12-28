@@ -2,6 +2,7 @@ import type { Loadout } from '../../data/data';
 import type { CombatBonus, GameMode, TrialRun } from '../battle/match/model';
 import type { CampaignProgress } from '../campaign/campaign.types';
 import type { TrialRecords } from '../battle/modes/trial';
+import type { MonetizationState } from '../monetization/entitlements';
 import type { CareerPreset, RoleState } from '../roster/classes';
 import type { TrainingResistances } from '../roster/schools';
 
@@ -151,6 +152,13 @@ export interface PlayerProfileV4 {
   classXP: number[];
   training: number[][];
   meta?: CareerMetaV1;
+  /**
+   * Optional commerce journal (processed transaction ids, owned entitlements
+   * and ledger accounts). Absent on legacy/web/VK profiles; kept inside the
+   * profile JSON so wallet balance, paint ownership and idempotency persist in
+   * one write. Format v4 is unchanged.
+   */
+  commerce?: MonetizationState;
 }
 
 /** Profile after enableMeta(); all rewarded meta systems require this shape. */

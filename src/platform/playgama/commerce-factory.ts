@@ -30,6 +30,14 @@ export interface PlaygamaCommerce {
   readonly payments: PlaygamaPaymentsAdapter;
 }
 
+/**
+ * Official Bridge singleton for the Playgama-only app composition. Keeping
+ * this accessor here means app code never imports the SDK package directly.
+ */
+export function officialPlaygamaCommerceBridge(): PlaygamaCommerceBridge {
+  return officialBridge;
+}
+
 export function createPlaygamaCommerce(options: PlaygamaCommerceOptions): PlaygamaCommerce {
   const bridge: PlaygamaCommerceBridge = options.bridge ?? officialBridge;
   return {

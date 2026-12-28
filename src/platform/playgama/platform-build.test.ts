@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 const projectRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const webDist = resolve(projectRoot, 'dist/web');
+const vkDist = resolve(projectRoot, 'dist/vk');
 const playgamaDist = resolve(projectRoot, 'dist/playgama');
 const hasWebDist = existsSync(resolve(webDist, 'index.html'));
+const hasVkDist = existsSync(resolve(vkDist, 'index.html'));
 const hasPlaygamaDist = existsSync(resolve(playgamaDist, 'index.html'));
 const TEXT_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.txt']);
 
@@ -74,17 +76,23 @@ describe('Playgama build configuration contract', () => {
     expect(isRecord(platformConfig)).toBe(true);
     if (!isRecord(platformConfig)) throw new Error('Platform config has an unexpected shape');
     expect(platformConfig.id).toBe('playgama');
+    expect(platformConfig.ads).toBe(true);
+    expect(platformConfig.purchases).toBe(true);
   });
 
   it('composes the platform-specific online driver through the @online alias', () => {
     const viteConfig = readText(resolve(projectRoot, 'vite.config.ts'));
     expect(viteConfig).toContain("'@online': onlinePath");
+    expect(viteConfig).toContain("'@commerce': commercePath");
     expect(viteConfig).toContain("isPlaygama ? 'online-playgama.ts' : 'online-own-server.ts'");
+    expect(viteConfig).toContain("isPlaygama ? 'commerce-playgama.ts' : 'commerce-none.ts'");
     expect(viteConfig).toContain("resolve(projectRoot, 'src/platform', platformId, 'index.ts')");
 
     const appEntry = readText(resolve(projectRoot, 'src/app/main.ts'));
     expect(appEntry).toContain("import { createWarOnline } from '@online';");
+    expect(appEntry).toContain("import { createWarCommerce } from '@commerce';");
     expect(appEntry).toContain('online: createWarOnline');
+    expect(appEntry).toContain('commerce: createWarCommerce');
     expect(appEntry).not.toContain('VITE_ONLINE_SERVER_URL');
     expect(appEntry).not.toContain('resolveOnlineRuntime');
     expect(appEntry).not.toContain('online-controller');
@@ -105,6 +113,16 @@ describe('Playgama build configuration contract', () => {
     expect(playgamaEntry).toContain('readRatingLeaderboard');
     expect(playgamaEntry).not.toMatch(/from ['"][^'"]*online-controller/);
     expect(playgamaEntry).not.toContain("from './online-config'");
+
+    const commercePlaygama = readText(resolve(projectRoot, 'src/app/commerce-playgama.ts'));
+    expect(commercePlaygama).toContain('createPlaygamaCommerce');
+    expect(commercePlaygama).toContain('crystals_80');
+    expect(commercePlaygama).toContain('rewarded_crystals');
+    expect(commercePlaygama).toContain('paint_polar_night');
+    expect(commercePlaygama).not.toContain("from '@playgama/bridge'");
+    const commerceNone = readText(resolve(projectRoot, 'src/app/commerce-none.ts'));
+    expect(commerceNone).toContain('CreateWarCommerce = () => null');
+    expect(commerceNone).not.toContain('playgama');
   });
 
   it('builds a release only with a token environment variable and never logs it from the script', () => {
@@ -125,9 +143,28 @@ describe('built artifacts', () => {
     expect(relativeNames.filter((name) => /playgama/i.test(name))).toEqual([]);
 
     const offenders: string[] = [];
+    const forbiddenCommerceMarkers = [
+      'PlaygamaAdsAdapter',
+      'PlaygamaPaymentsAdapter',
+      'getCatalog',
+      'consumePurchase',
+      'isRewardedSupported',
+      'rewarded_crystals',
+      'crystals_80',
+      'crystals_240',
+      'crystals_600',
+      'paint_polar_night',
+      '@playgama/bridge',
+      'commerce-playgama',
+      'commerce-controller',
+    ];
     for (const file of files) {
       if (!TEXT_EXTENSIONS.has(extname(file).toLowerCase())) continue;
-      if (/playgama/i.test(readText(file))) offenders.push(posix(relative(webDist, file)));
+      const text = readText(file);
+      if (/playgama/i.test(text)) offenders.push(posix(relative(webDist, file)) + ':playgama');
+      for (const marker of forbiddenCommerceMarkers) {
+        if (text.includes(marker)) offenders.push(posix(relative(webDist, file)) + ':' + marker);
+      }
     }
     expect(offenders).toEqual([]);
 
@@ -149,6 +186,55 @@ describe('built artifacts', () => {
       expect(modules.some((id) => id.includes('playgama-host-match'))).toBe(false);
       expect(modules.some((id) => id.includes('playgama-rating-session'))).toBe(false);
       expect(modules.some((id) => id.includes('/src/platform/playgama/'))).toBe(false);
+      expect(modules.some((id) => id.includes('/src/app/commerce-playgama.ts'))).toBe(false);
+      expect(modules.some((id) => id.includes('/src/app/commerce-controller.ts'))).toBe(false);
+      expect(modules.some((id) => id.includes('/src/platform/playgama/commerce'))).toBe(false);
+    }
+  });
+
+  it.skipIf(!hasVkDist)('vk artifact contains no Playgama commerce adapters, SDK markers or modules', () => {
+    const files = listFiles(vkDist);
+    const forbiddenMarkers = [
+      'PlaygamaAdsAdapter',
+      'PlaygamaPaymentsAdapter',
+      'getCatalog',
+      'consumePurchase',
+      'isRewardedSupported',
+      'rewarded_crystals',
+      'crystals_80',
+      'crystals_240',
+      'crystals_600',
+      'paint_polar_night',
+      '@playgama/bridge',
+      'commerce-playgama',
+      'commerce-controller',
+    ];
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!TEXT_EXTENSIONS.has(extname(file).toLowerCase())) continue;
+      const text = readText(file);
+      if (/playgama/i.test(text)) offenders.push(posix(relative(vkDist, file)) + ':playgama');
+      for (const marker of forbiddenMarkers) {
+        if (text.includes(marker)) offenders.push(posix(relative(vkDist, file)) + ':' + marker);
+      }
+    }
+    expect(offenders).toEqual([]);
+    const modulesPath = resolve(vkDist, '.vite/gamekit-modules.json');
+    if (existsSync(modulesPath)) {
+      const audit = readJson(modulesPath);
+      expect(isRecord(audit)).toBe(true);
+      if (!isRecord(audit) || !Array.isArray(audit.modules)) {
+        throw new Error('VK module audit has an unexpected shape');
+      }
+      const modules = audit.modules.map((id) => posix(String(id)));
+      for (const forbidden of [
+        '/src/app/commerce-playgama.ts',
+        '/src/app/commerce-controller.ts',
+        '/src/platform/playgama/',
+        '/node_modules/@playgama/bridge/',
+      ]) {
+        expect(modules.some((id) => id.includes(forbidden))).toBe(false);
+      }
     }
   });
 
@@ -202,6 +288,15 @@ describe('built artifacts', () => {
         '/src/platform/playgama/multiplayer-adapter.ts',
         '/src/platform/playgama/playgama-bridge-rating-adapter.ts',
         '/src/features/rating/playgama-rating-session.ts',
+        '/src/app/commerce-playgama.ts',
+        '/src/app/commerce-controller.ts',
+        '/src/platform/playgama/commerce-factory.ts',
+        '/src/platform/playgama/playgama-ads-adapter.ts',
+        '/src/platform/playgama/playgama-payments-adapter.ts',
+        '/src/features/monetization/entitlements.ts',
+        '/src/features/monetization/commerce-config.ts',
+        '/src/features/monetization/cosmetics.ts',
+        '/src/ui/hangar/commerce-ui.ts',
       ];
       for (const suffix of required) {
         expect(
@@ -213,6 +308,7 @@ describe('built artifacts', () => {
         '/src/app/online-controller.ts',
         '/src/app/online-own-server.ts',
         '/src/app/online-config.ts',
+        '/src/app/commerce-none.ts',
         '/src/platform/online/',
         '/src/features/online/online-match-client.ts',
         '/src/features/online/tickets.ts',
@@ -226,6 +322,20 @@ describe('built artifacts', () => {
           modules.some((id) => id.endsWith(suffix) || id.includes(suffix)),
           'forbidden own-server module: ' + suffix,
         ).toBe(false);
+      }
+
+      const appTexts = textFiles
+        .filter((file) => extname(file).toLowerCase() === '.js')
+        .map((file) => readText(file))
+        .join('\n');
+      for (const marker of [
+        'rewarded_crystals',
+        'crystals_80',
+        'crystals_240',
+        'crystals_600',
+        'paint_polar_night',
+      ]) {
+        expect(appTexts, 'missing Playgama commerce marker: ' + marker).toContain(marker);
       }
     },
   );

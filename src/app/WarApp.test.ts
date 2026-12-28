@@ -30,6 +30,8 @@ import type {
   WarPlatform,
   WarResources,
 } from './WarApp.types';
+import type { CommerceCreateOptions, WarCommerce } from './commerce-types';
+import type { HangarCommerce } from '../ui/components/ui.types';
 
 interface ResourceCall {
   readonly group: string;
@@ -74,6 +76,7 @@ interface HarnessOptions {
   readonly now?: number;
   readonly battles?: readonly BattleConfig[];
   readonly platformInit?: () => Promise<void>;
+  readonly commerce?: WarAppDeps['commerce'];
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -492,6 +495,7 @@ function createHarness(options: HarnessOptions = {}) {
     reload(): void {
       misc.reloads += 1;
     },
+    ...(options.commerce !== undefined ? { commerce: options.commerce } : {}),
   };
   const app = new WarApp(deps);
 
@@ -969,5 +973,105 @@ describe('WarApp', () => {
 
     h.hangarDeps().leave();
     expect(h.audioCalls.boss).toEqual([true, false, true, false]);
+  });
+
+  it('composes optional commerce after platform init, hands its UI to hangar and disposes it', async () => {
+    const order: string[] = [];
+    const ui: HangarCommerce = {
+      view: () => ({
+        visible: false,
+        status: 'unavailable',
+        purchasesAvailable: false,
+        catalog: 'unavailable',
+        products: [],
+        rewarded: null,
+        notice: null,
+        restoring: false,
+        balance: 0,
+      }),
+      subscribe: () => () => {},
+      open: () => {},
+      buy: () => {},
+      watchRewarded: () => {},
+    };
+    const disposeRuntime = vi.fn(() => {
+      order.push('dispose');
+    });
+    const runtime: WarCommerce = {
+      ui,
+      start: vi.fn(() => {
+        order.push('start');
+        return Promise.resolve();
+      }),
+      dispose: disposeRuntime,
+    };
+    let captured: CommerceCreateOptions | undefined;
+    const h = createHarness({
+      platformInit: () => {
+        order.push('platform.init');
+        return Promise.resolve();
+      },
+      commerce: (options) => {
+        order.push('create');
+        captured = options;
+        return runtime;
+      },
+    });
+    await h.app.init();
+    await h.flush();
+    expect(order).toEqual(['platform.init', 'create', 'start']);
+    expect(captured?.career).toBe(h.career);
+    expect(h.hangarDeps().commerce).toBe(ui);
+    expect(captured?.isSafeToShowRewarded?.()).toBe(true);
+    h.app.dispose();
+    expect(disposeRuntime).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['platform.init', 'create', 'start', 'dispose']);
+    expect(captured?.isSafeToShowRewarded?.()).toBe(false);
+  });
+
+  it('keeps booting when commerce composition throws or rejects', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const thrown = createHarness({
+        commerce: () => {
+          throw new Error('commerce unavailable');
+        },
+      });
+      await thrown.app.init();
+      expect(thrown.hangarDeps().commerce).toBeUndefined();
+      expect(thrown.loadingCalls.failures).toHaveLength(0);
+      thrown.app.dispose();
+
+      const rejected = createHarness({
+        commerce: () => ({
+          ui: {
+            view: () => ({
+              visible: false,
+              status: 'unavailable',
+              purchasesAvailable: false,
+              catalog: 'unavailable',
+              products: [],
+              rewarded: null,
+              notice: null,
+              restoring: false,
+              balance: 0,
+            }),
+            subscribe: () => () => {},
+            open: () => {},
+            buy: () => {},
+            watchRewarded: () => {},
+          },
+          start: () => Promise.reject(new Error('adapter failed')),
+          dispose: () => {},
+        }),
+      });
+      await rejected.app.init();
+      await rejected.flush();
+      expect(rejected.hangarDeps().commerce).toBeDefined();
+      expect(rejected.loadingCalls.failures).toHaveLength(0);
+      rejected.app.dispose();
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

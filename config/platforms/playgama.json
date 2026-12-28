@@ -5,10 +5,10 @@
   "base": "./",
   "orientation": "any",
   "sdk": "@playgama/bridge@2.5.3 local runtime (no CDN)",
-  "ads": false,
-  "purchases": false,
+  "ads": true,
+  "purchases": true,
   "auth": false,
   "cloudSaves": true,
   "maxBundleBytes": null,
-  "notes": "Isolated Playgama artifact built by npm run build:playgama into dist/playgama. Bridge initializes before the game loads, all progress/settings go through Bridge Storage, game_ready is sent at the first playable frame. Online play uses Playgama Bridge Multiplayer (host-authoritative rooms, no own backend); personal duel Elo is stored in Bridge Storage and published to the duel_rating_net leaderboard. Multiplayer/SaaS requires a non-empty saas.publicToken in playgama-bridge-config.json, so a preview build reports the lobby as unavailable. Ads, payments and EN localization are not wired. Fullscreen is not exposed by Bridge 2.5.3 and is reported unavailable."
+  "notes": "Isolated Playgama artifact built by npm run build:playgama into dist/playgama. Bridge initializes before the game loads, all progress/settings (including the commerce journal inside the profile) go through Bridge Storage, game_ready is sent at the first playable frame. Online play uses Playgama Bridge Multiplayer (host-authoritative rooms, no own backend); personal duel Elo is stored in Bridge Storage and published to the duel_rating_net leaderboard. Multiplayer/SaaS requires a non-empty saas.publicToken in playgama-bridge-config.json, so a preview build reports the lobby as unavailable. Commerce composition (src/app/commerce-playgama.ts) wires Playgama Ads/Payments after bridge.initialize(): provisional crystal SKUs crystals_80/crystals_240/crystals_600, optional cosmetic entitlement paint_polar_night, rewarded placement rewarded_crystals (+15 crystals). These SKUs/placements and prices/catalog must be created in the Playgama developer cabinet; prices come only from the SDK catalog. Without payments/ads support the storefront hides itself (no fake products). Real payment/ad sandbox QA is still pending; payments are client-trusted by Playgama Bridge design. EN localization is not wired; fullscreen is not exposed by Bridge 2.5.3 and is reported unavailable."
 }

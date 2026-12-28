@@ -11,6 +11,7 @@ import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewCombat, ViewDraw } from './GameView.types';
 import type { OnlineTransportKind } from './online-config';
 import type { CreateWarOnline } from './online-types';
+import type { CreateWarCommerce } from './commerce-types';
 
 export type WarUnsubscribe = () => void;
 export type WarAudioScene = 'lobby' | 'pause' | 'match';
@@ -161,4 +162,9 @@ export interface WarAppDeps {
    * exercise offline play in isolation.
    */
   readonly online?: CreateWarOnline;
+  /**
+   * Platform-selected commerce composition (Playgama Bridge storefront/ads).
+   * Web/VK select a null stub; absent in isolated offline tests.
+   */
+  readonly commerce?: CreateWarCommerce;
 }

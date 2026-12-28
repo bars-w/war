@@ -18,6 +18,7 @@ import {
 } from '../roster/classes';
 import { TEAM, DOMINATION, normalizeMode, rules } from '../battle/modes/domination';
 import { emptyCampaignProgress, sanitizeCampaign } from '../campaign/campaign';
+import { readMonetizationState, spendCurrency } from '../monetization/entitlements';
 import type { Loadout, LoadoutOptions } from '../../data/data';
 import type {
   AdditionalStatKey,
@@ -281,15 +282,23 @@ export function buy(p: PlayerProfileV4, id: number): boolean {
   const item = paint(id);
   const meta = p.meta;
   const crystal = meta ? crystalPrice(id) : null;
-  if (
-    !item ||
-    !Number.isInteger(id) ||
-    p.owned.includes(id) ||
-    (crystal !== null && meta ? meta.crystals < crystal : p.credits < item.price)
-  )
-    return false;
-  if (crystal !== null && meta) meta.crystals -= crystal;
-  else p.credits -= item.price;
+  if (!item || !Number.isInteger(id) || p.owned.includes(id)) return false;
+  if (crystal !== null && meta) {
+    if (p.commerce) {
+      // Commerce-enabled profiles spend through the durable ledger so the
+      // journal balance and meta.crystals (wallet mirror) stay in lockstep.
+      const spent = spendCurrency(p.commerce, 'premium', crystal);
+      if (!spent.applied) return false;
+      p.commerce = spent.state;
+      meta.crystals = spent.state.accounts.premium.balance;
+    } else {
+      if (meta.crystals < crystal) return false;
+      meta.crystals -= crystal;
+    }
+  } else {
+    if (p.credits < item.price) return false;
+    p.credits -= item.price;
+  }
   p.owned.push(id);
   toggleItem(p, id);
   return true;
@@ -497,6 +506,15 @@ export function restore(raw: unknown, now: number): PlayerProfileV4 {
   }
   p.equipped = filter(raw.equipped);
   if (rawMeta?.version === 1) enableMeta(p, raw.meta, now);
+  if (raw.commerce !== undefined) {
+    const ledger = readMonetizationState(raw.commerce);
+    if (ledger === null) throw Error('Неверный формат профиля');
+    p.commerce = ledger;
+    if (!p.meta) enableMeta(p, undefined, now);
+    // The journal is authoritative for commerce-enabled profiles; keep the
+    // wallet mirror equal to its non-negative premium balance.
+    requireCareerProfile(p).meta.crystals = ledger.accounts.premium.balance;
+  }
   const rawSkills = isUnknownArray(raw.skills) ? raw.skills : [];
   for (let h = 0; h < 4; h++)
     for (let i = 0; i < perks.length; i++)

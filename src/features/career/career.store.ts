@@ -14,6 +14,8 @@ import {
 } from './career';
 import { craft, enableMeta, equipVariant, requireCareerProfile } from './meta';
 import { saveTrial } from '../battle/modes/trial';
+import { applyPurchase, emptyMonetizationState, revokePurchase } from '../monetization/entitlements';
+import { resolveCosmeticPaint } from '../monetization/cosmetics';
 import {
   completeCampaignMission as advanceCampaign,
   markCampaignScene as rememberCampaignScene,
@@ -26,6 +28,7 @@ import { getLevel } from '../arena/config';
 import { rules } from '../battle/modes/domination';
 import type { LoadoutOptions } from '../../data/data';
 import type { GameMode, PresetPackage } from '../battle/match/model';
+import type { MonetizationState, ProductDefinition } from '../monetization/entitlements';
 import type {
   CareerProfileV4,
   CareerSpec,
@@ -177,6 +180,31 @@ export type GadgetSelectionResult =
   | { readonly ok: true; readonly adapted: boolean }
   | { readonly ok: false; readonly reason: 'invalid' | 'role' };
 
+export type CommerceGrantFailureReason =
+  | 'invalid_transaction'
+  | 'invalid_product'
+  | 'duplicate_transaction'
+  | 'already_owned'
+  | 'unknown_transaction'
+  | 'already_refunded'
+  | 'invalid_currency'
+  | 'invalid_amount'
+  | 'debt_outstanding'
+  | 'insufficient_funds'
+  | 'unknown_entitlement'
+  | 'storage_unavailable';
+
+/** Result of applying/revoking one platform-confirmed commerce grant. */
+export interface CommerceGrantResult {
+  /** True only when the ledger changed (a new transaction was recorded). */
+  readonly applied: boolean;
+  readonly reason?: CommerceGrantFailureReason;
+  /** True only when the resulting profile is stored as the primary save. */
+  readonly persisted: boolean;
+  /** Cosmetic paint touched by a permanent entitlement grant/revoke. */
+  readonly paintId?: number;
+}
+
 export interface CareerBonus extends CareerSpec {
   presets: Array<PresetPackage & { readonly bonus: CareerSpec }>;
 }
@@ -196,6 +224,19 @@ function freezeClone<T>(value: T): T {
   };
   freeze(copy);
   return copy;
+}
+
+/** Seeds a journal from a legacy/profile wallet before the first commerce grant. */
+function seedCommerceLedger(premiumBalance: number): MonetizationState {
+  const base = emptyMonetizationState();
+  const balance = Number.isSafeInteger(premiumBalance) && premiumBalance >= 0 ? premiumBalance : 0;
+  return {
+    ...base,
+    accounts: {
+      ...base.accounts,
+      premium: { balance, debt: 0 },
+    },
+  };
 }
 
 export class CareerStore {
@@ -418,6 +459,97 @@ export class CareerStore {
       this.persist();
     }
     return ok;
+  }
+
+  /**
+   * Applies one platform-confirmed product grant to the durable commerce
+   * journal inside the profile. Idempotent by transactionId: a duplicate
+   * transaction never changes the wallet or cosmetic ownership again.
+   * Only premium-currency consumables and explicit cosmetic paint
+   * entitlements are accepted here; combat/soft-currency grants are rejected.
+   */
+  applyCommerceGrant(product: ProductDefinition, transactionId: string): CommerceGrantResult {
+    const p = this.current();
+    if (product.kind === 'consumable' && product.currency !== 'premium') {
+      return { applied: false, reason: 'invalid_currency', persisted: this.saved };
+    }
+    let paintId: number | undefined;
+    if (product.kind === 'permanent') {
+      const resolved = resolveCosmeticPaint(product.entitlementId);
+      if (resolved === null) {
+        return { applied: false, reason: 'unknown_entitlement', persisted: this.saved };
+      }
+      paintId = resolved;
+    }
+    if (this.loadState !== 'ready' || this.conflictState !== null) {
+      return { applied: false, reason: 'storage_unavailable', persisted: false };
+    }
+    const ledger = p.commerce ?? seedCommerceLedger(p.meta.crystals);
+    const result = applyPurchase(ledger, product, transactionId);
+    if (!result.applied) {
+      return {
+        applied: false,
+        reason: result.reason ?? 'invalid_product',
+        persisted: this.saved,
+      };
+    }
+    this.profile.commerce = result.state;
+    this.profile.meta.crystals = result.state.accounts.premium.balance;
+    if (paintId !== undefined && !this.profile.owned.includes(paintId)) {
+      this.profile.owned.push(paintId);
+    }
+    this.cached = undefined;
+    this.persist();
+    return {
+      applied: true,
+      persisted: this.status === 'saved',
+      ...(paintId !== undefined ? { paintId } : {}),
+    };
+  }
+
+  /**
+   * Reverses one confirmed refund in the journal and mirrors the resulting
+   * non-negative balance/debt to the wallet. Not exposed in the store UI yet.
+   */
+  applyCommerceRevoke(transactionId: string): CommerceGrantResult {
+    const p = this.current();
+    if (this.loadState !== 'ready' || this.conflictState !== null) {
+      return { applied: false, reason: 'storage_unavailable', persisted: false };
+    }
+    const ledger = p.commerce;
+    if (!ledger) return { applied: false, reason: 'unknown_transaction', persisted: this.saved };
+    const result = revokePurchase(ledger, transactionId);
+    if (!result.applied) {
+      return {
+        applied: false,
+        reason: result.reason ?? 'unknown_transaction',
+        persisted: this.saved,
+      };
+    }
+    const revoked = result.state.transactions.find((entry) => entry.transactionId === transactionId);
+    let paintId: number | undefined;
+    if (revoked?.grant.kind === 'entitlement') {
+      const resolved = resolveCosmeticPaint(revoked.grant.entitlementId);
+      if (resolved !== null) {
+        const stillOwned = result.state.ownedEntitlements.some(
+          (entitlementId) => resolveCosmeticPaint(entitlementId) === resolved,
+        );
+        if (!stillOwned) {
+          paintId = resolved;
+          this.profile.owned = this.profile.owned.filter((id) => id !== resolved);
+          this.profile.equipped = this.profile.equipped.filter((id) => id !== resolved);
+        }
+      }
+    }
+    this.profile.commerce = result.state;
+    this.profile.meta.crystals = result.state.accounts.premium.balance;
+    this.cached = undefined;
+    this.persist();
+    return {
+      applied: true,
+      persisted: this.status === 'saved',
+      ...(paintId !== undefined ? { paintId } : {}),
+    };
   }
 
   /** Equip an owned weapon variant; the career store always has meta enabled. */

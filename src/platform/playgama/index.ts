@@ -16,7 +16,9 @@
  * This module covers init, language capture, storage, pause and an honest
  * fullscreen limitation. Playgama multiplayer and rating UI are composed in
  * app/online-playgama.ts + playgama-online-driver.ts through the separate
- * Bridge-only adapters. Ads, payments, audio-state reactions and English
+ * Bridge-only adapters. Ads and payments are composed in
+ * app/commerce-playgama.ts after `init()` resolved; the commerce journal is
+ * stored inside the synced profile. Audio-state reactions and English
  * localization are not wired here.
  */
 

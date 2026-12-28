@@ -24,6 +24,13 @@ const onlinePath = resolve(
   'src/app',
   isPlaygama ? 'online-playgama.ts' : 'online-own-server.ts',
 );
+// Platform commerce composition: only Playgama bundles its storefront/ads
+// adapters and configuration; web/VK resolve a null stub.
+const commercePath = resolve(
+  projectRoot,
+  'src/app',
+  isPlaygama ? 'commerce-playgama.ts' : 'commerce-none.ts',
+);
 const configPath = resolve(projectRoot, 'config/platforms', `${platformId}.json`);
 if (!existsSync(adapterPath)) throw new Error(`Platform adapter not found: ${adapterPath}`);
 if (!existsSync(configPath)) throw new Error(`Platform config not found: ${configPath}`);
@@ -129,6 +136,7 @@ export default defineConfig({
     alias: {
       '@platform': adapterPath,
       '@online': onlinePath,
+      '@commerce': commercePath,
     },
   },
   define: {

@@ -1,10 +1,10 @@
 /**
  * Playgama Bridge 2.5.3 payments adapter (`PurchasesPort`).
  *
- * Only this directory may import `@playgama/bridge`. The adapter is not wired
- * into the app bundle: the Playgama composition root supplies the real business
- * `grantMap` (catalog ids from Playgama Cabinet / `payments` config) and calls
- * `initialize()` after `bridge.initialize()` has resolved.
+ * Only this directory (plus the Playgama-only app composition) may import
+ * `@playgama/bridge`. `app/commerce-playgama.ts` supplies the real business
+ * `grantMap` (catalog ids from Playgama Cabinet) and calls `initialize()` after
+ * `bridge.initialize()` has resolved; web/VK never import this adapter.
  *
  * Verified SDK 2.5.3 surface (`bridge.payments`, `PaymentsModule`):
  * - `isSupported: boolean`
