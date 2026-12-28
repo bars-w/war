@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LOCAL_ONLINE_SERVER_URL,
   normalizeOnlineServerUrl,
+  resolveOnlineRuntime,
   resolveOnlineServerUrl,
 } from './online-config';
 
@@ -103,5 +104,21 @@ describe('resolveOnlineServerUrl', () => {
       serverUrl: null,
       source: 'none',
     });
+  });
+});
+
+describe('resolveOnlineRuntime', () => {
+  it('wires own-server online only for own-server/web/VK builds', () => {
+    const env = { VITE_ONLINE_SERVER_URL: 'https://online.example.test', DEV: false, PROD: true };
+    expect(resolveOnlineRuntime(undefined, env)).toEqual({ serverUrl: 'https://online.example.test' });
+    expect(resolveOnlineRuntime('own-server', env)).toEqual({ serverUrl: 'https://online.example.test' });
+  });
+
+  it('never exposes an own-server URL to Playgama even when the env variable is present', () => {
+    const env = { VITE_ONLINE_SERVER_URL: 'https://online.example.test', DEV: true, PROD: false };
+    expect(
+      resolveOnlineRuntime('playgama', env, { hostname: 'localhost', protocol: 'http:' }),
+    ).toBeUndefined();
+    expect(resolveOnlineRuntime('none', env)).toBeUndefined();
   });
 });

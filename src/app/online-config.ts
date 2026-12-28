@@ -33,6 +33,13 @@ export interface OnlineRuntimeConfig {
   readonly source: OnlineConfigSource;
 }
 
+/**
+ * Which online transport a platform build may use. Only `own-server` builds
+ * may call the game's HTTP/WebSocket backend; Playgama must stay inside its
+ * Bridge SDK and never receive an own-server URL.
+ */
+export type OnlineTransportKind = 'own-server' | 'playgama' | 'none';
+
 /** Normalizes one candidate origin; returns null for invalid or non-origin URLs. */
 export function normalizeOnlineServerUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -80,4 +87,18 @@ export function resolveOnlineServerUrl(
     return { serverUrl: DEFAULT_LOCAL_ONLINE_SERVER_URL, source: 'local-dev' };
   }
   return { serverUrl: null, source: 'none' };
+}
+
+/**
+ * Runtime online wiring for WarApp. Non-own-server platforms deliberately get
+ * no own-backend dependencies even if VITE_ONLINE_SERVER_URL is present in
+ * their build environment.
+ */
+export function resolveOnlineRuntime(
+  transport: OnlineTransportKind | undefined,
+  env: OnlineEnvLike,
+  location?: OnlineLocationLike | null,
+): { readonly serverUrl: string | null } | undefined {
+  if ((transport ?? 'own-server') !== 'own-server') return undefined;
+  return { serverUrl: resolveOnlineServerUrl(env, location).serverUrl };
 }

@@ -10,6 +10,7 @@ import type { HangarDeps, HangarPlatform, HangarUI, HangarViewOptions } from '..
 import type { drawHUD as DrawHUD } from '../ui/hud/hud';
 import type { ViewCombat, ViewDraw } from './GameView.types';
 import type { WarOnlineDeps } from './online-controller';
+import type { OnlineTransportKind } from './online-config';
 
 export type WarUnsubscribe = () => void;
 export type WarAudioScene = 'lobby' | 'pause' | 'match';
@@ -31,6 +32,8 @@ export interface WarAudio {
 export interface WarPlatform {
   init(): Promise<void>;
   ready(): void;
+  /** Transport family allowed in this build; omitted means own-server (web/VK). */
+  readonly onlineTransport?: OnlineTransportKind;
   readonly storage: CareerStorage;
   readonly lifecycle: {
     onPause(handler: () => void): WarUnsubscribe;

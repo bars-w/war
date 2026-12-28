@@ -20,7 +20,7 @@ import { createView } from './GameView';
 import * as loading from './loading';
 import { WarApp } from './WarApp';
 import { hudSize } from './WarApp.state';
-import { resolveOnlineServerUrl } from './online-config';
+import { resolveOnlineRuntime } from './online-config';
 import type {
   WarAppDeps,
   WarAudio,
@@ -158,7 +158,7 @@ const audio: WarAudio = {
   dispose: disposeAudio,
 };
 const warPlatform: WarPlatform = platform;
-const onlineConfig = resolveOnlineServerUrl(import.meta.env, window.location);
+const online = resolveOnlineRuntime(warPlatform.onlineTransport, import.meta.env, window.location);
 const deps: WarAppDeps = {
   platform: warPlatform,
   audio,
@@ -178,7 +178,7 @@ const deps: WarAppDeps = {
   now: () => Date.now(),
   randomSeed: nextSeed,
   reload: () => location.reload(),
-  online: { serverUrl: onlineConfig.serverUrl },
+  ...(online === undefined ? {} : { online }),
 };
 const app = new WarApp(deps);
 void app.init();

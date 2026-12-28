@@ -87,6 +87,12 @@ export interface PlaygamaPlatformOptions {
 }
 
 export class PlaygamaPlatformAdapter implements WebPlatformContract {
+  /**
+   * Playgama is a Bridge-only artifact: it must never receive own-server
+   * credentials or a VITE_ONLINE_SERVER_URL in deps. Its multiplayer path is
+   * the Bridge SDK (see the separate Playgama online adapter).
+   */
+  readonly onlineTransport = 'playgama' as const;
   private readonly injectedBridge: PlaygamaBridgeLike | null | undefined;
   private readonly logger: PlaygamaLogger;
   private readonly storageKeys: readonly string[];
