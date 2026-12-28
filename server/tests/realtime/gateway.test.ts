@@ -8,7 +8,11 @@ import { InMemoryAuthRepository } from '../../src/auth/in-memory-auth-repository
 import { generateOpaqueToken } from '../../src/auth/tokens';
 import { createHttpServer } from '../../src/http';
 import { InMemoryRatingRepository } from '../../src/in-memory-rating-repository';
-import { createRealtimeGateway, type RealtimeGatewayOptions } from '../../src/realtime/gateway';
+import {
+  createRealtimeGateway,
+  type RealtimeGateway,
+  type RealtimeGatewayOptions,
+} from '../../src/realtime/gateway';
 import {
   InMemoryMatchTicketStore,
   MatchTicketService,
@@ -34,18 +38,18 @@ const SIEGE_TOUCH: MatchTicketRequest = {
 };
 
 type GatewayOverrides = Partial<
-  Pick<
-    RealtimeGatewayOptions,
-    'authTimeoutMs' | 'heartbeatIntervalMs' | 'maxFrameBytes' | 'maxRooms' | 'maxConnections'
-  >
+  Omit<RealtimeGatewayOptions, 'server' | 'authService' | 'matchTicketService' | 'ratingRepository'>
 >;
 
 interface RealtimeTestApp {
   readonly baseUrl: string;
   readonly wsUrl: string;
   readonly authService: AuthService;
+  readonly ratings: InMemoryRatingRepository;
+  readonly gateway: RealtimeGateway;
   now(): Date;
   advance(seconds: number): void;
+  advanceMatches(deltaMs: number): Promise<void>;
   createGuest(): Promise<IssuedGuestAccount>;
   issueTicket(sessionToken: string, request: MatchTicketRequest): Promise<string>;
   connect(options?: ClientOptions): Promise<WsTestClient>;
@@ -127,6 +131,7 @@ async function createTestApp(
     server,
     authService,
     matchTicketService: ticketService,
+    ratingRepository: ratings,
     ...(options.gateway ?? {}),
   });
   const wsUrl = `ws://127.0.0.1:${new URL(baseUrl).port}${gateway.path}`;
@@ -170,7 +175,10 @@ async function createTestApp(
     baseUrl,
     wsUrl,
     authService,
+    ratings,
+    gateway,
     now: () => new Date(nowMs),
+    advanceMatches: (deltaMs: number) => gateway.advanceMatches(deltaMs),
     advance(seconds: number) {
       nowMs += seconds * 1000;
     },
@@ -304,7 +312,7 @@ describe('WebSocket gateway: authentication', () => {
         });
         expect((await binary.waitClose()).code).toBe(1003);
       },
-      { gateway: { authTimeoutMs: 60, heartbeatIntervalMs: 5000 } },
+      { gateway: { authTimeoutMs: 400, heartbeatIntervalMs: 5000 } },
     );
   });
 
@@ -531,17 +539,24 @@ describe('WebSocket gateway: lobby rooms', () => {
         const second = await client.next(
           (message) => message.type === 'match_start' || message.type === 'room_state',
         );
-        expect(second).toEqual({
+        expect(second).toMatchObject({
           type: 'match_start',
           roomId,
           mode: 'duel',
           rulesetVersion: '1',
           inputClass: 'keyboard_mouse',
+          tickRate: 180,
+          seats: [
+            { playerId: guestA.playerId, seat: 0 },
+            { playerId: guestB.playerId, seat: 1 },
+          ],
           participants: [
             { playerId: guestA.playerId, ready: true, leader: true },
             { playerId: guestB.playerId, ready: true, leader: false },
           ],
         });
+        expect(stringField(second, 'matchId')).toMatch(/^match-/);
+        expect(second).not.toHaveProperty('seed');
         expect(second).not.toHaveProperty('result');
         expect(second).not.toHaveProperty('winner');
         expect(second).not.toHaveProperty('outcome');
@@ -705,7 +720,7 @@ describe('WebSocket gateway: leave, disconnect, heartbeat and limits', () => {
     });
   });
 
-  it('aborts a started room without inventing a result when a participant disconnects', async () => {
+  it('awards a duel forfeit to the remaining player with one rating update when the opponent disconnects', async () => {
     await withRealtimeApp(async (app) => {
       const guestA = await app.createGuest();
       const guestB = await app.createGuest();
@@ -731,14 +746,41 @@ describe('WebSocket gateway: leave, disconnect, heartbeat and limits', () => {
       await bob.nextType('match_start');
 
       bob.terminate();
-      const aborted = await alice.nextType('match_aborted');
-      expect(aborted).toEqual({
-        type: 'match_aborted',
+      const ended = await alice.nextType('match_end');
+      expect(ended).toMatchObject({
+        type: 'match_end',
         roomId,
-        reason: 'participant_left',
+        mode: 'duel',
+        rulesetVersion: '1',
+        reason: 'forfeit',
+        outcome: 'A',
+        winnerPlayerIds: [guestA.playerId],
       });
-      expect(aborted).not.toHaveProperty('winner');
-      expect(aborted).not.toHaveProperty('result');
+      expect(ended).not.toHaveProperty('tickRate');
+      expect(asRecord(ended.finalSnapshot)).toMatchObject({ finished: false });
+      expect(ended.rating).toMatchObject({
+        status: 'applied',
+        deltas: [
+          {
+            playerId: guestA.playerId,
+            ratingBefore: 1000,
+            ratingAfter: 1016,
+            delta: 16,
+            matchesPlayedBefore: 0,
+            matchesPlayedAfter: 1,
+          },
+          {
+            playerId: guestB.playerId,
+            ratingBefore: 1000,
+            ratingAfter: 984,
+            delta: -16,
+            matchesPlayedBefore: 0,
+            matchesPlayedAfter: 1,
+          },
+        ],
+      });
+      expect(await app.gateway.advanceMatches(100)).toBeUndefined();
+      expect(stringField(ended, 'matchId')).toMatch(/^match-/);
 
       carol.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
       expect(await carol.nextType('error')).toEqual({ type: 'error', code: 'room_not_found' });
@@ -787,6 +829,618 @@ describe('WebSocket gateway: leave, disconnect, heartbeat and limits', () => {
         first.terminate();
       },
       { gateway: { maxConnections: 1, authTimeoutMs: 1000 } },
+    );
+  });
+});
+
+function fightersOf(snapshotMessage: JsonObject): JsonObject[] {
+  const snapshot = asRecord(snapshotMessage.snapshot);
+  const fighters = snapshot.fighters;
+  if (!Array.isArray(fighters)) throw new Error('expected fighters array');
+  return fighters.map((fighter) => asRecord(fighter));
+}
+
+async function collectUntil(
+  client: WsTestClient,
+  terminalType: string,
+  timeoutMs = 4000,
+): Promise<JsonObject[]> {
+  const messages: JsonObject[] = [];
+  for (;;) {
+    const message = await client.next(() => true, timeoutMs);
+    messages.push(message);
+    if (message.type === terminalType) return messages;
+  }
+}
+
+interface StartedDuel {
+  readonly alice: WsTestClient;
+  readonly bob: WsTestClient;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly aliceStart: JsonObject;
+  readonly bobStart: JsonObject;
+}
+
+async function startTwoPlayerDuel(
+  app: RealtimeTestApp,
+  guestA: IssuedGuestAccount,
+  guestB: IssuedGuestAccount,
+): Promise<StartedDuel> {
+  const { client: alice } = await app.connectGuest(guestA, DUEL_KEYBOARD);
+  const { client: bob } = await app.connectGuest(guestB, DUEL_KEYBOARD);
+  alice.sendJson({ type: 'join', ...DUEL_KEYBOARD });
+  const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+  bob.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
+  await alice.nextType('room_state');
+  await bob.nextType('room_state');
+  await alice.nextType('match_ready');
+  await bob.nextType('match_ready');
+  alice.sendJson({ type: 'set_ready', ready: true });
+  await alice.nextType('room_state');
+  await bob.nextType('room_state');
+  bob.sendJson({ type: 'set_ready', ready: true });
+  await alice.nextType('room_state');
+  await bob.nextType('room_state');
+  const aliceStart = await alice.nextType('match_start');
+  const bobStart = await bob.nextType('match_start');
+  const matchId = stringField(aliceStart, 'matchId');
+  expect(aliceStart).toEqual(bobStart);
+  expect(aliceStart).toMatchObject({
+    type: 'match_start',
+    protocolVersion: 1,
+    roomId,
+    matchId,
+    mode: 'duel',
+    rulesetVersion: '1',
+    inputClass: 'keyboard_mouse',
+    tickRate: 180,
+    seats: [
+      { playerId: guestA.playerId, seat: 0 },
+      { playerId: guestB.playerId, seat: 1 },
+    ],
+  });
+  expect(aliceStart).not.toHaveProperty('seed');
+  return { alice, bob, roomId, matchId, aliceStart, bobStart };
+}
+
+describe('WebSocket gateway: authoritative match runtime', () => {
+  it('runs a full duel: input -> plain snapshots -> draw -> single ledger record -> room freed', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const outsiderGuest = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        const { client: outsider } = await app.connectGuest(outsiderGuest, DUEL_TOUCH);
+
+        alice.sendJson({ type: 'input', seq: 1, input: { move: 1 } });
+        bob.sendJson({ type: 'input', seq: 1, input: { move: -1 } });
+        alice.sendJson({ type: 'ping' });
+        bob.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await bob.nextType('pong');
+        await app.advanceMatches(100);
+
+        const firstSnapshot = await alice.nextType('snapshot');
+        expect(await bob.nextType('snapshot')).toEqual(firstSnapshot);
+        expect(firstSnapshot).toMatchObject({
+          type: 'snapshot',
+          protocolVersion: 1,
+          roomId,
+          matchId,
+          seq: 1,
+          tick: 12,
+          serverTimeMs: 67,
+        });
+        const firstFighters = fightersOf(firstSnapshot);
+        expect(firstFighters).toHaveLength(2);
+        expect(Number(firstFighters[0]?.vx)).toBeGreaterThan(0);
+        expect(Number(firstFighters[1]?.vx)).toBeLessThan(0);
+        const firstPlain = JSON.parse(JSON.stringify(firstSnapshot.snapshot)) as unknown;
+        expect(firstPlain).toEqual(firstSnapshot.snapshot);
+        expect(Object.getPrototypeOf(asRecord(firstSnapshot.snapshot))).toBe(Object.prototype);
+        const duelSnapshotBytes = Buffer.byteLength(JSON.stringify(firstSnapshot));
+        expect(duelSnapshotBytes).toBeLessThan(8 * 1024);
+
+        await app.advanceMatches(1000);
+        const aliceMessages = await collectUntil(alice, 'match_end');
+        const bobMessages = await collectUntil(bob, 'match_end');
+        expect(aliceMessages).toEqual(bobMessages);
+        const snapshots = aliceMessages.filter((message) => message.type === 'snapshot');
+        expect(snapshots.map((message) => message.seq)).toEqual([
+          2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        ]);
+        expect(snapshots.map((message) => message.tick)).toEqual([
+          24, 36, 48, 60, 72, 84, 96, 108, 120, 132, 144, 156, 168, 180,
+        ]);
+        const lastSnapshot = asRecord(snapshots.at(-1)?.snapshot);
+        expect(lastSnapshot).toMatchObject({ tick: 180, finished: true, score: [0, 0] });
+
+        const end = aliceMessages.at(-1);
+        if (end === undefined) throw new Error('missing match_end');
+        expect(end).toMatchObject({
+          type: 'match_end',
+          protocolVersion: 1,
+          roomId,
+          matchId,
+          mode: 'duel',
+          rulesetVersion: '1',
+          reason: 'completed',
+          outcome: 'draw',
+          winnerPlayerIds: [],
+          score: [0, 0],
+          tick: 180,
+          rating: {
+            status: 'applied',
+            deltas: [
+              {
+                playerId: guestA.playerId,
+                ratingBefore: 1000,
+                ratingAfter: 1000,
+                delta: 0,
+                matchesPlayedBefore: 0,
+                matchesPlayedAfter: 0,
+                tierId: 'operator',
+                tierName: 'Оператор',
+              },
+              {
+                playerId: guestB.playerId,
+                ratingBefore: 1000,
+                ratingAfter: 1000,
+                delta: 0,
+                matchesPlayedBefore: 0,
+                matchesPlayedAfter: 0,
+                tierId: 'operator',
+                tierName: 'Оператор',
+              },
+            ],
+          },
+        });
+        expect(asRecord(end.finalSnapshot)).toMatchObject({
+          tick: 180,
+          finished: true,
+          score: [0, 0],
+        });
+        expect(end.finalSnapshot).toEqual(snapshots.at(-1)?.snapshot);
+
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        const record = await app.ratings.getMatch(matchId);
+        expect(record).toMatchObject({
+          matchId,
+          rulesetVersion: '1',
+          playerA: guestA.playerId,
+          playerB: guestB.playerId,
+          outcome: 'draw',
+          ratingApplied: false,
+        });
+        expect(typeof record?.rulesetVersion).toBe('string');
+
+        await outsider.expectNoType('snapshot', 20);
+        await outsider.expectNoType('match_end', 10);
+        outsider.sendJson({ type: 'join', roomId, ...DUEL_TOUCH });
+        expect(await outsider.nextType('error')).toEqual({ type: 'error', code: 'room_not_found' });
+
+        alice.sendJson({ type: 'input', seq: 99, input: { fire: true } });
+        expect(await alice.nextType('error')).toEqual({
+          type: 'error',
+          code: 'match_not_active',
+        });
+        alice.sendJson({ type: 'leave' });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'not_in_room' });
+        alice.sendJson({ type: 'ping' });
+        expect(await alice.nextType('pong')).toEqual({ type: 'pong' });
+        await app.advanceMatches(100);
+        await alice.expectNoType('snapshot', 30);
+        await alice.expectNoType('match_end', 10);
+        expect(await app.ratings.getMatch(matchId)).toEqual(record);
+      },
+      { gateway: { autoAdvanceMatches: false, matchModifiers: { seconds: 1 }, seedFactory: () => 7 } },
+    );
+  });
+
+  it('starts a one-human siege after the bot-fill window, cancels on unready, and never rates siege', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, SIEGE_TOUCH);
+        alice.sendJson({ type: 'join', ...SIEGE_TOUCH });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await alice.expectNoType('match_start', 10);
+        alice.sendJson({ type: 'set_ready', ready: false });
+        await alice.nextType('room_state');
+        await alice.expectNoType('match_start', 65);
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        const start = await alice.nextType('match_start', 500);
+        const matchId = stringField(start, 'matchId');
+        expect(start).toMatchObject({
+          type: 'match_start',
+          roomId,
+          matchId,
+          mode: 'siege',
+          rulesetVersion: '1',
+          inputClass: 'touch',
+          tickRate: 180,
+          seats: [{ playerId: guestA.playerId, seat: 0 }],
+        });
+        expect(start).not.toHaveProperty('seed');
+
+        await app.advanceMatches(70);
+        const snapshot = await alice.nextType('snapshot');
+        expect(snapshot).toMatchObject({ type: 'snapshot', roomId, matchId, seq: 1, tick: 12 });
+        const fighters = fightersOf(snapshot);
+        expect(fighters.map((fighter) => fighter.isHuman)).toEqual([
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+        ]);
+        expect(fighters.map((fighter) => fighter.team)).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+        expect(fighters.slice(1, 4).every((fighter) => fighter.team === 0 && fighter.isHuman === false)).toBe(
+          true,
+        );
+        expect(
+          fighters.slice(4).every((fighter) => fighter.team === 1 && typeof fighter.bot === 'string'),
+        ).toBe(true);
+        const siegeSnapshotBytes = Buffer.byteLength(JSON.stringify(snapshot));
+        expect(siegeSnapshotBytes).toBeLessThan(8 * 1024);
+
+        await app.advanceMatches(1100);
+        const messages = await collectUntil(alice, 'match_end');
+        const end = messages.at(-1);
+        if (end === undefined) throw new Error('missing siege match_end');
+        expect(end).toMatchObject({
+          type: 'match_end',
+          roomId,
+          matchId,
+          mode: 'siege',
+          rulesetVersion: '1',
+          reason: 'completed',
+          outcome: 'B',
+          winnerPlayerIds: [],
+          rating: { status: 'not_applicable' },
+        });
+        expect(asRecord(end.rating)).not.toHaveProperty('deltas');
+        expect(asRecord(end.finalSnapshot)).toMatchObject({ finished: true, tick: 180 });
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          siegeBotFillDelayMs: 35,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 11,
+        },
+      },
+    );
+  });
+
+  it('starts a two-human siege after the same window with bots on seats 2..7 and no rating', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, SIEGE_TOUCH);
+        const { client: bob } = await app.connectGuest(guestB, SIEGE_TOUCH);
+        alice.sendJson({ type: 'join', ...SIEGE_TOUCH });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...SIEGE_TOUCH });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.expectNoType('match_start', 10);
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.expectNoType('match_start', 10);
+        const [aliceStart, bobStart] = await Promise.all([
+          alice.nextType('match_start', 500),
+          bob.nextType('match_start', 500),
+        ]);
+        expect(aliceStart).toEqual(bobStart);
+        const matchId = stringField(aliceStart, 'matchId');
+        expect(aliceStart.seats).toEqual([
+          { playerId: guestA.playerId, seat: 0 },
+          { playerId: guestB.playerId, seat: 1 },
+        ]);
+
+        await app.advanceMatches(70);
+        const snapshot = await alice.nextType('snapshot');
+        const fighters = fightersOf(snapshot);
+        expect(fighters.map((fighter) => fighter.isHuman)).toEqual([
+          true,
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+        ]);
+        expect(fighters.slice(2, 4).every((fighter) => fighter.team === 0)).toBe(true);
+        expect(fighters.slice(4).every((fighter) => fighter.team === 1 && fighter.bot !== null)).toBe(true);
+
+        await app.advanceMatches(1100);
+        const messages = await collectUntil(bob, 'match_end');
+        const end = messages.at(-1);
+        if (end === undefined) throw new Error('missing siege match_end');
+        expect(end).toMatchObject({
+          mode: 'siege',
+          matchId,
+          outcome: 'B',
+          rating: { status: 'not_applicable' },
+        });
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          siegeBotFillDelayMs: 35,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 12,
+        },
+      },
+    );
+  });
+
+  it('starts a full four-human siege immediately when all are ready without waiting for the bot window', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guests = await Promise.all([
+          app.createGuest(),
+          app.createGuest(),
+          app.createGuest(),
+          app.createGuest(),
+        ]);
+        const clients: WsTestClient[] = [];
+        let roomId = '';
+        for (let index = 0; index < 4; index += 1) {
+          const guest = guests[index];
+          if (guest === undefined) throw new Error('missing guest');
+          const { client } = await app.connectGuest(guest, SIEGE_TOUCH);
+          clients.push(client);
+          client.sendJson(
+            index === 0 ? { type: 'join', ...SIEGE_TOUCH } : { type: 'join', roomId, ...SIEGE_TOUCH },
+          );
+          for (let memberIndex = 0; memberIndex <= index; memberIndex += 1) {
+            const member = clients[memberIndex];
+            if (member === undefined) throw new Error('missing client');
+            const state = await member.nextType('room_state');
+            if (memberIndex === 0) roomId = stringField(state, 'roomId');
+          }
+        }
+        for (const client of clients) await client.nextType('match_ready');
+        for (const client of clients) client.sendJson({ type: 'set_ready', ready: true });
+        const starts = await Promise.all(clients.map((client) => client.nextType('match_start', 500)));
+        for (const start of starts) {
+          expect(start).toEqual(starts[0]);
+          expect(start.tickRate).toBe(180);
+          expect(start.seats).toEqual(guests.map((guest, seat) => ({ playerId: guest.playerId, seat })));
+        }
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          siegeBotFillDelayMs: 5000,
+          matchModifiers: { seconds: 1 },
+        },
+      },
+    );
+  });
+
+  it('rejects malformed/stale/rate-limited input with typed non-fatal errors without affecting other players', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob } = await startTwoPlayerDuel(app, guestA, guestB);
+
+        alice.sendJson({ type: 'input', seq: 1, input: { move: 1 }, seat: 0 });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+        alice.sendJson({ type: 'ping' });
+        expect(await alice.nextType('pong')).toEqual({ type: 'pong' });
+
+        alice.sendJson({ type: 'input', seq: 1, input: { move: 2 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+        alice.sendJson({ type: 'input', seq: 1, input: { aimX: 100_000_000 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+        alice.sendJson({ type: 'input', seq: 1, input: { fire: 'yes' } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+        alice.sendJson({ type: 'input', seq: 1, input: { move: 1 }, extra: true });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+
+        alice.sendJson({ type: 'input', seq: 5, input: { move: 1 } });
+        bob.sendJson({ type: 'input', seq: 5, input: { move: -1 } });
+        alice.sendJson({ type: 'ping' });
+        bob.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await bob.nextType('pong');
+        await app.advanceMatches(70);
+        const snapshot = await alice.nextType('snapshot');
+        const fighters = fightersOf(snapshot);
+        expect(Number(fighters[0]?.vx)).toBeGreaterThan(0);
+        expect(Number(fighters[1]?.vx)).toBeLessThan(0);
+
+        alice.sendJson({ type: 'input', seq: 5, input: { move: -1 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'stale_input_seq' });
+        alice.sendJson({ type: 'input', seq: 4, input: { move: -1 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'stale_input_seq' });
+        alice.sendJson({ type: 'input', seq: 6, input: { move: 0.5 } });
+
+        for (let seq = 100; seq < 165; seq += 1) {
+          alice.sendJson({ type: 'input', seq, input: { move: 0.5 } });
+        }
+        expect(
+          await alice.next((message) => message.type === 'error' && message.code === 'rate_limited', 1500),
+        ).toEqual({ type: 'error', code: 'rate_limited' });
+        alice.sendJson({ type: 'ping' });
+        expect(await alice.nextType('pong')).toEqual({ type: 'pong' });
+        expect(alice.closed).toBe(false);
+        expect(bob.closed).toBe(false);
+        await bob.expectNoType('error', 30);
+        bob.sendJson({ type: 'ping' });
+        expect(await bob.nextType('pong')).toEqual({ type: 'pong' });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+        },
+      },
+    );
+  });
+
+  it('ticks and finishes a duel from the real-time scheduler, cleaning timers after match_end', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+
+        const aliceMessages = await collectUntil(alice, 'match_end', 5000);
+        const bobMessages = await collectUntil(bob, 'match_end', 5000);
+        expect(aliceMessages).toEqual(bobMessages);
+        const snapshots = aliceMessages.filter((message) => message.type === 'snapshot');
+        expect(snapshots.length).toBeGreaterThanOrEqual(10);
+        for (let index = 1; index < snapshots.length; index += 1) {
+          const previous = snapshots[index - 1];
+          const current = snapshots[index];
+          expect(Number(current?.seq)).toBeGreaterThan(Number(previous?.seq));
+          expect(Number(current?.tick)).toBeGreaterThan(Number(previous?.tick));
+        }
+        const end = aliceMessages.at(-1);
+        expect(end).toMatchObject({
+          type: 'match_end',
+          matchId,
+          outcome: 'draw',
+          reason: 'completed',
+          rating: { status: 'applied' },
+        });
+        expect((await app.ratings.getMatch(matchId))?.outcome).toBe('draw');
+        await alice.expectNoType('match_end', 60);
+        alice.sendJson({ type: 'ping' });
+        expect(await alice.nextType('pong')).toEqual({ type: 'pong' });
+      },
+      {
+        gateway: {
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          matchLoopIntervalMs: 5,
+        },
+      },
+    );
+  });
+
+  it('forfeits an active duel on explicit leave to the remaining player with one rating update', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+
+        bob.sendJson({ type: 'leave' });
+        expect(await bob.nextType('room_left')).toEqual({ type: 'room_left', roomId });
+        const end = await alice.nextType('match_end');
+        expect(end).toMatchObject({
+          type: 'match_end',
+          roomId,
+          matchId,
+          mode: 'duel',
+          reason: 'forfeit',
+          outcome: 'A',
+          winnerPlayerIds: [guestA.playerId],
+          rating: {
+            status: 'applied',
+            deltas: [
+              { playerId: guestA.playerId, ratingBefore: 1000, ratingAfter: 1016, delta: 16 },
+              { playerId: guestB.playerId, ratingBefore: 1000, ratingAfter: 984, delta: -16 },
+            ],
+          },
+        });
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1016, matchesPlayed: 1 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 984, matchesPlayed: 1 });
+        expect(await app.ratings.getMatch(matchId)).toMatchObject({
+          outcome: 'A',
+          ratingApplied: true,
+        });
+        await bob.expectNoType('match_end', 20);
+        await bob.expectNoType('snapshot', 10);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+        },
+      },
+    );
+  });
+
+  it('aborts an active siege without rating when a human leaves', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const guestC = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, SIEGE_TOUCH);
+        const { client: bob } = await app.connectGuest(guestB, SIEGE_TOUCH);
+        const { client: carol } = await app.connectGuest(guestC, SIEGE_TOUCH);
+        alice.sendJson({ type: 'join', ...SIEGE_TOUCH });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...SIEGE_TOUCH });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.nextType('match_start', 500);
+        const start = await bob.nextType('match_start', 500);
+        const matchId = stringField(start, 'matchId');
+        await app.advanceMatches(70);
+        await alice.nextType('snapshot');
+        await bob.nextType('snapshot');
+
+        alice.sendJson({ type: 'leave' });
+        expect(await alice.nextType('room_left')).toEqual({ type: 'room_left', roomId });
+        expect(await bob.nextType('match_aborted')).toEqual({
+          type: 'match_aborted',
+          roomId,
+          reason: 'participant_left',
+        });
+        await alice.expectNoType('match_end', 20);
+        await bob.expectNoType('match_end', 10);
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+
+        carol.sendJson({ type: 'join', roomId, ...SIEGE_TOUCH });
+        expect(await carol.nextType('error')).toEqual({ type: 'error', code: 'room_not_found' });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          siegeBotFillDelayMs: 30,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+        },
+      },
     );
   });
 });

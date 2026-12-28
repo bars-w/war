@@ -63,8 +63,9 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
   };
 
   let auth: HttpAuthDependencies | undefined;
+  let ratingRepository: PostgresRatingRepository | null = null;
   if (pool !== null) {
-    const ratingRepository = new PostgresRatingRepository(pool);
+    ratingRepository = new PostgresRatingRepository(pool);
     const authService = new AuthService(new PostgresAuthRepository(pool), ratingRepository, {
       sessionTtlSeconds: config.sessionTtlSeconds,
     });
@@ -128,11 +129,12 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
 
   let realtime: RealtimeGateway | null = null;
   try {
-    if (auth !== undefined && ticketService !== null) {
+    if (auth !== undefined && ticketService !== null && ratingRepository !== null) {
       realtime = createRealtimeGateway({
         server,
         authService: auth.authService,
         matchTicketService: ticketService,
+        ratingRepository,
       });
     }
   } catch (error) {

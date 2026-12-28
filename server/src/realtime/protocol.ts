@@ -1,8 +1,10 @@
 /**
- * Strict JSON protocol for the realtime lobby. Gameplay simulation, snapshots
- * and results are intentionally absent: `match_start` only opens a room for a
- * future authoritative MatchKernel.
+ * Strict versioned JSON protocol for the authoritative realtime slice:
+ * first-frame auth, lobby rooms, bounded match input, 15 Hz plain snapshots
+ * and server-only match_end. Unknown types, extra fields and malformed values
+ * are rejected; input-specific rejections are typed and do not kill the socket.
  */
+import type { KernelSnapshot, SeatInput } from '../../../src/features/battle/kernel/match-kernel';
 import {
   isInputClass,
   isMatchMode,
@@ -11,6 +13,8 @@ import {
   type MatchMode,
   type MatchRulesetVersion,
 } from './match-tickets';
+import { validateSeatInput } from './seat-input';
+import type { MatchRatingDelta, MatchRatingStatus } from './server-match-runtime';
 
 export interface AuthClientMessage {
   readonly type: 'auth';
@@ -39,10 +43,22 @@ export interface PingClientMessage {
   readonly type: 'ping';
 }
 
-export type ClientMessage =
-  AuthClientMessage | JoinClientMessage | LeaveClientMessage | SetReadyClientMessage | PingClientMessage;
+/** Client input is bound to the authenticated player's seat server-side; no seat/playerId is accepted. */
+export interface InputClientMessage {
+  readonly type: 'input';
+  readonly seq: number;
+  readonly input: SeatInput;
+}
 
-export type ProtocolErrorCode = 'invalid_json' | 'invalid_message' | 'unknown_message_type';
+export type ClientMessage =
+  | AuthClientMessage
+  | JoinClientMessage
+  | LeaveClientMessage
+  | SetReadyClientMessage
+  | PingClientMessage
+  | InputClientMessage;
+
+export type ProtocolErrorCode = 'invalid_json' | 'invalid_message' | 'unknown_message_type' | 'invalid_input';
 
 export type ParseClientMessageResult =
   | { readonly ok: true; readonly message: ClientMessage }
@@ -53,6 +69,14 @@ export interface RoomParticipant {
   readonly ready: boolean;
   readonly leader: boolean;
 }
+
+export interface MatchSeat {
+  readonly playerId: string;
+  readonly seat: number;
+}
+
+/** Wire protocol version for match_start/snapshot/match_end; rulesetVersion is versioned separately. */
+export const MATCH_PROTOCOL_VERSION = 1 as const;
 
 export interface RoomStateMessage {
   readonly type: 'room_state';
@@ -76,11 +100,52 @@ export interface MatchReadyMessage {
 
 export interface MatchStartMessage {
   readonly type: 'match_start';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
   readonly roomId: string;
+  readonly matchId: string;
   readonly mode: MatchMode;
   readonly rulesetVersion: MatchRulesetVersion;
   readonly inputClass: InputClass;
+  readonly tickRate: 180;
+  /** Human participant -> kernel roster seat. Seeds and bot seats are not exposed. */
+  readonly seats: readonly MatchSeat[];
   readonly participants: readonly RoomParticipant[];
+}
+
+export interface SnapshotMessage {
+  readonly type: 'snapshot';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  /** Monotonic per match, starts at 1. */
+  readonly seq: number;
+  readonly tick: number;
+  /** Logical server match time derived from tick (monotonic). */
+  readonly serverTimeMs: number;
+  readonly snapshot: KernelSnapshot;
+}
+
+export interface MatchEndRating {
+  readonly status: MatchRatingStatus;
+  /** Present only when new ratings/deltas are available (applied/duplicate). */
+  readonly deltas?: readonly MatchRatingDelta[];
+}
+
+export interface MatchEndMessage {
+  readonly type: 'match_end';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly reason: 'completed' | 'forfeit' | 'aborted';
+  /** Duel: A/B/draw/annulled; siege: A = human team win, B = bots win, draw, annulled. */
+  readonly outcome: 'A' | 'B' | 'draw' | 'annulled';
+  readonly winnerPlayerIds: readonly string[];
+  readonly score: readonly number[];
+  readonly tick: number;
+  readonly finalSnapshot: KernelSnapshot;
+  readonly rating: MatchEndRating;
 }
 
 export interface MatchAbortedMessage {
@@ -93,6 +158,7 @@ export type RealtimeErrorCode =
   | 'invalid_json'
   | 'invalid_message'
   | 'unknown_message_type'
+  | 'invalid_input'
   | 'binary_not_supported'
   | 'authentication_required'
   | 'auth_timeout'
@@ -107,7 +173,10 @@ export type RealtimeErrorCode =
   | 'room_started'
   | 'room_full'
   | 'room_limit_reached'
-  | 'ticket_scope_mismatch';
+  | 'ticket_scope_mismatch'
+  | 'rate_limited'
+  | 'stale_input_seq'
+  | 'match_not_active';
 
 export interface ErrorMessage {
   readonly type: 'error';
@@ -125,6 +194,8 @@ export type ServerMessage =
   | RoomStateMessage
   | MatchReadyMessage
   | MatchStartMessage
+  | SnapshotMessage
+  | MatchEndMessage
   | MatchAbortedMessage
   | ErrorMessage
   | { readonly type: 'pong' }
@@ -208,6 +279,19 @@ export function parseClientMessage(raw: string): ParseClientMessageResult {
       ok: true,
       message: { type: 'join', mode, rulesetVersion: MATCH_RULESET_VERSION, inputClass },
     };
+  }
+
+  if (type === 'input') {
+    if (!hasExactKeys(parsed, ['type', 'seq', 'input'])) {
+      return { ok: false, code: 'invalid_input' };
+    }
+    const seq = parsed.seq;
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+      return { ok: false, code: 'invalid_input' };
+    }
+    const input = validateSeatInput(parsed.input);
+    if (!input.ok) return { ok: false, code: 'invalid_input' };
+    return { ok: true, message: { type: 'input', seq, input: input.input } };
   }
 
   return { ok: false, code: 'unknown_message_type' };

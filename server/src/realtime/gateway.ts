@@ -1,17 +1,27 @@
 /**
- * WebSocket lobby gateway on `/ws` (attachable to the existing Node HTTP
- * server). Transport security: the first frame must be `{type:"auth",ticket}`
- * within the auth timeout; tickets never travel in URLs or logs. After auth,
- * the gateway manages deterministic waiting rooms only. `match_start` reserves
- * the room for a future authoritative MatchKernel and never fabricates game
- * snapshots, damage or results.
+ * WebSocket gateway on `/ws` attached to the existing Node HTTP server:
+ * first-frame ticket auth, lobby rooms, and authoritative MatchKernel matches.
+ * Duel requires two ready humans (no bots, rated on finish/forfeit). Siege
+ * supports 1–4 humans: once every present human is ready, a short bot-fill
+ * window allows more humans to join; a full ready room starts immediately.
+ * Game input is bound to the authenticated player's seat server-side; snapshots
+ * are plain full JSON at 15 Hz; only the server produces match_end/results.
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+import { performance } from 'node:perf_hooks';
 
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
+import type { MatchKernelConfig } from '../../../src/features/battle/kernel/match-kernel';
 import type { AuthService } from '../auth/auth-service';
+import type { RatingRepository } from '../rating-repository';
+import {
+  AuthoritativeMatch,
+  DEFAULT_SNAPSHOT_EVERY_TICKS,
+  MATCH_TICK_RATE,
+  MAX_TICKS_PER_MANUAL_ADVANCE,
+} from './authoritative-match';
 import {
   MAX_PLAYERS_BY_MODE,
   type InputClass,
@@ -20,14 +30,21 @@ import {
   type MatchTicketService,
 } from './match-tickets';
 import {
+  MATCH_PROTOCOL_VERSION,
   parseClientMessage,
   type ClientMessage,
   type ErrorMessage,
+  type InputClientMessage,
   type JoinClientMessage,
+  type MatchEndMessage,
+  type MatchSeat,
+  type MatchStartMessage,
   type RealtimeErrorCode,
   type RoomParticipant,
   type ServerMessage,
+  type SnapshotMessage,
 } from './protocol';
+import { ServerMatchRuntime, type MatchRatingOutcome } from './server-match-runtime';
 
 export const DEFAULT_WS_PATH = '/ws';
 export const DEFAULT_AUTH_TIMEOUT_MS = 2000;
@@ -35,25 +52,45 @@ export const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 export const DEFAULT_MAX_FRAME_BYTES = 8 * 1024;
 export const DEFAULT_MAX_ROOMS = 100;
 export const DEFAULT_MAX_CONNECTIONS = 500;
+export const DEFAULT_SIEGE_BOT_FILL_DELAY_MS = 5_500;
+export const DEFAULT_MATCH_LOOP_INTERVAL_MS = 10;
+export const DEFAULT_MAX_TICKS_PER_ADVANCE = 30;
 
 export interface RealtimeGatewayOptions {
   /** Existing Node HTTP server; the gateway only adds the upgrade handler for `path`. */
   readonly server: Server;
-  /** Present for the shared auth stack and future match-kernel authorization hooks. */
+  /** Kept as the shared auth stack for future match-kernel authorization hooks. */
   readonly authService: AuthService;
   readonly matchTicketService: MatchTicketService;
+  /** Duel match results are applied through this repository (Postgres or InMemory). */
+  readonly ratingRepository: RatingRepository;
   readonly path?: string;
   readonly authTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly maxFrameBytes?: number;
   readonly maxRooms?: number;
   readonly maxConnections?: number;
+  /** Delay after all present siege humans are ready before filling bots and starting. */
+  readonly siegeBotFillDelayMs?: number;
+  /** Default true: tick active matches from a real timer. False = manual `advanceMatches`. */
+  readonly autoAdvanceMatches?: boolean;
+  readonly matchLoopIntervalMs?: number;
+  readonly maxTicksPerAdvance?: number;
+  readonly snapshotEveryTicks?: number;
+  /** Test/local override for shorter kernel matches (production uses kernel defaults). */
+  readonly matchModifiers?: MatchKernelConfig['modifiers'];
+  readonly maxRatingAttempts?: number;
+  readonly matchIdFactory?: () => string;
+  readonly seedFactory?: () => number;
+  readonly nowMs?: () => number;
   readonly connectionIdFactory?: () => string;
   readonly roomIdFactory?: () => string;
 }
 
 export interface RealtimeGateway {
   readonly path: string;
+  /** Advances every active match by `deltaMs` using the same fixed-step accumulator (manual tests). */
+  advanceMatches(deltaMs: number): Promise<void>;
   /** Idempotent: terminates all sockets, clears rooms/timers and detaches from HTTP upgrades. */
   close(): Promise<void>;
 }
@@ -89,13 +126,28 @@ interface Room {
   readonly inputClass: InputClass;
   readonly maxPlayers: number;
   status: 'waiting' | 'started';
+  finishing: boolean;
+  fillTimer: NodeJS.Timeout | null;
   readonly members: Map<string, RoomMember>;
+}
+
+interface ActiveRuntime {
+  readonly runtime: ServerMatchRuntime;
+  lastAutoAdvanceMs: number;
 }
 
 function positiveIntegerOption(value: number | undefined, fallback: number, name: string): number {
   const resolved = value ?? fallback;
   if (!Number.isSafeInteger(resolved) || resolved <= 0) {
     throw new RangeError(`${name} must be a positive safe integer`);
+  }
+  return resolved;
+}
+
+function nonNegativeIntegerOption(value: number | undefined, fallback: number, name: string): number {
+  const resolved = value ?? fallback;
+  if (!Number.isSafeInteger(resolved) || resolved < 0) {
+    throw new RangeError(`${name} must be a non-negative safe integer`);
   }
   return resolved;
 }
@@ -141,9 +193,8 @@ function closeSocket(socket: WebSocket, code: number, reason: string): void {
 }
 
 /**
- * Creates and attaches the realtime lobby gateway to an existing HTTP server.
- * Call after creating/binding the HTTP server (for tests, listen on
- * `127.0.0.1:0` first) and before connecting WebSocket clients.
+ * Creates and attaches the realtime gateway to an existing HTTP server.
+ * Call after creating/binding the HTTP server (tests listen on 127.0.0.1:0).
  */
 export function createRealtimeGateway(options: RealtimeGatewayOptions): RealtimeGateway {
   const path = normalizePath(options.path);
@@ -168,6 +219,31 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     DEFAULT_MAX_CONNECTIONS,
     'maxConnections',
   );
+  const siegeBotFillDelayMs = nonNegativeIntegerOption(
+    options.siegeBotFillDelayMs,
+    DEFAULT_SIEGE_BOT_FILL_DELAY_MS,
+    'siegeBotFillDelayMs',
+  );
+  const autoAdvanceMatches = options.autoAdvanceMatches ?? true;
+  const matchLoopIntervalMs = positiveIntegerOption(
+    options.matchLoopIntervalMs,
+    DEFAULT_MATCH_LOOP_INTERVAL_MS,
+    'matchLoopIntervalMs',
+  );
+  const maxTicksPerAdvance = positiveIntegerOption(
+    options.maxTicksPerAdvance,
+    DEFAULT_MAX_TICKS_PER_ADVANCE,
+    'maxTicksPerAdvance',
+  );
+  const snapshotEveryTicks = positiveIntegerOption(
+    options.snapshotEveryTicks,
+    DEFAULT_SNAPSHOT_EVERY_TICKS,
+    'snapshotEveryTicks',
+  );
+  const matchIdFactory = options.matchIdFactory ?? (() => `match-${randomUUID()}`);
+  const seedFactory = options.seedFactory ?? (() => randomBytes(4).readUInt32LE(0));
+  const nowMs = options.nowMs ?? (() => performance.now());
+  const ratingRepository: RatingRepository = options.ratingRepository;
   const connectionIdFactory = options.connectionIdFactory ?? (() => randomUUID());
   const roomIdFactory = options.roomIdFactory ?? (() => `room-${randomUUID()}`);
   const matchTicketService = options.matchTicketService;
@@ -185,6 +261,9 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   const connections = new Map<WebSocket, ClientState>();
   const rooms = new Map<string, Room>();
   const playerRooms = new Map<string, string>();
+  const activeRuntimes = new Map<string, ActiveRuntime>();
+  const finishingRooms = new Map<string, Promise<void>>();
+  let kernelMatchIdCounter = 1;
   let closed = false;
 
   const participantsOf = (room: Room): RoomParticipant[] =>
@@ -200,6 +279,13 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
   };
 
+  const clearFillTimer = (room: Room): void => {
+    if (room.fillTimer !== null) {
+      clearTimeout(room.fillTimer);
+      room.fillTimer = null;
+    }
+  };
+
   const roomStateMessage = (room: Room): ServerMessage => ({
     type: 'room_state',
     roomId: room.id,
@@ -211,20 +297,182 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     participants: participantsOf(room),
   });
 
-  const maybeStartRoom = (room: Room): void => {
-    if (room.status !== 'waiting' || room.members.size !== room.maxPlayers) return;
+  const finishRoom = (room: Room): void => {
+    clearFillTimer(room);
     for (const member of room.members.values()) {
-      if (!member.ready) return;
+      member.state.roomId = null;
+      playerRooms.delete(member.playerId);
     }
+    room.members.clear();
+    rooms.delete(room.id);
+    activeRuntimes.delete(room.id);
+    finishingRooms.delete(room.id);
+  };
+
+  const buildMatchEnd = (runtime: ServerMatchRuntime, rating: MatchRatingOutcome): MatchEndMessage => {
+    const result = runtime.match.result;
+    if (result === null) throw new Error('Cannot finish a match without a result');
+    return {
+      type: 'match_end',
+      protocolVersion: MATCH_PROTOCOL_VERSION,
+      roomId: result.roomId,
+      matchId: result.matchId,
+      mode: result.mode,
+      rulesetVersion: result.rulesetVersion,
+      reason: result.reason,
+      outcome: result.outcome,
+      winnerPlayerIds: [...result.winnerPlayerIds],
+      score: [...result.finalSnapshot.score],
+      tick: result.tick,
+      finalSnapshot: result.finalSnapshot,
+      rating: {
+        status: rating.status,
+        ...(rating.deltas.length > 0 ? { deltas: rating.deltas } : {}),
+      },
+    };
+  };
+
+  const completeRoom = (room: Room, runtime: ServerMatchRuntime): Promise<void> => {
+    const existing = finishingRooms.get(room.id);
+    if (existing !== undefined) return existing;
+    room.finishing = true;
+    activeRuntimes.delete(room.id);
+    clearFillTimer(room);
+    const operation = (async (): Promise<void> => {
+      let rating: MatchRatingOutcome;
+      try {
+        rating = await runtime.finalizeRating();
+      } catch {
+        rating = { status: 'failed', deltas: [] };
+      }
+      if (closed) return;
+      if (rooms.get(room.id) !== room) return;
+      const result = runtime.match.result;
+      if (result === null) return;
+      broadcast(room, buildMatchEnd(runtime, rating));
+      finishRoom(room);
+    })();
+    const guarded = operation
+      .catch(() => {
+        if (!closed && rooms.get(room.id) === room) finishRoom(room);
+      })
+      .finally(() => {
+        finishingRooms.delete(room.id);
+      });
+    finishingRooms.set(room.id, guarded);
+    return guarded;
+  };
+
+  const advanceRuntime = (entry: ActiveRuntime, deltaMs: number, maxTicks: number): Promise<void> | null => {
+    const runtime = entry.runtime;
+    const room = rooms.get(runtime.match.roomId);
+    if (room === undefined || room.finishing) return null;
+    const batch = runtime.match.advance(deltaMs, maxTicks);
+    for (const snapshot of batch.snapshots) {
+      const message: SnapshotMessage = {
+        type: 'snapshot',
+        protocolVersion: MATCH_PROTOCOL_VERSION,
+        roomId: room.id,
+        matchId: runtime.match.matchId,
+        seq: snapshot.seq,
+        tick: snapshot.tick,
+        serverTimeMs: snapshot.serverTimeMs,
+        snapshot: snapshot.snapshot,
+      };
+      broadcast(room, message);
+    }
+    if (batch.finished) return completeRoom(room, runtime);
+    return null;
+  };
+
+  const startMatch = (room: Room): void => {
+    clearFillTimer(room);
+    if (room.status !== 'waiting') return;
     room.status = 'started';
-    broadcast(room, {
-      type: 'match_start',
+    const humanPlayerIds = [...room.members.values()].map((member) => member.playerId);
+    const match = new AuthoritativeMatch({
+      matchId: matchIdFactory(),
       roomId: room.id,
       mode: room.mode,
       rulesetVersion: room.rulesetVersion,
-      inputClass: room.inputClass,
-      participants: participantsOf(room),
+      seed: seedFactory(),
+      humanPlayerIds,
+      kernelMatchId: kernelMatchIdCounter,
+      snapshotEveryTicks,
+      ...(options.matchModifiers !== undefined ? { modifiers: options.matchModifiers } : {}),
     });
+    kernelMatchIdCounter += 1;
+    const runtime = new ServerMatchRuntime({
+      match,
+      ratingRepository,
+      ...(options.maxRatingAttempts !== undefined ? { maxRatingAttempts: options.maxRatingAttempts } : {}),
+    });
+    activeRuntimes.set(room.id, { runtime, lastAutoAdvanceMs: nowMs() });
+    const seats: MatchSeat[] = match.seats.map((seat) => ({
+      playerId: seat.playerId,
+      seat: seat.seat,
+    }));
+    const message: MatchStartMessage = {
+      type: 'match_start',
+      protocolVersion: MATCH_PROTOCOL_VERSION,
+      roomId: room.id,
+      matchId: match.matchId,
+      mode: room.mode,
+      rulesetVersion: room.rulesetVersion,
+      inputClass: room.inputClass,
+      tickRate: MATCH_TICK_RATE,
+      seats,
+      participants: participantsOf(room),
+    };
+    broadcast(room, message);
+  };
+
+  const refreshStartConditions = (room: Room): void => {
+    clearFillTimer(room);
+    if (room.status !== 'waiting' || room.members.size === 0) return;
+    for (const member of room.members.values()) {
+      if (!member.ready) return;
+    }
+    if (room.mode === 'duel') {
+      if (room.members.size === room.maxPlayers) startMatch(room);
+      return;
+    }
+    if (room.members.size === room.maxPlayers) {
+      startMatch(room);
+      return;
+    }
+    // Siege with 1..3 ready humans: wait briefly for more humans, then fill bots.
+    const timer = setTimeout(() => {
+      room.fillTimer = null;
+      if (closed || room.status !== 'waiting') return;
+      if (room.members.size === 0 || room.members.size >= room.maxPlayers) return;
+      for (const member of room.members.values()) {
+        if (!member.ready) return;
+      }
+      startMatch(room);
+    }, siegeBotFillDelayMs);
+    timer.unref();
+    room.fillTimer = timer;
+  };
+
+  const abortSiegeRoom = (room: Room, runtime: ServerMatchRuntime): void => {
+    activeRuntimes.delete(room.id);
+    clearFillTimer(room);
+    runtime.match.abort('participant_left');
+    rooms.delete(room.id);
+    const remaining = [...room.members.values()];
+    room.members.clear();
+    for (const member of remaining) {
+      member.state.roomId = null;
+      playerRooms.delete(member.playerId);
+      if (!member.state.closed) {
+        sendJson(member.state.socket, {
+          type: 'match_aborted',
+          roomId: room.id,
+          reason: 'participant_left',
+        });
+      }
+    }
   };
 
   const detachFromRoom = (state: ClientState, acknowledge: boolean): void => {
@@ -234,25 +482,26 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     if (state.playerId !== null) playerRooms.delete(state.playerId);
     const room = rooms.get(roomId);
     if (room === undefined) return;
+    if (room.status === 'waiting') clearFillTimer(room);
     const removed = room.members.delete(state.connectionId);
     if (acknowledge) sendJson(state.socket, { type: 'room_left', roomId });
     if (!removed) return;
 
     if (room.status === 'started') {
-      rooms.delete(roomId);
-      const remaining = [...room.members.values()];
-      room.members.clear();
-      for (const member of remaining) {
-        member.state.roomId = null;
-        playerRooms.delete(member.playerId);
-        if (!member.state.closed) {
-          sendJson(member.state.socket, {
-            type: 'match_aborted',
-            roomId,
-            reason: 'participant_left',
-          });
-        }
+      const active = activeRuntimes.get(roomId);
+      if (room.finishing || active === undefined) {
+        // A natural finish/forfeit is already being finalized: just leave the member out.
+        return;
       }
+      if (room.mode === 'duel') {
+        activeRuntimes.delete(roomId);
+        clearFillTimer(room);
+        if (state.playerId !== null) runtimeForfeit(active.runtime, state.playerId);
+        else active.runtime.match.abort('participant_left');
+        void completeRoom(room, active.runtime);
+        return;
+      }
+      abortSiegeRoom(room, active.runtime);
       return;
     }
 
@@ -261,6 +510,11 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       return;
     }
     broadcast(room, roomStateMessage(room));
+    refreshStartConditions(room);
+  };
+
+  const runtimeForfeit = (runtime: ServerMatchRuntime, playerId: string): void => {
+    runtime.match.forfeit(playerId);
   };
 
   const cleanupClient = (state: ClientState): void => {
@@ -309,6 +563,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
         inputClass: message.inputClass,
         maxPlayers: MAX_PLAYERS_BY_MODE[message.mode],
         status: 'waiting',
+        finishing: false,
+        fillTimer: null,
         members: new Map(),
       };
       rooms.set(roomId, room);
@@ -349,8 +605,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
         inputClass: room.inputClass,
         participants: participantsOf(room),
       });
-      maybeStartRoom(room);
     }
+    refreshStartConditions(room);
   };
 
   const handleSetReady = (state: ClientState, ready: boolean): void => {
@@ -377,7 +633,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
     member.ready = ready;
     broadcast(room, roomStateMessage(room));
-    maybeStartRoom(room);
+    refreshStartConditions(room);
   };
 
   const handleLeave = (state: ClientState): void => {
@@ -386,6 +642,30 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       return;
     }
     detachFromRoom(state, true);
+  };
+
+  const handleInput = (state: ClientState, message: InputClientMessage): void => {
+    const socket = state.socket;
+    if (state.roomId === null || state.playerId === null) {
+      sendError(socket, 'match_not_active');
+      return;
+    }
+    const active = activeRuntimes.get(state.roomId);
+    if (active === undefined) {
+      sendError(socket, 'match_not_active');
+      return;
+    }
+    const result = active.runtime.match.acceptInput(state.playerId, message.seq, message.input, nowMs());
+    if (result.ok) return;
+    if (result.reason === 'rate_limited') {
+      sendError(socket, 'rate_limited');
+    } else if (result.reason === 'stale_seq') {
+      sendError(socket, 'stale_input_seq');
+    } else if (result.reason === 'invalid_input') {
+      sendError(socket, 'invalid_input');
+    } else {
+      sendError(socket, 'match_not_active');
+    }
   };
 
   const handleMessage = async (state: ClientState, data: RawData, isBinary: boolean): Promise<void> => {
@@ -398,7 +678,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     const parsed = parseClientMessage(rawDataToString(data));
     if (!parsed.ok) {
       sendError(socket, parsed.code);
-      closeSocket(socket, 1008, parsed.code);
+      if (parsed.code !== 'invalid_input') closeSocket(socket, 1008, parsed.code);
       return;
     }
     const message: ClientMessage = parsed.message;
@@ -450,6 +730,10 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
     if (message.type === 'set_ready') {
       handleSetReady(state, message.ready);
+      return;
+    }
+    if (message.type === 'input') {
+      handleInput(state, message);
       return;
     }
     handleJoin(state, message);
@@ -518,13 +802,55 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   }, heartbeatIntervalMs);
   heartbeat.unref();
 
+  const matchLoopTimer = autoAdvanceMatches
+    ? setInterval(() => {
+        if (closed) return;
+        const current = nowMs();
+        for (const [roomId, entry] of [...activeRuntimes]) {
+          if (closed) return;
+          const elapsed = current - entry.lastAutoAdvanceMs;
+          entry.lastAutoAdvanceMs = current;
+          if (!(elapsed > 0)) continue;
+          try {
+            const pending = advanceRuntime(entry, elapsed, maxTicksPerAdvance);
+            if (pending !== null) void pending;
+          } catch {
+            const room = rooms.get(roomId);
+            if (room !== undefined) {
+              activeRuntimes.delete(roomId);
+              entry.runtime.match.abort('internal_error');
+              void completeRoom(room, entry.runtime);
+            }
+          }
+        }
+      }, matchLoopIntervalMs)
+    : null;
+  if (matchLoopTimer !== null) matchLoopTimer.unref();
+
+  const advanceMatches = async (deltaMs: number): Promise<void> => {
+    if (typeof deltaMs !== 'number' || !Number.isFinite(deltaMs) || deltaMs < 0) {
+      throw new RangeError('deltaMs must be a finite non-negative number');
+    }
+    const pending: Promise<void>[] = [];
+    for (const [roomId, entry] of [...activeRuntimes]) {
+      const room = rooms.get(roomId);
+      if (room === undefined || room.finishing) continue;
+      const completion = advanceRuntime(entry, deltaMs, MAX_TICKS_PER_MANUAL_ADVANCE);
+      if (completion !== null) pending.push(completion);
+    }
+    await Promise.all(pending);
+  };
+
   let closePromise: Promise<void> | null = null;
   return {
     path,
+    advanceMatches,
     close(): Promise<void> {
       if (closePromise !== null) return closePromise;
       closed = true;
+      if (matchLoopTimer !== null) clearInterval(matchLoopTimer);
       clearInterval(heartbeat);
+      for (const room of rooms.values()) clearFillTimer(room);
       for (const state of connections.values()) {
         state.closed = true;
         if (state.authTimer !== null) {
@@ -533,6 +859,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
         }
         state.socket.terminate();
       }
+      activeRuntimes.clear();
+      finishingRooms.clear();
       connections.clear();
       rooms.clear();
       playerRooms.clear();
