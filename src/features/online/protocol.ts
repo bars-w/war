@@ -1,0 +1,794 @@
+/**
+ * Transport-independent JSON protocol for the authoritative WAR realtime
+ * server (`/ws` + `POST /matches/tickets`). This module is browser- and
+ * Node-safe: it uses no DOM, Node APIs, server imports, network or global state.
+ *
+ * Incoming envelopes are parsed defensively: malformed frames never throw,
+ * unknown top-level message types are reported as typed decode errors, and
+ * extra fields are ignored/stripped. Outgoing frames are rebuilt from the
+ * exact server-side key set so callers cannot smuggle `seat` or `playerId`.
+ */
+import type { KernelSnapshot, SeatInput } from '../battle/kernel/match-kernel';
+
+export const MATCH_RULESET_VERSION = '1' as const;
+export const MATCH_PROTOCOL_VERSION = 1 as const;
+export const MATCH_TICK_RATE = 180 as const;
+
+export type MatchRulesetVersion = typeof MATCH_RULESET_VERSION;
+export type MatchMode = 'duel' | 'siege';
+export type InputClass = 'keyboard_mouse' | 'touch';
+export type MatchOutcome = 'A' | 'B' | 'draw' | 'annulled';
+export type MatchEndReason = 'completed' | 'forfeit' | 'aborted';
+export type MatchRatingStatus = 'applied' | 'duplicate' | 'failed' | 'not_applicable';
+
+export const MAX_PLAYERS_BY_MODE: Readonly<Record<MatchMode, number>> = Object.freeze({
+  duel: 2,
+  siege: 4,
+});
+
+export const ROOM_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+export function isMatchMode(value: unknown): value is MatchMode {
+  return value === 'duel' || value === 'siege';
+}
+
+export function isInputClass(value: unknown): value is InputClass {
+  return value === 'keyboard_mouse' || value === 'touch';
+}
+
+export function isMatchRatingStatus(value: unknown): value is MatchRatingStatus {
+  return value === 'applied' || value === 'duplicate' || value === 'failed' || value === 'not_applicable';
+}
+
+export function isRoomId(value: unknown): value is string {
+  return typeof value === 'string' && ROOM_ID_PATTERN.test(value);
+}
+
+export interface AuthClientMessage {
+  readonly type: 'auth';
+  readonly ticket: string;
+}
+
+export interface JoinClientMessage {
+  readonly type: 'join';
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  /** Omit to create a fresh room; include to join an existing room. */
+  readonly roomId?: string;
+}
+
+export interface SetReadyClientMessage {
+  readonly type: 'set_ready';
+  readonly ready: boolean;
+}
+
+export interface LeaveClientMessage {
+  readonly type: 'leave';
+}
+
+export interface PingClientMessage {
+  readonly type: 'ping';
+}
+
+/** Input is bound to the authenticated player's server-assigned seat. */
+export interface InputClientMessage {
+  readonly type: 'input';
+  readonly seq: number;
+  readonly input: SeatInput;
+}
+
+export type ClientMessage =
+  | AuthClientMessage
+  | JoinClientMessage
+  | SetReadyClientMessage
+  | LeaveClientMessage
+  | PingClientMessage
+  | InputClientMessage;
+
+export type ProtocolDecodeErrorCode = 'invalid_json' | 'invalid_message' | 'unknown_message_type';
+
+export interface ProtocolDecodeError {
+  readonly code: ProtocolDecodeErrorCode;
+}
+
+export type DecodeServerMessageResult =
+  | { readonly ok: true; readonly message: ServerMessage }
+  | { readonly ok: false; readonly error: ProtocolDecodeError };
+
+export interface WelcomeMessage {
+  readonly type: 'welcome';
+  readonly playerId: string;
+  readonly connectionId: string;
+}
+
+export interface RoomParticipant {
+  readonly playerId: string;
+  readonly ready: boolean;
+  readonly leader: boolean;
+}
+
+export interface RoomStateMessage {
+  readonly type: 'room_state';
+  readonly roomId: string;
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  readonly maxPlayers: number;
+  readonly status: 'waiting' | 'started';
+  readonly participants: readonly RoomParticipant[];
+}
+
+export interface MatchReadyMessage {
+  readonly type: 'match_ready';
+  readonly roomId: string;
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  readonly participants: readonly RoomParticipant[];
+}
+
+export interface MatchSeat {
+  readonly playerId: string;
+  readonly seat: number;
+}
+
+export interface MatchStartMessage {
+  readonly type: 'match_start';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  readonly tickRate: typeof MATCH_TICK_RATE;
+  readonly seats: readonly MatchSeat[];
+  readonly participants: readonly RoomParticipant[];
+}
+
+export interface SnapshotMessage {
+  readonly type: 'snapshot';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  /** Monotonic per match, starts at 1. */
+  readonly seq: number;
+  readonly tick: number;
+  /** Logical server match time derived from tick. */
+  readonly serverTimeMs: number;
+  readonly snapshot: KernelSnapshot;
+}
+
+export interface MatchRatingDelta {
+  readonly playerId: string;
+  readonly ratingBefore: number;
+  readonly ratingAfter: number;
+  readonly delta: number;
+  readonly matchesPlayedBefore: number;
+  readonly matchesPlayedAfter: number;
+  readonly tierId: string;
+  readonly tierName: string;
+}
+
+export interface MatchEndRating {
+  readonly status: MatchRatingStatus;
+  /** Present only for `applied` / `duplicate` when new rating deltas exist. */
+  readonly deltas?: readonly MatchRatingDelta[];
+}
+
+export interface MatchEndMessage {
+  readonly type: 'match_end';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly roomId: string;
+  readonly matchId: string;
+  readonly mode: MatchMode;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly reason: MatchEndReason;
+  readonly outcome: MatchOutcome;
+  readonly winnerPlayerIds: readonly string[];
+  readonly score: readonly number[];
+  readonly tick: number;
+  readonly finalSnapshot: KernelSnapshot;
+  readonly rating: MatchEndRating;
+}
+
+export interface MatchAbortedMessage {
+  readonly type: 'match_aborted';
+  readonly roomId: string;
+  readonly reason: 'participant_left';
+}
+
+export const REALTIME_ERROR_CODES = [
+  'invalid_json',
+  'invalid_message',
+  'unknown_message_type',
+  'invalid_input',
+  'binary_not_supported',
+  'authentication_required',
+  'auth_timeout',
+  'auth_failed',
+  'already_authenticated',
+  'too_many_connections',
+  'internal_error',
+  'already_in_room',
+  'not_in_room',
+  'room_not_found',
+  'criteria_mismatch',
+  'room_started',
+  'room_full',
+  'room_limit_reached',
+  'ticket_scope_mismatch',
+  'rate_limited',
+  'stale_input_seq',
+  'match_not_active',
+] as const;
+
+export type RealtimeErrorCode = (typeof REALTIME_ERROR_CODES)[number];
+
+const REALTIME_ERROR_CODE_SET: ReadonlySet<string> = new Set(REALTIME_ERROR_CODES);
+
+export function isRealtimeErrorCode(value: unknown): value is RealtimeErrorCode {
+  return typeof value === 'string' && REALTIME_ERROR_CODE_SET.has(value);
+}
+
+export interface ErrorMessage {
+  readonly type: 'error';
+  readonly code: RealtimeErrorCode;
+}
+
+export type ServerMessage =
+  | WelcomeMessage
+  | RoomStateMessage
+  | MatchReadyMessage
+  | MatchStartMessage
+  | SnapshotMessage
+  | MatchEndMessage
+  | MatchAbortedMessage
+  | ErrorMessage
+  | { readonly type: 'pong' }
+  | { readonly type: 'room_left'; readonly roomId: string };
+
+export class ProtocolEncodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProtocolEncodeError';
+  }
+}
+
+export const SEAT_INPUT_BOOLEAN_KEYS = [
+  'fire',
+  'shield',
+  'jump',
+  'jet',
+  'up',
+  'crouch',
+  'down',
+  'reload',
+  'interact',
+  'overload',
+  'recover',
+  'preset',
+  'deploy',
+  'wrist',
+] as const;
+
+const MAX_AIM_COORDINATE = 100_000;
+const MAX_SWAP_SLOT = 6;
+const MAX_ORDER = 6;
+const MAX_SPAWN_CHOICE = 63;
+
+export type SeatInputNormalization =
+  { readonly ok: true; readonly input: SeatInput } | { readonly ok: false };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return isNonNegativeSafeInteger(value) && value >= 1;
+}
+
+function isIntegerInRange(value: unknown, minimum: number, maximum: number): value is number {
+  return isNonNegativeSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+function isNonEmptyString(value: unknown, maxLength: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+}
+
+function isNullableRecord(value: unknown): value is Record<string, unknown> | null {
+  return value === null || isRecord(value);
+}
+
+/**
+ * Runtime mirror of the server's strict SeatInput validator. Supported fields
+ * are checked against the same ranges; unknown fields (including `seat` and
+ * `playerId`) are dropped and never reach the wire.
+ */
+export function normalizeSeatInput(value: unknown): SeatInputNormalization {
+  if (!isRecord(value)) return { ok: false };
+  const result: { -readonly [K in keyof SeatInput]: SeatInput[K] } = {};
+
+  for (const key of SEAT_INPUT_BOOLEAN_KEYS) {
+    if (!Object.hasOwn(value, key)) continue;
+    const raw = value[key];
+    if (raw === undefined) continue;
+    if (typeof raw !== 'boolean') return { ok: false };
+    result[key] = raw;
+  }
+
+  if (Object.hasOwn(value, 'move')) {
+    const raw = value.move;
+    if (raw !== undefined) {
+      if (!isFiniteNumber(raw) || raw < -1 || raw > 1) return { ok: false };
+      result.move = raw;
+    }
+  }
+
+  for (const key of ['aimX', 'aimY'] as const) {
+    if (!Object.hasOwn(value, key)) continue;
+    const raw = value[key];
+    if (raw === undefined) continue;
+    if (!isFiniteNumber(raw) || Math.abs(raw) > MAX_AIM_COORDINATE) return { ok: false };
+    result[key] = raw;
+  }
+
+  if (Object.hasOwn(value, 'swap')) {
+    const raw = value.swap;
+    if (raw !== undefined) {
+      if (raw === false) {
+        result.swap = false;
+      } else if (isIntegerInRange(raw, -1, MAX_SWAP_SLOT)) {
+        result.swap = raw;
+      } else {
+        return { ok: false };
+      }
+    }
+  }
+
+  if (Object.hasOwn(value, 'order')) {
+    const raw = value.order;
+    if (raw !== undefined) {
+      if (typeof raw === 'boolean') {
+        result.order = raw;
+      } else if (isIntegerInRange(raw, 0, MAX_ORDER)) {
+        result.order = raw;
+      } else {
+        return { ok: false };
+      }
+    }
+  }
+
+  if (Object.hasOwn(value, 'spawnChoice')) {
+    const raw = value.spawnChoice;
+    if (raw !== undefined) {
+      if (!isIntegerInRange(raw, 0, MAX_SPAWN_CHOICE)) return { ok: false };
+      result.spawnChoice = raw;
+    }
+  }
+
+  return { ok: true, input: result };
+}
+
+function invalidEncode(reason: string): never {
+  throw new ProtocolEncodeError(`Invalid client message: ${reason}`);
+}
+
+/**
+ * Serializes one typed client frame. Only exact protocol fields are emitted,
+ * so extra runtime properties on caller objects are ignored.
+ */
+export function encodeClientMessage(message: ClientMessage): string {
+  if (!isRecord(message)) invalidEncode('message must be an object');
+  switch (message.type) {
+    case 'auth': {
+      if (!isNonEmptyString(message.ticket, 256)) invalidEncode('auth ticket must be a short string');
+      return JSON.stringify({ type: 'auth', ticket: message.ticket });
+    }
+    case 'join': {
+      if (!isMatchMode(message.mode)) invalidEncode('join mode is invalid');
+      if (message.rulesetVersion !== MATCH_RULESET_VERSION) invalidEncode('rulesetVersion is invalid');
+      if (!isInputClass(message.inputClass)) invalidEncode('inputClass is invalid');
+      const hasRoomId = Object.hasOwn(message, 'roomId') && message.roomId !== undefined;
+      if (hasRoomId && !isRoomId(message.roomId)) invalidEncode('roomId is invalid');
+      return JSON.stringify({
+        type: 'join',
+        mode: message.mode,
+        rulesetVersion: MATCH_RULESET_VERSION,
+        inputClass: message.inputClass,
+        ...(hasRoomId ? { roomId: message.roomId } : {}),
+      });
+    }
+    case 'set_ready': {
+      if (typeof message.ready !== 'boolean') invalidEncode('ready must be a boolean');
+      return JSON.stringify({ type: 'set_ready', ready: message.ready });
+    }
+    case 'leave':
+      return JSON.stringify({ type: 'leave' });
+    case 'ping':
+      return JSON.stringify({ type: 'ping' });
+    case 'input': {
+      if (!isNonNegativeSafeInteger(message.seq)) {
+        invalidEncode('seq must be a non-negative safe integer');
+      }
+      const normalized = normalizeSeatInput(message.input);
+      if (!normalized.ok) invalidEncode('SeatInput is invalid');
+      return JSON.stringify({ type: 'input', seq: message.seq, input: normalized.input });
+    }
+    default:
+      return invalidEncode('unknown message type');
+  }
+}
+
+function decodeFailure(code: ProtocolDecodeErrorCode): DecodeServerMessageResult {
+  return { ok: false, error: { code } };
+}
+
+function readParticipants(raw: unknown): RoomParticipant[] | null {
+  if (!Array.isArray(raw)) return null;
+  const result: RoomParticipant[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!isRecord(entry)) return null;
+    const playerId = entry.playerId;
+    if (!isNonEmptyString(playerId, 256) || seen.has(playerId)) return null;
+    if (typeof entry.ready !== 'boolean' || typeof entry.leader !== 'boolean') return null;
+    seen.add(playerId);
+    result.push({ playerId, ready: entry.ready, leader: entry.leader });
+  }
+  return result;
+}
+
+function readSeats(raw: unknown, mode: MatchMode): MatchSeat[] | null {
+  if (!Array.isArray(raw)) return null;
+  const maxPlayers = MAX_PLAYERS_BY_MODE[mode];
+  if (mode === 'duel' && raw.length !== maxPlayers) return null;
+  if (mode === 'siege' && (raw.length < 1 || raw.length > maxPlayers)) return null;
+
+  const seats: MatchSeat[] = [];
+  const seenPlayers = new Set<string>();
+  const seenSeats = new Set<number>();
+  for (const entry of raw) {
+    if (!isRecord(entry)) return null;
+    const playerId = entry.playerId;
+    const seat = entry.seat;
+    if (!isNonEmptyString(playerId, 256) || seenPlayers.has(playerId)) return null;
+    if (!isIntegerInRange(seat, 0, maxPlayers - 1) || seenSeats.has(seat)) return null;
+    seenPlayers.add(playerId);
+    seenSeats.add(seat);
+    seats.push({ playerId, seat });
+  }
+  // The server assigns human seats densely from 0 in join order.
+  for (let index = 0; index < raw.length; index += 1) {
+    if (!seenSeats.has(index)) return null;
+  }
+  return seats;
+}
+
+function readKernelSnapshot(raw: unknown): KernelSnapshot | null {
+  if (!isRecord(raw)) return null;
+  const mode = raw.mode;
+  const levelId = raw.levelId;
+  const valid =
+    isFiniteNumber(raw.rulesetVersion) &&
+    isNonNegativeSafeInteger(raw.tick) &&
+    isFiniteNumber(raw.elapsedSeconds) &&
+    isFiniteNumber(raw.matchId) &&
+    typeof mode === 'string' &&
+    mode.length > 0 &&
+    typeof levelId === 'string' &&
+    isFiniteNumber(raw.phase) &&
+    typeof raw.finished === 'boolean' &&
+    isFiniteNumber(raw.time) &&
+    isFiniteNumber(raw.timeLimit) &&
+    isFiniteNumber(raw.scoreLimit) &&
+    Array.isArray(raw.score) &&
+    raw.score.every(isFiniteNumber) &&
+    Array.isArray(raw.fighters) &&
+    Array.isArray(raw.projectiles) &&
+    Array.isArray(raw.devices) &&
+    isNullableRecord(raw.control) &&
+    isNullableRecord(raw.objective) &&
+    isNullableRecord(raw.round) &&
+    isNullableRecord(raw.trial) &&
+    isNullableRecord(raw.surge);
+  if (!valid) return null;
+
+  // Keep only the known top-level shape; unknown fields are tolerated and dropped.
+  return {
+    rulesetVersion: raw.rulesetVersion as number,
+    tick: raw.tick as number,
+    elapsedSeconds: raw.elapsedSeconds as number,
+    matchId: raw.matchId as number,
+    mode: mode as KernelSnapshot['mode'],
+    levelId,
+    phase: raw.phase as number,
+    finished: raw.finished as boolean,
+    time: raw.time as number,
+    timeLimit: raw.timeLimit as number,
+    scoreLimit: raw.scoreLimit as number,
+    score: raw.score as readonly number[],
+    fighters: raw.fighters as KernelSnapshot['fighters'],
+    projectiles: raw.projectiles as KernelSnapshot['projectiles'],
+    devices: raw.devices as KernelSnapshot['devices'],
+    control: raw.control as KernelSnapshot['control'],
+    objective: raw.objective as KernelSnapshot['objective'],
+    round: raw.round as KernelSnapshot['round'],
+    trial: raw.trial as KernelSnapshot['trial'],
+    surge: raw.surge as KernelSnapshot['surge'],
+  };
+}
+
+function readRatingDelta(raw: unknown): MatchRatingDelta | null {
+  if (!isRecord(raw)) return null;
+  const playerId = raw.playerId;
+  const tierId = raw.tierId;
+  const tierName = raw.tierName;
+  if (!isNonEmptyString(playerId, 256)) return null;
+  if (
+    !isFiniteNumber(raw.ratingBefore) ||
+    !isFiniteNumber(raw.ratingAfter) ||
+    !isFiniteNumber(raw.delta) ||
+    !isNonNegativeSafeInteger(raw.matchesPlayedBefore) ||
+    !isNonNegativeSafeInteger(raw.matchesPlayedAfter) ||
+    !isNonEmptyString(tierId, 128) ||
+    typeof tierName !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    playerId,
+    ratingBefore: raw.ratingBefore,
+    ratingAfter: raw.ratingAfter,
+    delta: raw.delta,
+    matchesPlayedBefore: raw.matchesPlayedBefore,
+    matchesPlayedAfter: raw.matchesPlayedAfter,
+    tierId,
+    tierName,
+  };
+}
+
+function readRating(raw: unknown): MatchEndRating | null {
+  if (!isRecord(raw)) return null;
+  const status = raw.status;
+  if (!isMatchRatingStatus(status)) return null;
+  const rawDeltas = raw.deltas;
+  if (rawDeltas === undefined) return { status };
+  if (status === 'failed' || status === 'not_applicable') return null;
+  if (!Array.isArray(rawDeltas) || rawDeltas.length === 0) return null;
+  const deltas: MatchRatingDelta[] = [];
+  for (const entry of rawDeltas) {
+    const delta = readRatingDelta(entry);
+    if (delta === null) return null;
+    deltas.push(delta);
+  }
+  return { status, deltas };
+}
+
+function readRoomCore(record: Readonly<Record<string, unknown>>): {
+  readonly roomId: string;
+  readonly mode: MatchMode;
+  readonly inputClass: InputClass;
+} | null {
+  const roomId = record.roomId;
+  const mode = record.mode;
+  const inputClass = record.inputClass;
+  if (!isNonEmptyString(roomId, 256)) return null;
+  if (!isMatchMode(mode) || record.rulesetVersion !== MATCH_RULESET_VERSION) return null;
+  if (!isInputClass(inputClass)) return null;
+  return { roomId, mode, inputClass };
+}
+
+function decodeWelcome(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const playerId = record.playerId;
+  const connectionId = record.connectionId;
+  if (!isNonEmptyString(playerId, 256) || !isNonEmptyString(connectionId, 256)) return null;
+  return { type: 'welcome', playerId, connectionId };
+}
+
+function decodeRoomState(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const core = readRoomCore(record);
+  if (core === null) return null;
+  if (record.maxPlayers !== MAX_PLAYERS_BY_MODE[core.mode]) return null;
+  if (record.status !== 'waiting' && record.status !== 'started') return null;
+  const participants = readParticipants(record.participants);
+  if (
+    participants === null ||
+    participants.length === 0 ||
+    participants.length > MAX_PLAYERS_BY_MODE[core.mode]
+  ) {
+    return null;
+  }
+  return {
+    type: 'room_state',
+    roomId: core.roomId,
+    mode: core.mode,
+    rulesetVersion: MATCH_RULESET_VERSION,
+    inputClass: core.inputClass,
+    maxPlayers: record.maxPlayers,
+    status: record.status,
+    participants,
+  };
+}
+
+function decodeMatchReady(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const core = readRoomCore(record);
+  if (core === null) return null;
+  const participants = readParticipants(record.participants);
+  if (participants === null || participants.length !== MAX_PLAYERS_BY_MODE[core.mode]) return null;
+  return {
+    type: 'match_ready',
+    roomId: core.roomId,
+    mode: core.mode,
+    rulesetVersion: MATCH_RULESET_VERSION,
+    inputClass: core.inputClass,
+    participants,
+  };
+}
+
+function decodeMatchStart(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const core = readRoomCore(record);
+  if (core === null) return null;
+  const matchId = record.matchId;
+  if (!isNonEmptyString(matchId, 256)) return null;
+  if (record.protocolVersion !== MATCH_PROTOCOL_VERSION || record.tickRate !== MATCH_TICK_RATE) {
+    return null;
+  }
+  const seats = readSeats(record.seats, core.mode);
+  const participants = readParticipants(record.participants);
+  if (seats === null || participants === null || participants.length !== seats.length) return null;
+  const seatPlayers = new Set(seats.map((seat) => seat.playerId));
+  for (const participant of participants) {
+    if (!seatPlayers.has(participant.playerId)) return null;
+  }
+  return {
+    type: 'match_start',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    roomId: core.roomId,
+    matchId,
+    mode: core.mode,
+    rulesetVersion: MATCH_RULESET_VERSION,
+    inputClass: core.inputClass,
+    tickRate: MATCH_TICK_RATE,
+    seats,
+    participants,
+  };
+}
+
+function decodeSnapshot(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const roomId = record.roomId;
+  const matchId = record.matchId;
+  const seq = record.seq;
+  const tick = record.tick;
+  const serverTimeMs = record.serverTimeMs;
+  if (record.protocolVersion !== MATCH_PROTOCOL_VERSION) return null;
+  if (!isNonEmptyString(roomId, 256) || !isNonEmptyString(matchId, 256)) return null;
+  if (!isPositiveSafeInteger(seq) || !isNonNegativeSafeInteger(tick)) return null;
+  if (!isFiniteNumber(serverTimeMs) || serverTimeMs < 0) return null;
+  const snapshot = readKernelSnapshot(record.snapshot);
+  if (snapshot === null) return null;
+  return {
+    type: 'snapshot',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    roomId,
+    matchId,
+    seq,
+    tick,
+    serverTimeMs,
+    snapshot,
+  };
+}
+
+function decodeMatchEnd(record: Readonly<Record<string, unknown>>): ServerMessage | null {
+  const roomId = record.roomId;
+  const mode = record.mode;
+  const matchId = record.matchId;
+  const reason = record.reason;
+  const outcome = record.outcome;
+  const tick = record.tick;
+  const score = record.score;
+  const winnerPlayerIds = record.winnerPlayerIds;
+  if (record.protocolVersion !== MATCH_PROTOCOL_VERSION) return null;
+  if (!isNonEmptyString(roomId, 256) || !isNonEmptyString(matchId, 256)) return null;
+  if (!isMatchMode(mode) || record.rulesetVersion !== MATCH_RULESET_VERSION) return null;
+  if (reason !== 'completed' && reason !== 'forfeit' && reason !== 'aborted') return null;
+  if (outcome !== 'A' && outcome !== 'B' && outcome !== 'draw' && outcome !== 'annulled') {
+    return null;
+  }
+  if (
+    !Array.isArray(winnerPlayerIds) ||
+    !winnerPlayerIds.every((id): id is string => isNonEmptyString(id, 256))
+  ) {
+    return null;
+  }
+  if (!Array.isArray(score) || !score.every(isFiniteNumber)) return null;
+  if (!isNonNegativeSafeInteger(tick)) return null;
+  const finalSnapshot = readKernelSnapshot(record.finalSnapshot);
+  const rating = readRating(record.rating);
+  if (finalSnapshot === null || rating === null) return null;
+  return {
+    type: 'match_end',
+    protocolVersion: MATCH_PROTOCOL_VERSION,
+    roomId,
+    matchId,
+    mode,
+    rulesetVersion: MATCH_RULESET_VERSION,
+    reason,
+    outcome,
+    winnerPlayerIds: [...winnerPlayerIds],
+    score: [...score],
+    tick,
+    finalSnapshot,
+    rating,
+  };
+}
+
+/**
+ * Decodes and validates one complete server text frame. Never throws: broken
+ * JSON, unexpected shapes and unknown message types return typed failures.
+ */
+export function decodeServerMessage(raw: string): DecodeServerMessageResult {
+  if (typeof raw !== 'string') return decodeFailure('invalid_json');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return decodeFailure('invalid_json');
+  }
+  if (!isRecord(parsed) || typeof parsed.type !== 'string') return decodeFailure('invalid_message');
+  let message: ServerMessage | null;
+  switch (parsed.type) {
+    case 'welcome':
+      message = decodeWelcome(parsed);
+      break;
+    case 'room_state':
+      message = decodeRoomState(parsed);
+      break;
+    case 'match_ready':
+      message = decodeMatchReady(parsed);
+      break;
+    case 'match_start':
+      message = decodeMatchStart(parsed);
+      break;
+    case 'snapshot':
+      message = decodeSnapshot(parsed);
+      break;
+    case 'match_end':
+      message = decodeMatchEnd(parsed);
+      break;
+    case 'match_aborted': {
+      const roomId = parsed.roomId;
+      if (!isNonEmptyString(roomId, 256) || parsed.reason !== 'participant_left') {
+        message = null;
+      } else {
+        message = { type: 'match_aborted', roomId, reason: 'participant_left' };
+      }
+      break;
+    }
+    case 'room_left': {
+      const roomId = parsed.roomId;
+      message = isNonEmptyString(roomId, 256) ? { type: 'room_left', roomId } : null;
+      break;
+    }
+    case 'pong':
+      message = { type: 'pong' };
+      break;
+    case 'error': {
+      const code = parsed.code;
+      message = isRealtimeErrorCode(code) ? { type: 'error', code } : null;
+      break;
+    }
+    default:
+      return decodeFailure('unknown_message_type');
+  }
+  if (message === null) return decodeFailure('invalid_message');
+  return { ok: true, message };
+}
