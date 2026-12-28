@@ -103,6 +103,11 @@ export interface WarDom {
    * clears the status text; never blocks pointer/keyboard input.
    */
   setNetworkNotice?(text: string | null): void;
+  /**
+   * Mirrors the active radio line into a visually hidden ARIA live region so
+   * screen readers can announce canvas subtitles. Empty string clears it.
+   */
+  setLiveCaption?(text: string): void;
   /** true mirrors `document.body.dataset.loading = 'preview'`; false deletes it. */
   setBodyLoading(loading: boolean): void;
   clearHud(): void;

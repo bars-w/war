@@ -162,6 +162,12 @@ describe('built artifacts', () => {
       '@playgama/bridge',
       'commerce-playgama',
       'commerce-controller',
+      'VkPaymentsAdapter',
+      'vk-payments-adapter',
+      'vk-payments-factory',
+      'vk/payments/',
+      'VKWebAppShowOrderBox',
+      'vk-order-',
     ];
     for (const file of files) {
       if (!TEXT_EXTENSIONS.has(extname(file).toLowerCase())) continue;
@@ -194,6 +200,8 @@ describe('built artifacts', () => {
       expect(modules.some((id) => id.includes('/src/app/commerce-playgama.ts'))).toBe(false);
       expect(modules.some((id) => id.includes('/src/app/commerce-controller.ts'))).toBe(false);
       expect(modules.some((id) => id.includes('/src/platform/playgama/commerce'))).toBe(false);
+      expect(modules.some((id) => id.includes('/src/app/commerce-vk.ts'))).toBe(false);
+      expect(modules.some((id) => id.includes('vk-payments'))).toBe(false);
     }
   });
 
@@ -265,6 +273,11 @@ describe('built artifacts', () => {
         'VKWebAppShowNativeAds',
         'commerce-vk',
         'vk-ads-factory',
+        'VkPaymentsAdapter',
+        'vk-payments-adapter',
+        'vk-payments-factory',
+        'vk/payments/',
+        'vk-order-',
       ];
       const offenders: string[] = [];
       for (const file of textFiles) {

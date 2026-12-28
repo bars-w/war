@@ -27,6 +27,10 @@ const VK_RUNTIME_MARKERS: readonly RegExp[] = [
   /VkAdsAdapter|VkAdsFactory|createVkAds/,
   /vk-ads-adapter|vk-ads-factory|commerce-vk/,
   /VKWebApp(?:Check|Show)NativeAds/i,
+  /VkPaymentsAdapter|VkPaymentsFactory|createVkPayments/,
+  /vk-payments-adapter|vk-payments-factory/,
+  /\/vk\/payments\/(?:catalog|inventory)/,
+  /vk-order-/,
   /\bs07_(?:c2Vj[A-Za-z0-9_-]*|[A-Za-z0-9_-]{8,})/,
   /\bs07(?:s1|m1|c1):/,
 ];
@@ -34,6 +38,7 @@ const VK_RUNTIME_MARKERS: readonly RegExp[] = [
 const VK_VENDOR_ONLY_MARKERS: readonly RegExp[] = [
   /VkPlatformAdapter|VkSyncStorage/,
   /VkAdsAdapter|VkAdsFactory|vk-ads-(?:adapter|factory)|commerce-vk/,
+  /VkPaymentsAdapter|VkPaymentsFactory|vk-payments-(?:adapter|factory)|createVkPayments/,
   /src[\\/]+platform[\\/]+vk[\\/]/i,
   /\bs07(?:s1|m1|c1):/,
   /\bs07_c2Vj[A-Za-z0-9_-]*/,
@@ -166,7 +171,7 @@ describe('VK build configuration contract', () => {
     expect(script).not.toMatch(/process\.env\.[A-Z_]*(?:TOKEN|SECRET|PASSWORD)/);
   });
 
-  it('selects the VK ads-only commerce composition via @commerce and keeps the SDK inside src/platform/vk', () => {
+  it('selects the VK ads + optional payments commerce composition via @commerce and keeps the SDK inside src/platform/vk', () => {
     const viteConfig = readText(resolve(projectRoot, 'vite.config.ts'));
     expect(viteConfig).toContain("'@commerce': commercePath");
     expect(viteConfig).toContain("platformId === 'vk'");
@@ -178,24 +183,41 @@ describe('VK build configuration contract', () => {
     const commerceVk = readText(resolve(projectRoot, 'src/app/commerce-vk.ts'));
     expect(commerceVk).toContain("from '../platform/vk/vk-ads-factory'");
     expect(commerceVk).toContain('createVkAds');
+    expect(commerceVk).toContain('createVkPayments');
+    expect(commerceVk).toContain('catalogGrants');
     expect(commerceVk).toContain('rewarded_ad');
     expect(commerceVk).toContain('rewarded_crystals');
     expect(commerceVk).toContain('notifyNaturalBreak');
     expect(commerceVk).not.toContain('@vkontakte/vk-bridge');
     expect(commerceVk).not.toContain("from '../platform/vk/vk-ads-adapter'");
     expect(commerceVk).not.toContain('new VkAdsAdapter');
+    expect(commerceVk).not.toContain("from '../platform/vk/vk-payments-adapter'");
+    expect(commerceVk).not.toContain('new VkPaymentsAdapter');
 
     const factory = readText(resolve(projectRoot, 'src/platform/vk/vk-ads-factory.ts'));
     expect(factory).toContain("from '@vkontakte/vk-bridge'");
     expect(factory).toContain('new VkAdsAdapter');
     expect(factory).toContain('officialVkAdsBridge');
 
+    const paymentsFactory = readText(resolve(projectRoot, 'src/platform/vk/vk-payments-factory.ts'));
+    expect(paymentsFactory).toContain("from '@vkontakte/vk-bridge'");
+    expect(paymentsFactory).toContain('new VkPaymentsAdapter');
+    expect(paymentsFactory).toContain('officialVkPaymentsBridge');
+    const paymentsAdapter = readText(resolve(projectRoot, 'src/platform/vk/vk-payments-adapter.ts'));
+    expect(paymentsAdapter).toContain("from '@vkontakte/vk-bridge'");
+    expect(paymentsAdapter).toContain("'/vk/payments/catalog'");
+    expect(paymentsAdapter).toContain("'/vk/payments/inventory'");
+    expect(paymentsAdapter).toContain("'VKWebAppShowOrderBox'");
+    expect(paymentsAdapter).toContain('vk-order-');
+
     const appEntry = readText(resolve(projectRoot, 'src/app/main.ts'));
     const warApp = readText(resolve(projectRoot, 'src/app/WarApp.ts'));
     for (const text of [appEntry, warApp]) {
       expect(text).not.toContain('@vkontakte/vk-bridge');
       expect(text).not.toContain('VkAdsAdapter');
+      expect(text).not.toContain('VkPaymentsAdapter');
       expect(text).not.toContain('vk-ads-factory');
+      expect(text).not.toContain('vk-payments-factory');
       expect(text).not.toContain('commerce-vk');
     }
     expect(appEntry).toContain("import { createWarCommerce } from '@commerce';");
@@ -225,6 +247,7 @@ describe('built artifacts', () => {
     expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-none.ts'))).toBe(true);
     expect(audit.modules.some((id) => id.includes('/src/app/commerce-vk.ts'))).toBe(false);
     expect(audit.modules.some((id) => id.includes('/src/platform/vk/vk-ads'))).toBe(false);
+    expect(audit.modules.some((id) => id.includes('/src/platform/vk/vk-payments'))).toBe(false);
     expect(audit.modules.some((id) => id.includes('/src/app/commerce-controller.ts'))).toBe(false);
   });
 
@@ -289,6 +312,10 @@ describe('built artifacts', () => {
       expect(runtime.includes('VKWebAppShowNativeAds')).toBe(true);
       expect(runtime.includes('rewarded_ad')).toBe(true);
       expect(runtime.includes('Бесплатные кристаллы за просмотр')).toBe(true);
+      expect(runtime.includes('/vk/payments/catalog')).toBe(true);
+      expect(runtime.includes('/vk/payments/inventory')).toBe(true);
+      expect(runtime.includes('VKWebAppShowOrderBox')).toBe(true);
+      expect(runtime.includes('vk-order-')).toBe(true);
 
       const licensePath = resolve(vkDist, 'licenses/VK-BRIDGE-LICENSE.txt');
       expect(existsSync(licensePath)).toBe(true);
@@ -299,6 +326,8 @@ describe('built artifacts', () => {
       expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/index.ts'))).toBe(true);
       expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-ads-adapter.ts'))).toBe(true);
       expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-ads-factory.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-payments-adapter.ts'))).toBe(true);
+      expect(audit.modules.some((id) => id.endsWith('/src/platform/vk/vk-payments-factory.ts'))).toBe(true);
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-vk.ts'))).toBe(true);
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-controller.ts'))).toBe(true);
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-none.ts'))).toBe(false);
@@ -315,6 +344,17 @@ describe('built artifacts', () => {
       expect(audit.modules.some((id) => id.includes('playgama-room-session'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('playgama-rating-session'))).toBe(false);
       expect(audit.modules.some((id) => id.endsWith('/src/app/online-playgama.ts'))).toBe(false);
+      // Server code must never enter the client VK artifact: only the client
+      // adapter/fetcher above is shipped; the order service stays on the server.
+      expect(
+        audit.modules.some(
+          (id) =>
+            id.includes('/server/') ||
+            id.includes('vk-payments-service') ||
+            id.includes('vk-order-repository') ||
+            id.includes('vk-payments.ts'),
+        ),
+      ).toBe(false);
     },
   );
 
@@ -331,6 +371,7 @@ describe('built artifacts', () => {
       expect(audit.modules.some((id) => id.includes('@vkontakte/vk-bridge'))).toBe(false);
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-vk.ts'))).toBe(false);
       expect(audit.modules.some((id) => id.includes('vk-ads-'))).toBe(false);
+      expect(audit.modules.some((id) => id.includes('vk-payments'))).toBe(false);
       // Android has its own consent-gated ads-only composition and controller,
       // never VK's commerce or Playgama's storefront.
       expect(audit.modules.some((id) => id.endsWith('/src/app/commerce-android.ts'))).toBe(true);

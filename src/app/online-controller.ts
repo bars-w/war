@@ -522,6 +522,7 @@ export class OnlineController implements HangarOnline {
   private syncScheduled = false;
   private disposed = false;
   private vkReauthNeeded = false;
+  private sessionRequest: Promise<AuthSession> | null = null;
   private connectionNotice: OnlineMatchConnectionNotice | null = null;
   private connectionNoticeSession: SessionRecord | null = null;
 
@@ -614,6 +615,43 @@ export class OnlineController implements HangarOnline {
     };
   }
 
+  /**
+   * Additive own-server access for platform payments (VK). Exposes the
+   * configured server origin and an in-memory session token provider that
+   * reuses `currentSession()` or shares the existing sign-in flow. It never
+   * persists or logs the token and never starts a second VK authorization.
+   */
+  get sessionAccess(): {
+    readonly serverUrl: string | null;
+    getSessionToken(): Promise<string | null>;
+  } {
+    return {
+      serverUrl: this.serverUrl,
+      getSessionToken: () => this.getSessionToken(),
+    };
+  }
+
+  /**
+   * Returns a usable own-server session token held only in memory, or null.
+   * Never rejects. For VK it exchanges fresh signed launch params through the
+   * shared sign-in path; for guest identities it uses `ensureSession()`.
+   */
+  async getSessionToken(): Promise<string | null> {
+    if (this.disposed || this.serverUrl === null) return null;
+    try {
+      const identity = this.ensureIdentity();
+      const active = identity.currentSession();
+      if (active !== null) {
+        return typeof active.token === 'string' && active.token.length > 0 ? active.token : null;
+      }
+      const session = await this.requestSession(identity, 'ensure');
+      if (this.disposed) return null;
+      return typeof session.token === 'string' && session.token.length > 0 ? session.token : null;
+    } catch {
+      return null;
+    }
+  }
+
   open(): void {
     if (this.disposed) return;
     if (this.phase !== 'idle') {
@@ -629,7 +667,7 @@ export class OnlineController implements HangarOnline {
     let pending: Promise<AuthSession>;
     try {
       const identity = this.ensureIdentity();
-      pending = this.vkLaunchParams !== null ? this.signInWithVk(identity) : identity.restoreOrRegister();
+      pending = this.requestSession(identity, 'open');
     } catch (error: unknown) {
       this.failFromError(error);
       return;
@@ -916,6 +954,28 @@ export class OnlineController implements HangarOnline {
     return this.client;
   }
 
+  /**
+   * Shares one in-flight session request between the online dialog and the
+   * VK payments session-token provider. `open` keeps its historical
+   * guest-register / fresh-VK sign-in behaviour; `ensure` reuses the active
+   * session provider (the caller checked `currentSession()` first).
+   */
+  private requestSession(identity: OnlineIdentityLike, mode: 'open' | 'ensure'): Promise<AuthSession> {
+    if (this.sessionRequest !== null) return this.sessionRequest;
+    let pending: Promise<AuthSession>;
+    if (this.vkLaunchParams !== null) {
+      pending = this.signInWithVk(identity);
+    } else {
+      pending = mode === 'open' ? identity.restoreOrRegister() : identity.ensureSession();
+    }
+    this.sessionRequest = pending;
+    const clear = (): void => {
+      if (this.sessionRequest === pending) this.sessionRequest = null;
+    };
+    void pending.then(clear, clear);
+    return pending;
+  }
+
   private dropClient(): void {
     const client = this.client;
     this.client = null;
@@ -1106,8 +1166,7 @@ export class OnlineController implements HangarOnline {
         this.notify();
         // VK sessions are refreshed only with fresh signed launch params; the
         // Android guest flow (ensureSession) is never used for VK identities.
-        session =
-          this.vkLaunchParams !== null ? await this.signInWithVk(identity) : await identity.ensureSession();
+        session = await this.requestSession(identity, 'ensure');
         if (this.disposed || token !== this.operation) return;
       }
       if (this.disposed || token !== this.operation) return;

@@ -32,6 +32,7 @@ import type {
   WarResources,
 } from './WarApp.types';
 import type { CommerceCreateOptions, WarCommerce } from './commerce-types';
+import type { WarOnlineDriver } from './online-types';
 import type { HangarCommerce } from '../ui/components/ui.types';
 import { getLocale, resetLocale } from '../i18n';
 
@@ -85,6 +86,7 @@ interface HarnessOptions {
   readonly battles?: readonly BattleConfig[];
   readonly platformInit?: () => Promise<void>;
   readonly commerce?: WarAppDeps['commerce'];
+  readonly online?: WarAppDeps['online'];
   readonly audioState?: WebPlatformAudioState;
   readonly legacyAudio?: boolean;
   /** Host locale tag reported by the fake platform (omitted = legacy fake). */
@@ -518,6 +520,7 @@ function createHarness(options: HarnessOptions = {}) {
       misc.reloads += 1;
     },
     ...(options.commerce !== undefined ? { commerce: options.commerce } : {}),
+    ...(options.online !== undefined ? { online: options.online } : {}),
   };
   const app = new WarApp(deps);
 
@@ -1148,6 +1151,54 @@ describe('WarApp', () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it('forwards shared own-server session access from the online driver to commerce', async () => {
+    let captured: CommerceCreateOptions | undefined;
+    let tokenCalls = 0;
+    const driver = {
+      sessionAccess: {
+        serverUrl: 'https://online.example.test',
+        getSessionToken: () => {
+          tokenCalls += 1;
+          return Promise.resolve('shared-in-memory-token');
+        },
+      },
+      dispose: vi.fn(),
+    } as unknown as WarOnlineDriver;
+    const h = createHarness({
+      online: () => driver,
+      commerce: (options) => {
+        captured = options;
+        return {
+          ui: emptyCommerceUi(),
+          start: () => Promise.resolve(),
+          dispose: () => {},
+        };
+      },
+    });
+    await h.app.init();
+    await h.flush();
+    expect(captured?.serverUrl).toBe('https://online.example.test');
+    expect(typeof captured?.getSessionToken).toBe('function');
+    await expect(captured?.getSessionToken?.()).resolves.toBe('shared-in-memory-token');
+    expect(tokenCalls).toBe(1);
+    h.app.dispose();
+
+    let withoutAccess: CommerceCreateOptions | undefined;
+    const platformDriver = { dispose: vi.fn() } as unknown as WarOnlineDriver;
+    const plain = createHarness({
+      online: () => platformDriver,
+      commerce: (options) => {
+        withoutAccess = options;
+        return { ui: emptyCommerceUi(), start: () => Promise.resolve(), dispose: () => {} };
+      },
+    });
+    await plain.app.init();
+    await plain.flush();
+    expect(withoutAccess?.serverUrl).toBeUndefined();
+    expect(withoutAccess?.getSessionToken).toBeUndefined();
+    plain.app.dispose();
   });
 
   it('fires the commerce natural-break hook only after an offline match finishes in the menu', async () => {

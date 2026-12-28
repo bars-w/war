@@ -56,6 +56,16 @@ export interface OnlineControllerHost {
 export type OnlineSnapshotWaitResult = 'ready' | 'timeout' | 'interrupted';
 
 /**
+ * Additive own-server session access for platform payments (VK). Playgama
+ * drivers omit it so own-server origins/tokens can never leak into that build.
+ */
+export interface OnlineSessionAccess {
+  readonly serverUrl: string | null;
+  /** In-memory own-server token for authenticated payments; null when unavailable. Never rejects. */
+  getSessionToken(): Promise<string | null>;
+}
+
+/**
  * Driver surface used by WarApp. `HangarOnline` drives the lobby dialog; the
  * remaining hooks mirror the lifecycle callbacks WarApp already needs for the
  * own-server controller (first-snapshot wait, playing/error/teardown).
@@ -73,6 +83,12 @@ export interface WarOnlineDriver extends HangarOnline {
   /** WarApp-level teardown of any online activity (leave match, context loss). */
   abandon(): void;
   dispose(): void;
+  /**
+   * Own-server-only capability (VK/web composition); absent for Playgama.
+   * The VK commerce composition uses it for payments catalog/inventory calls
+   * without starting an independent authorization flow.
+   */
+  readonly sessionAccess?: OnlineSessionAccess;
 }
 
 /** Options supplied by WarApp when it constructs the platform-selected driver. */

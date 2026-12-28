@@ -10,6 +10,17 @@ export interface CommerceCreateOptions {
    * VK/Playgama compositions do not need it.
    */
   readonly storage?: CareerStorage;
+  /**
+   * Own-server origin for authenticated platform payments (VK). Absent/null
+   * when the server is not configured or the platform has no own-server payments.
+   */
+  readonly serverUrl?: string | null;
+  /**
+   * Returns the current own-server session token held in memory by the app
+   * (VK: shared OnlineController session). The composition never persists or
+   * logs it; without a provider VK purchases stay unavailable while ads work.
+   */
+  readonly getSessionToken?: () => Promise<string | null> | string | null;
   /** True only while the hangar menu is visible and not paused/loading. */
   readonly isSafeToShowRewarded?: () => boolean;
   /**

@@ -24,6 +24,7 @@ import type { OnlineMatchConnectionNotice } from './online-connection';
 import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
 import type { WarCommerce } from './commerce-types';
 import { loadKeybinds } from '../input/keybinds';
+import { radioLiveCaption } from './live-caption';
 import { DEFAULT_LOCALE, setLocale, t, type Locale } from '../i18n';
 
 /**
@@ -44,6 +45,7 @@ export class WarApp {
   private drawHUD: typeof DrawHUD | undefined;
   private director: CampaignDirector | undefined;
   private fieldFeedback: CampaignFeedback | undefined;
+  private liveCaption = '';
   private bossActive = false;
   private ui: HangarUI | undefined;
   private render: ViewDraw | undefined;
@@ -162,6 +164,8 @@ export class WarApp {
     }
     this.clearAdSuppression();
     this.clearHostAudioSuppression();
+    this.liveCaption = '';
+    this.deps.dom.setLiveCaption?.('');
     const view = this.render;
     this.render = undefined;
     try {
@@ -218,29 +222,8 @@ export class WarApp {
         now: () => this.deps.now(),
         random: () => careerRandom.next(),
       });
-      if (this.deps.commerce) {
-        try {
-          const commerce = this.deps.commerce({
-            career,
-            storage: this.deps.platform.storage,
-            isSafeToShowRewarded: () => !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
-            isSafeToShowInterstitial: () =>
-              !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
-            onAdActivity: (active) => {
-              this.handleAdActivity(active);
-            },
-          });
-          if (commerce) {
-            this.commerce = commerce;
-            void commerce.start().catch((error: unknown) => {
-              console.error(error);
-            });
-          }
-        } catch (error: unknown) {
-          // Optional commerce must never prevent the game from booting.
-          console.error(error);
-        }
-      }
+      // The own-server online driver is composed first so the VK commerce
+      // composition can reuse its in-memory session (never a second VK auth).
       if (this.deps.online) {
         const platform = this.deps.platform;
         const vkLaunchParams =
@@ -262,6 +245,36 @@ export class WarApp {
           },
           ...(vkLaunchParams !== undefined ? { vkLaunchParams } : {}),
         });
+      }
+      if (this.deps.commerce) {
+        try {
+          const sessionAccess = this.online?.sessionAccess;
+          const commerce = this.deps.commerce({
+            career,
+            storage: this.deps.platform.storage,
+            ...(sessionAccess !== undefined
+              ? {
+                  serverUrl: sessionAccess.serverUrl,
+                  getSessionToken: () => sessionAccess.getSessionToken(),
+                }
+              : {}),
+            isSafeToShowRewarded: () => !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
+            isSafeToShowInterstitial: () =>
+              !this.disposed && this.state.mode === 'menu' && !this.pause.isPaused,
+            onAdActivity: (active) => {
+              this.handleAdActivity(active);
+            },
+          });
+          if (commerce) {
+            this.commerce = commerce;
+            void commerce.start().catch((error: unknown) => {
+              console.error(error);
+            });
+          }
+        } catch (error: unknown) {
+          // Optional commerce must never prevent the game from booting.
+          console.error(error);
+        }
       }
       this.ui = this.deps.createHangar({
         play: (kind, campaignMissionId) => {
@@ -358,6 +371,14 @@ export class WarApp {
     if (!this.hostAudioSuppressed) return;
     this.hostAudioSuppressed = false;
     this.setAudioSuppressed('host', false);
+  }
+
+  /** Mirror the canvas radio line into the DOM only when the spoken message changes. */
+  private syncLiveCaption(): void {
+    const caption = radioLiveCaption(this.fieldFeedback);
+    if (caption === this.liveCaption) return;
+    this.liveCaption = caption;
+    this.deps.dom.setLiveCaption?.(caption);
   }
 
   /** Commerce reported a fullscreen ad start/end; idempotent and failure-safe. */
@@ -907,6 +928,7 @@ export class WarApp {
         render(state, this.time, hangarUi.hero, hangarUi.options);
         this.deps.dom.clearHud();
       }
+      this.syncLiveCaption();
     }
   };
 

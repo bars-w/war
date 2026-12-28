@@ -19,7 +19,10 @@ const OWNED_LOCALIZED_MODULES = [
   'src/app/online-connection.ts',
   'src/app/commerce-controller.ts',
   'src/app/commerce-android.ts',
+  'src/app/commerce-vk.ts',
   'src/app/playgama-online-driver.ts',
+  'src/platform/vk/vk-payments-adapter.ts',
+  'src/platform/vk/vk-payments-factory.ts',
   'src/ui/hangar/online-ui.ts',
   'src/ui/hangar/commerce-ui.ts',
 ] as const;
