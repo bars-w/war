@@ -10,8 +10,11 @@ import { pathToFileURL } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { AuthService } from './auth/auth-service';
+import { PostgresAuthRepository } from './auth/postgres-auth-repository';
 import { loadConfig, type ServerConfig, type ServerEnv } from './config';
-import { createHttpServer, type ReadinessStatus } from './http';
+import { createHttpServer, type HttpAuthDependencies, type ReadinessStatus } from './http';
+import { PostgresRatingRepository } from './postgres-rating-repository';
 
 export interface StartedServer {
   readonly host: string;
@@ -30,8 +33,9 @@ function log(level: 'info' | 'error', event: string, fields: Readonly<Record<str
 
 /**
  * Starts the HTTP skeleton. A configured DATABASE_URL creates a lazy pg Pool;
- * the pool is only touched by /readyz, so startup and liveness never block on
- * an unavailable database. Secrets are never included in log entries.
+ * the pool is only touched by /readyz and auth routes, so startup and liveness
+ * never block on an unavailable database. VK sign-in is enabled only when both
+ * VK_APP_ID and VK_APP_SECRET are configured; secrets are never logged.
  */
 export async function startServer(env: ServerEnv = process.env): Promise<StartedServer> {
   const config = loadConfig(env);
@@ -54,7 +58,27 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     }
   };
 
-  const server = createHttpServer({ readinessCheck });
+  let auth: HttpAuthDependencies | undefined;
+  if (pool !== null) {
+    const ratingRepository = new PostgresRatingRepository(pool);
+    const authService = new AuthService(new PostgresAuthRepository(pool), ratingRepository, {
+      sessionTtlSeconds: config.sessionTtlSeconds,
+    });
+    auth = {
+      authService,
+      ...(config.vkAppId !== null && config.vkAppSecret !== null
+        ? {
+            vk: {
+              appId: config.vkAppId,
+              appSecret: config.vkAppSecret,
+              maxAgeSeconds: config.vkLaunchMaxAgeSeconds,
+            },
+          }
+        : {}),
+    };
+  }
+
+  const server = createHttpServer({ readinessCheck, auth });
   const closePool = async (): Promise<void> => {
     if (pool === null) return;
     const activePool = pool;

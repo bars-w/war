@@ -15,7 +15,7 @@
  * exercise repository control flow, SQL shape and rollback/duplicate behavior
  * deterministically in CI without Docker.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { newDb, type IBackup, type IMemoryDb } from 'pg-mem';
 import type { QueryResultRow } from 'pg';
 
@@ -62,8 +62,14 @@ export interface TransactionalPgMem {
   end(): Promise<void>;
 }
 
-export function loadRatingMigrationSql(): string {
-  return readFileSync(new URL('../../migrations/0001_rating.sql', import.meta.url), 'utf8');
+/** All SQL migrations in lexical filename order; the rating schema (0001) is applied before accounts (0002). */
+export function loadMigrationsSql(): string {
+  const migrationsDirectory = new URL('../../migrations/', import.meta.url);
+  return readdirSync(migrationsDirectory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFileSync(new URL(name, migrationsDirectory), 'utf8'))
+    .join('\n');
 }
 
 class Mutex {
@@ -86,7 +92,7 @@ function firstKeyword(sql: string): string {
 
 export function createTransactionalPgMem(): TransactionalPgMem {
   const db = newDb();
-  const migrationSql = loadRatingMigrationSql();
+  const migrationSql = loadMigrationsSql();
   db.public.none(migrationSql);
   const adapters = db.adapters as unknown as PgMemAdapters;
   const base = new (adapters.createPg().Pool)();

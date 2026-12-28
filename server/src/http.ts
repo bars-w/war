@@ -1,21 +1,67 @@
 /**
- * Minimal Node HTTP surface for the server skeleton.
+ * Minimal Node HTTP surface for the server skeleton and auth slice.
  * Liveness is independent of PostgreSQL; readiness asks an injected check and
- * never returns raw exception text to the caller.
+ * never returns raw exception text. Auth routes require an injected AuthService
+ * stack (in-memory in unit tests, PostgreSQL-backed in main.ts when configured).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { TextDecoder } from 'node:util';
+
+import type { AuthService } from './auth/auth-service';
+import { isOpaqueToken } from './auth/tokens';
+import { verifyVkLaunchParams } from './auth/vk-launch-params';
 
 export type ReadinessStatus = { readonly ready: true } | { readonly ready: false; readonly reason: string };
 
+export interface HttpVkAuthConfig {
+  readonly appId: number;
+  readonly appSecret: string;
+  /** Optional application freshness policy; null/undefined means no TTL check. */
+  readonly maxAgeSeconds?: number | null;
+}
+
+export interface HttpAuthDependencies {
+  readonly authService: AuthService;
+  readonly vk?: HttpVkAuthConfig;
+}
+
 export interface HttpServerDependencies {
   readonly readinessCheck: () => ReadinessStatus | Promise<ReadinessStatus>;
+  readonly auth?: HttpAuthDependencies;
 }
+
+export const MAX_AUTH_BODY_BYTES = 16 * 1024;
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
 } as const;
+
+const ROUTE_METHODS: ReadonlyMap<string, 'GET' | 'POST'> = new Map([
+  ['/healthz', 'GET'],
+  ['/readyz', 'GET'],
+  ['/auth/vk', 'POST'],
+  ['/auth/android/guest', 'POST'],
+  ['/auth/android/recover', 'POST'],
+  ['/auth/logout', 'POST'],
+  ['/me', 'GET'],
+]);
+
+const BEARER_TOKEN_PATTERN = /^Bearer ([A-Za-z0-9_-]{43})$/i;
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+
+class HttpRequestError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+
+  constructor(statusCode: number, code: string) {
+    super(code);
+    this.name = 'HttpRequestError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 function sendJson(
   response: ServerResponse,
@@ -33,11 +79,249 @@ function sendJson(
   response.end(body);
 }
 
+function sendNoContent(response: ServerResponse): void {
+  if (response.headersSent || response.writableEnded) return;
+  response.writeHead(204, {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  response.end();
+}
+
+function sendUnauthorized(response: ServerResponse): void {
+  sendJson(response, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
+}
+
 function requestPathname(request: IncomingMessage): string | null {
   try {
     return new URL(request.url ?? '/', 'http://localhost').pathname;
   } catch {
     return null;
+  }
+}
+
+function parseContentLength(request: IncomingMessage): number | null {
+  const raw = request.headers['content-length'];
+  if (raw === undefined) return null;
+  if (!/^\d+$/.test(raw)) throw new HttpRequestError(400, 'bad_request');
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) throw new HttpRequestError(400, 'bad_request');
+  return value;
+}
+
+function readLimitedBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let declaredLength: number | null;
+    try {
+      declaredLength = parseContentLength(request);
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('invalid content length'));
+      return;
+    }
+    if (declaredLength !== null && declaredLength > maxBytes) {
+      reject(new HttpRequestError(413, 'payload_too_large'));
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const cleanup = (): void => {
+      request.off('data', onData);
+      request.off('end', onEnd);
+      request.off('error', onError);
+      request.off('aborted', onAborted);
+    };
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const onData = (chunk: Buffer | string): void => {
+      if (settled) return;
+      const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      total += buffer.length;
+      if (total > maxBytes) {
+        fail(new HttpRequestError(413, 'payload_too_large'));
+        return;
+      }
+      chunks.push(buffer);
+    };
+    const onEnd = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks, total));
+    };
+    const onError = (error: Error): void => {
+      fail(error);
+    };
+    const onAborted = (): void => {
+      fail(new HttpRequestError(400, 'bad_request'));
+    };
+    request.on('data', onData);
+    request.on('end', onEnd);
+    request.on('error', onError);
+    request.on('aborted', onAborted);
+  });
+}
+
+async function readJsonObject(
+  request: IncomingMessage,
+  allowEmpty: boolean,
+): Promise<Readonly<Record<string, unknown>>> {
+  const body = await readLimitedBody(request, MAX_AUTH_BODY_BYTES);
+  if (body.length === 0) {
+    if (allowEmpty) return {};
+    throw new HttpRequestError(400, 'bad_request');
+  }
+  const contentType = request.headers['content-type'];
+  const mediaType = contentType?.split(';')[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    throw new HttpRequestError(415, 'unsupported_media_type');
+  }
+  let text: string;
+  try {
+    text = UTF8_DECODER.decode(body);
+  } catch {
+    throw new HttpRequestError(400, 'bad_request');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new HttpRequestError(400, 'invalid_json');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new HttpRequestError(400, 'bad_request');
+  }
+  return parsed as Readonly<Record<string, unknown>>;
+}
+
+function exactlyKeys(record: Readonly<Record<string, unknown>>, allowed: readonly string[]): boolean {
+  const keys = Object.keys(record);
+  return keys.length === allowed.length && allowed.every((key) => Object.hasOwn(record, key));
+}
+
+function isStringMap(value: unknown): value is Readonly<Record<string, string>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Readonly<Record<string, unknown>>;
+  for (const key of Object.keys(record)) {
+    if (typeof record[key] !== 'string') return false;
+  }
+  return true;
+}
+
+function parseBearerToken(request: IncomingMessage): string | null {
+  const header = request.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = BEARER_TOKEN_PATTERN.exec(header);
+  const token = match?.[1];
+  return token !== undefined && isOpaqueToken(token) ? token : null;
+}
+
+async function handleAuthRoute(
+  pathname: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+  auth: HttpAuthDependencies,
+): Promise<void> {
+  if (pathname === '/auth/vk') {
+    const vk = auth.vk;
+    if (vk === undefined) {
+      request.resume();
+      sendJson(response, 503, { error: 'vk_auth_not_configured' });
+      return;
+    }
+    const body = await readJsonObject(request, false);
+    if (!exactlyKeys(body, ['launchParams'])) {
+      throw new HttpRequestError(400, 'bad_request');
+    }
+    const launchParams = body.launchParams;
+    if (typeof launchParams !== 'string' && !isStringMap(launchParams)) {
+      throw new HttpRequestError(400, 'bad_request');
+    }
+    const verification = verifyVkLaunchParams(launchParams, vk.appSecret, {
+      expectedAppId: vk.appId,
+      ...(vk.maxAgeSeconds === undefined || vk.maxAgeSeconds === null
+        ? {}
+        : { maxAgeSeconds: vk.maxAgeSeconds }),
+    });
+    if (!verification.ok) {
+      if (verification.reason === 'invalid_configuration') {
+        sendJson(response, 503, { error: 'vk_auth_not_configured' });
+      } else {
+        sendJson(response, 401, { error: 'invalid_launch_params' });
+      }
+      return;
+    }
+    const session = await auth.authService.signInVk(verification.launch);
+    sendJson(response, 200, {
+      token: session.token,
+      playerId: session.playerId,
+      expiresAt: session.expiresAt.toISOString(),
+    });
+    return;
+  }
+
+  if (pathname === '/auth/android/guest') {
+    const body = await readJsonObject(request, true);
+    if (!exactlyKeys(body, [])) throw new HttpRequestError(400, 'bad_request');
+    const guest = await auth.authService.registerAndroidGuest();
+    sendJson(response, 201, {
+      token: guest.token,
+      playerId: guest.playerId,
+      recoveryCode: guest.recoveryCode,
+      expiresAt: guest.expiresAt.toISOString(),
+    });
+    return;
+  }
+
+  if (pathname === '/auth/android/recover') {
+    const body = await readJsonObject(request, false);
+    if (!exactlyKeys(body, ['recoveryCode'])) throw new HttpRequestError(400, 'bad_request');
+    const recoveryCode = body.recoveryCode;
+    if (typeof recoveryCode !== 'string' || recoveryCode.length === 0) {
+      throw new HttpRequestError(400, 'bad_request');
+    }
+    const session = await auth.authService.recoverAndroidGuest(recoveryCode);
+    if (session === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    sendJson(response, 200, {
+      token: session.token,
+      playerId: session.playerId,
+      expiresAt: session.expiresAt.toISOString(),
+    });
+    return;
+  }
+
+  if (pathname === '/auth/logout') {
+    const token = parseBearerToken(request);
+    if (token === null) {
+      request.resume();
+      sendUnauthorized(response);
+      return;
+    }
+    await auth.authService.revokeSession(token);
+    sendNoContent(response);
+    return;
+  }
+
+  if (pathname === '/me') {
+    const token = parseBearerToken(request);
+    if (token === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    const player = await auth.authService.getCurrentPlayer(token);
+    if (player === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    sendJson(response, 200, { playerId: player.playerId, rating: player.rating });
   }
 }
 
@@ -51,34 +335,56 @@ async function handleRequest(
     sendJson(response, 400, { error: 'bad_request' });
     return;
   }
-  if (pathname !== '/healthz' && pathname !== '/readyz') {
+  const requiredMethod = ROUTE_METHODS.get(pathname);
+  if (requiredMethod === undefined) {
+    request.resume();
     sendJson(response, 404, { error: 'not_found' });
     return;
   }
-  if (request.method !== 'GET') {
-    sendJson(response, 405, { error: 'method_not_allowed' }, { Allow: 'GET' });
+  if (request.method !== requiredMethod) {
+    request.resume();
+    sendJson(response, 405, { error: 'method_not_allowed' }, { Allow: requiredMethod });
     return;
   }
   if (pathname === '/healthz') {
     sendJson(response, 200, { status: 'ok' });
     return;
   }
+  if (pathname === '/readyz') {
+    let readiness: ReadinessStatus;
+    try {
+      readiness = await dependencies.readinessCheck();
+    } catch {
+      sendJson(response, 503, { status: 'not_ready', reason: 'readiness_check_failed' });
+      return;
+    }
+    if (readiness.ready) {
+      sendJson(response, 200, { status: 'ready' });
+      return;
+    }
+    sendJson(response, 503, {
+      status: 'not_ready',
+      reason: readiness.reason.trim() === '' ? 'not_ready' : readiness.reason,
+    });
+    return;
+  }
 
-  let readiness: ReadinessStatus;
+  const auth = dependencies.auth;
+  if (auth === undefined) {
+    request.resume();
+    sendJson(response, 503, { error: 'auth_unavailable' });
+    return;
+  }
   try {
-    readiness = await dependencies.readinessCheck();
-  } catch {
-    sendJson(response, 503, { status: 'not_ready', reason: 'readiness_check_failed' });
-    return;
+    await handleAuthRoute(pathname, request, response, auth);
+  } catch (error) {
+    if (error instanceof HttpRequestError) {
+      if (error.code === 'payload_too_large') request.resume();
+      sendJson(response, error.statusCode, { error: error.code });
+      return;
+    }
+    throw error;
   }
-  if (readiness.ready) {
-    sendJson(response, 200, { status: 'ready' });
-    return;
-  }
-  sendJson(response, 503, {
-    status: 'not_ready',
-    reason: readiness.reason.trim() === '' ? 'not_ready' : readiness.reason,
-  });
 }
 
 /** Creates an unbound HTTP server; callers own listen(), shutdown and the readiness probe. */
