@@ -1,0 +1,16 @@
+{
+  "id": "android",
+  "integration": "template",
+  "displayName": "Android (Capacitor 9.2.1 WebView, scaffold)",
+  "base": "./",
+  "orientation": "any",
+  "sdk": "@capacitor/core@9.2.1 + @capacitor/preferences@9.0.3 + @capacitor/app@9.0.3 (bundled into Android web build); native dependencies com.yandex.android:mobileads:8.8.1 and com.my.tracker:mytracker-sdk:3.6.0 declared, not wired or compiled",
+  "appId": "com.sector07.war",
+  "appIdStatus": "provisional",
+  "ads": false,
+  "purchases": false,
+  "auth": false,
+  "cloudSaves": false,
+  "maxBundleBytes": null,
+  "notes": "PROVISIONAL Android Capacitor foundation. appId com.sector07.war is a placeholder package name: agree and replace it (capacitor.config.ts, android/app/build.gradle applicationId/namespace, android/app/src/main/res/values/strings.xml, MainActivity package, and the future store listing) before any store or Yandex/MyTracker registration. npm run build:android emits dist/android via the Android adapter; npm run android:sync builds and copies it plus official Capacitor plugins into the generated android/ Gradle project. Storage uses Capacitor Preferences only (17 keys incl. own-server guest recovery); onlineTransport is own-server; fullscreen is unavailable. Native Yandex Mobile Ads and MyTracker Maven dependencies are declared and manifest permissions are prepared, but no ads/analytics calls, billing, or APK compilation are verified. Requires Android SDK and a JDK compatible with Capacitor 9's Android template (not present in this environment). Do not publish until real native integration and target-device QA are complete."
+}

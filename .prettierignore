@@ -24,3 +24,9 @@ src/**/*.css
 package-lock.json
 public/**
 docs/**
+# Capacitor sync output: copied minified game bundle and generated native config.
+android/app/src/main/assets/**
+android/capacitor-cordova-android-plugins/**
+android/.gradle/**
+android/build/**
+android/app/build/**

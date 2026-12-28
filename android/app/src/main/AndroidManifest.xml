@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+
+        <!--
+            Yandex Mobile Ads 8.8.1 declares no appId meta-data: the native
+            applicationId is the app identity registered in RSYA, and future
+            ad requests receive ad unit ids. Keep automatic SDK initialization
+            off until a native bridge and the consent flow are wired (official
+            opt-out key documented in the quick-start). No AdMob/AppMetrica key.
+        -->
+        <meta-data
+            android:name="com.yandex.mobile.ads.AUTOMATIC_SDK_INITIALIZATION"
+            android:value="false" />
+        <!--
+            MyTracker 3.6.0 has no API-key meta-data either: its tracker id is
+            the first argument of MyTracker.initTracker(String, Application).
+            No init call is made by this scaffold.
+        -->
+    </application>
+
+    <!-- Permissions -->
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        Yandex Mobile Ads >= 4.5.0 and MyTracker declare AD_ID in their AAR
+        manifests by default. Declared explicitly here to make the advertising
+        identifier use visible to store/data-safety review.
+    -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+</manifest>

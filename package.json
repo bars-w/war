@@ -11,8 +11,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:android": "node scripts/build-android.mjs",
     "build:playgama": "node scripts/build-playgama.mjs",
     "build:vk": "node scripts/build-vk.mjs",
+    "android:sync": "node scripts/android-sync.mjs",
     "preview": "node scripts/preview-server.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
@@ -35,12 +37,17 @@
     "gamekit": "node ../../gamekit/cli.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/preferences": "9.0.3",
     "@playgama/bridge": "2.5.3",
     "@vkontakte/vk-bridge": "3.1.0",
     "three": "0.188.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@capacitor/cli": "9.2.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",

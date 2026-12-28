@@ -1,0 +1,72 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+android {
+    namespace = "com.sector07.war"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.sector07.war"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Native Android SDK dependencies prepared for the future bridges. Neither
+    // SDK is called from JS or initialized by this scaffold yet (Yandex Mobile
+    // Ads automatic initialization is disabled in AndroidManifest.xml; no
+    // MyTracker init call exists). These declarations are NOT compile-verified
+    // in this environment (no Android SDK).
+    //
+    // Yandex Mobile Ads SDK 8.8.1 (RSYA): official quick-start
+    // https://ads.yandex.com/helpcenter/en/dev/android/quick-start
+    // Pulled from https://ads.maven.yandex.net/ (configured in android/build.gradle).
+    // Requires AGP >= 8.7, compileSdk >= 34, minSdk >= 21 (template exceeds these).
+    // AppMetrica/analytics arrives only as a transitive dependency of Mobile Ads;
+    // it is not added or configured directly.
+    implementation "com.yandex.android:mobileads:8.8.1"
+    //
+    // MyTracker Android SDK 3.6.0: Maven Central metadata
+    // https://repo1.maven.org/maven2/com/my/tracker/mytracker-sdk/maven-metadata.xml
+    // Tracker ID is supplied at runtime to MyTracker.initTracker(String, Application)
+    // in the future native bridge; it is never hardcoded in the repository.
+    implementation "com.my.tracker:mytracker-sdk:3.6.0"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
