@@ -1,8 +1,10 @@
 /**
  * Strict versioned JSON protocol for the authoritative realtime slice:
- * first-frame auth, lobby rooms, bounded match input, 15 Hz plain snapshots
- * and server-only match_end. Unknown types, extra fields and malformed values
- * are rejected; input-specific rejections are typed and do not kill the socket.
+ * first-frame auth (lobby or resume ticket), lobby rooms, bounded match input,
+ * 15 Hz plain snapshots, disconnect grace notifications, authoritative match
+ * resume and server-only match_end. Unknown types, extra fields and malformed
+ * values are rejected; input-specific rejections are typed and do not kill the
+ * socket.
  */
 import type { KernelSnapshot, SeatInput } from '../../../src/features/battle/kernel/match-kernel';
 import {
@@ -148,6 +150,45 @@ export interface MatchEndMessage {
   readonly rating: MatchEndRating;
 }
 
+/** Sent to other connected participants when a seat enters disconnect grace. */
+export interface ParticipantDisconnectedMessage {
+  readonly type: 'participant_disconnected';
+  readonly playerId: string;
+  readonly seat: number;
+  readonly graceMs: number;
+  /** Absolute wall-clock deadline in epoch milliseconds (Date.now() + graceMs). */
+  readonly reconnectDeadlineMs: number;
+}
+
+/** Sent to other connected participants when a grace seat resumes. */
+export interface ParticipantReconnectedMessage {
+  readonly type: 'participant_reconnected';
+  readonly playerId: string;
+  readonly seat: number;
+}
+
+/**
+ * First (and only) match re-attachment message sent to a socket authenticated
+ * with a resume ticket. Contains the current plain kernel snapshot and resets
+ * the input sequence expectation for the resumed seat to `nextSeq` (1).
+ */
+export interface MatchResumedMessage {
+  readonly type: 'match_resumed';
+  readonly protocolVersion: typeof MATCH_PROTOCOL_VERSION;
+  readonly matchId: string;
+  readonly roomId: string;
+  readonly mode: MatchMode;
+  readonly seat: number;
+  readonly rulesetVersion: MatchRulesetVersion;
+  readonly inputClass: InputClass;
+  readonly tickRate: 180;
+  readonly seats: readonly MatchSeat[];
+  readonly reconnected: true;
+  /** Next expected input sequence for this seat after resume (always 1). */
+  readonly nextSeq: number;
+  readonly snapshot: KernelSnapshot;
+}
+
 export interface MatchAbortedMessage {
   readonly type: 'match_aborted';
   readonly roomId: string;
@@ -197,6 +238,9 @@ export type ServerMessage =
   | SnapshotMessage
   | MatchEndMessage
   | MatchAbortedMessage
+  | ParticipantDisconnectedMessage
+  | ParticipantReconnectedMessage
+  | MatchResumedMessage
   | ErrorMessage
   | { readonly type: 'pong' }
   | { readonly type: 'room_left'; readonly roomId: string };

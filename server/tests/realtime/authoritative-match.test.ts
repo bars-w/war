@@ -895,3 +895,76 @@ describe('ServerMatchRuntime: deterministic kernel result to idempotent rating',
     expect(repo.calls).toBe(0);
   });
 });
+
+describe('AuthoritativeMatch: reconnect input suspension and replay checkpoint', () => {
+  it('suspends a disconnected seat to neutral input and resumes it with nextSeq 1', () => {
+    const fake = fakeKernel({ finishAtTick: 100 });
+    const match = new AuthoritativeMatch(baseOptions({ kernelFactory: fake.factory }));
+    expect(match.acceptInput('guest-a', 5, { move: 1 }, 0)).toEqual({ ok: true, seat: 0, seq: 5 });
+    expect(match.acceptInput('guest-b', 2, { move: -1 }, 0)).toEqual({ ok: true, seat: 1, seq: 2 });
+    match.advance(STEP_MS);
+    expect(fake.inputs.at(-1)).toEqual({ 0: { move: 1 }, 1: { move: -1 } });
+
+    expect(match.suspendSeat('guest-a')).toBe(true);
+    expect(match.suspendSeat('guest-c')).toBe(false);
+    expect(match.isSeatSuspended('guest-a')).toBe(true);
+    expect(match.acceptInput('guest-a', 6, { move: 1 }, 1000)).toEqual({
+      ok: false,
+      reason: 'seat_suspended',
+    });
+    match.advance(STEP_MS);
+    expect(fake.inputs.at(-1)).toEqual({ 1: { move: -1 } });
+
+    expect(match.resumeSeat('guest-a')).toBe(1);
+    expect(match.isSeatSuspended('guest-a')).toBe(false);
+    // The old sequence is reset: nextSeq is 1, so seq 0 is stale and seq 1 is accepted.
+    expect(match.acceptInput('guest-a', 0, { move: 1 }, 2000)).toEqual({
+      ok: false,
+      reason: 'stale_seq',
+    });
+    expect(match.acceptInput('guest-a', 1, { fire: true }, 2000)).toEqual({
+      ok: true,
+      seat: 0,
+      seq: 1,
+    });
+    match.advance(STEP_MS);
+    expect(fake.inputs.at(-1)).toEqual({ 0: { fire: true }, 1: { move: -1 } });
+  });
+
+  it('rebuilds the live kernel from exportReplay via restoreMatchKernel without diverging', () => {
+    const options = baseOptions({ seed: 7, modifiers: { seconds: 5 } });
+    const restored = new AuthoritativeMatch(options);
+    const control = new AuthoritativeMatch(options);
+    const initial = control.snapshot();
+    const seat0 = initial.fighters[0];
+    if (seat0 === undefined) throw new Error('missing fighter');
+    for (const match of [restored, control]) {
+      expect(
+        match.acceptInput('guest-a', 1, { move: 1, aimX: seat0.x + 250, aimY: seat0.y - 20, fire: true }, 0)
+          .ok,
+      ).toBe(true);
+      match.advance(STEP_MS * 24);
+    }
+    const before = restored.snapshot();
+    expect(restored.exportReplay().tick).toBe(24);
+
+    const rebuilt = restored.restoreFromReplay();
+
+    expect(rebuilt).toEqual(before);
+    expect(restored.snapshot()).toEqual(before);
+    restored.advance(STEP_MS * 36);
+    control.advance(STEP_MS * 36);
+    expect(restored.snapshot()).toEqual(control.snapshot());
+    expect(restored.exportReplay()).toEqual(control.exportReplay());
+    expect(restored.tick).toBe(60);
+  });
+
+  it('rejects resume after finish and replay checkpoint restore of a finished match', () => {
+    const match = new AuthoritativeMatch(baseOptions({ modifiers: { seconds: 1 } }));
+    match.advance(STEP_MS * 180);
+    expect(match.finished).toBe(true);
+    expect(() => match.resumeSeat('guest-a')).toThrow();
+    expect(() => match.restoreFromReplay()).toThrow();
+    expect(match.suspendSeat('guest-a')).toBe(false);
+  });
+});

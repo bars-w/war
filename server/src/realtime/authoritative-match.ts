@@ -11,6 +11,7 @@
 import {
   KERNEL_STEP_SECONDS,
   createMatchKernel,
+  restoreMatchKernel,
   type KernelSnapshot,
   type MatchKernel,
   type MatchKernelConfig,
@@ -96,7 +97,8 @@ export type InputAcceptanceResult =
   | { readonly ok: true; readonly seat: number; readonly seq: number }
   | {
       readonly ok: false;
-      readonly reason: 'not_seated' | 'invalid_input' | 'stale_seq' | 'rate_limited' | 'match_finished';
+      readonly reason:
+        'not_seated' | 'invalid_input' | 'stale_seq' | 'rate_limited' | 'seat_suspended' | 'match_finished';
     };
 
 export interface MatchAdvanceBatch {
@@ -125,8 +127,9 @@ export class AuthoritativeMatch {
   readonly seats: readonly MatchSeat[];
   readonly humanPlayerIds: readonly string[];
 
-  private readonly kernel: MatchKernel;
+  private kernel: MatchKernel;
   private readonly seatByPlayer = new Map<string, number>();
+  private readonly suspendedSeats = new Set<number>();
   private readonly playerBySeat = new Map<number, string>();
   private readonly lastSeqBySeat = new Map<number, number>();
   private readonly latestInputBySeat = new Map<number, SeatInput>();
@@ -231,6 +234,64 @@ export class AuthoritativeMatch {
     return this.kernel.exportReplay();
   }
 
+  isSeatSuspended(playerId: string): boolean {
+    const seat = this.seatByPlayer.get(playerId);
+    return seat !== undefined && this.suspendedSeats.has(seat);
+  }
+
+  /**
+   * Marks a disconnected human seat as suspended and clears its latest input,
+   * so kernel ticks continue with neutral input for that seat. Rejects all
+   * input for the seat until it is resumed by the new socket.
+   */
+  suspendSeat(playerId: string): boolean {
+    const seat = this.seatByPlayer.get(playerId);
+    if (seat === undefined) return false;
+    if (this.frozenResult !== null || this.kernel.finished) return false;
+    this.suspendedSeats.add(seat);
+    this.latestInputBySeat.delete(seat);
+    return true;
+  }
+
+  /**
+   * Re-attaches a suspended seat after reconnect: clears neutral suspension,
+   * keeps the neutral input until the new socket sends one, and resets the
+   * monotonic input sequence expectation to 1. Returns the next expected seq.
+   * The per-seat rate-limit bucket is intentionally preserved.
+   */
+  resumeSeat(playerId: string): number {
+    const seat = this.seatByPlayer.get(playerId);
+    if (seat === undefined) throw new RangeError('Player is not seated in this match');
+    if (this.frozenResult !== null || this.kernel.finished) {
+      throw new Error('Cannot resume a finished match');
+    }
+    this.suspendedSeats.delete(seat);
+    this.latestInputBySeat.delete(seat);
+    // Existing validation requires seq > lastSeq; setting 0 makes nextSeq=1.
+    this.lastSeqBySeat.set(seat, 0);
+    return 1;
+  }
+
+  /**
+   * Rebuilds the live kernel from the existing deterministic replay checkpoint
+   * (exportReplay -> restoreMatchKernel) and verifies the replayed snapshot is
+   * identical before swapping it in. Replay cost is O(tick), not O(1).
+   */
+  restoreFromReplay(): KernelSnapshot {
+    if (this.frozenResult !== null || this.kernel.finished) {
+      throw new Error('Cannot restore a finished match');
+    }
+    const liveReplay = this.kernel.exportReplay();
+    const liveSnapshot = this.kernel.snapshot();
+    const restored = restoreMatchKernel(liveReplay);
+    const restoredSnapshot = restored.snapshot();
+    if (JSON.stringify(restoredSnapshot) !== JSON.stringify(liveSnapshot)) {
+      throw new Error('Replay checkpoint diverged from live snapshot');
+    }
+    this.kernel = restored;
+    return restoredSnapshot;
+  }
+
   /**
    * Applies the last valid input for the player's own seat. Clients cannot
    * choose a seat or player id. A rejected input (including a rate-limited or
@@ -246,6 +307,10 @@ export class AuthoritativeMatch {
     if (seat === undefined) {
       this.inputStats.rejectedInputs += 1;
       return { ok: false, reason: 'not_seated' };
+    }
+    if (this.suspendedSeats.has(seat)) {
+      this.inputStats.rejectedInputs += 1;
+      return { ok: false, reason: 'seat_suspended' };
     }
     if (!Number.isSafeInteger(seq) || seq < 0) {
       this.inputStats.rejectedInputs += 1;

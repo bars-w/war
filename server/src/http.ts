@@ -10,7 +10,11 @@ import { TextDecoder } from 'node:util';
 import type { AuthService } from './auth/auth-service';
 import { isOpaqueToken } from './auth/tokens';
 import { verifyVkLaunchParams } from './auth/vk-launch-params';
-import { parseMatchTicketRequest, type MatchTicketService } from './realtime/match-tickets';
+import {
+  parseMatchTicketRequest,
+  type ActiveMatchLookup,
+  type MatchTicketService,
+} from './realtime/match-tickets';
 
 export type ReadinessStatus = { readonly ready: true } | { readonly ready: false; readonly reason: string };
 
@@ -30,6 +34,12 @@ export interface HttpServerDependencies {
   readonly readinessCheck: () => ReadinessStatus | Promise<ReadinessStatus>;
   readonly auth?: HttpAuthDependencies;
   readonly matchTickets?: MatchTicketService;
+  /**
+   * Server-side lookup of the active match binding for an authenticated player.
+   * Only the gateway/active-runtime registry supplies this; clients never send
+   * matchId or seat to the resume-ticket endpoint.
+   */
+  readonly activeMatchLookup?: ActiveMatchLookup;
   /**
    * Exact browser Origins allowed by CORS. Omitted/empty disables CORS headers
    * and preflight handling; requests without Origin work in either mode.
@@ -57,6 +67,7 @@ const ROUTE_METHODS: ReadonlyMap<string, 'GET' | 'POST'> = new Map([
   ['/auth/logout', 'POST'],
   ['/me', 'GET'],
   ['/matches/tickets', 'POST'],
+  ['/matches/resume-tickets', 'POST'],
 ]);
 
 const BEARER_TOKEN_PATTERN = /^Bearer ([A-Za-z0-9_-]{43})$/i;
@@ -270,7 +281,47 @@ async function handleAuthRoute(
   response: ServerResponse,
   auth: HttpAuthDependencies,
   tickets: MatchTicketService | undefined,
+  activeMatchLookup: ActiveMatchLookup | undefined,
 ): Promise<void> {
+  if (pathname === '/matches/resume-tickets') {
+    if (tickets === undefined) {
+      request.resume();
+      sendJson(response, 503, { error: 'tickets_unavailable' });
+      return;
+    }
+    const token = parseBearerToken(request);
+    if (token === null) {
+      request.resume();
+      sendUnauthorized(response);
+      return;
+    }
+    // Strict empty body: either no body or exactly an empty JSON object.
+    const body = await readJsonObject(request, true);
+    if (!exactlyKeys(body, [])) throw new HttpRequestError(400, 'bad_request');
+    const session = await auth.authService.authenticateSession(token);
+    if (session === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    const binding = activeMatchLookup?.(session.playerId) ?? null;
+    if (binding === null) {
+      sendJson(response, 404, { error: 'no_active_match' });
+      return;
+    }
+    const issued = await tickets.issueResumeForSession(token, binding);
+    if (issued === null) {
+      sendUnauthorized(response);
+      return;
+    }
+    sendJson(response, 201, {
+      ticket: issued.ticket,
+      matchId: issued.matchId,
+      seat: issued.seat,
+      expiresAt: issued.expiresAt.toISOString(),
+    });
+    return;
+  }
+
   if (pathname === '/matches/tickets') {
     if (tickets === undefined) {
       request.resume();
@@ -460,7 +511,14 @@ async function handleRequest(
     return;
   }
   try {
-    await handleAuthRoute(pathname, request, response, auth, dependencies.matchTickets);
+    await handleAuthRoute(
+      pathname,
+      request,
+      response,
+      auth,
+      dependencies.matchTickets,
+      dependencies.activeMatchLookup,
+    );
   } catch (error) {
     if (error instanceof HttpRequestError) {
       if (error.code === 'payload_too_large') request.resume();

@@ -6,6 +6,9 @@
  * window allows more humans to join; a full ready room starts immediately.
  * Game input is bound to the authenticated player's seat server-side; snapshots
  * are plain full JSON at 15 Hz; only the server produces match_end/results.
+ * Unexpected disconnects keep the match ticking with neutral seat input for
+ * reconnectGraceMs (default 10 s); a one-time resume ticket reattaches a new
+ * socket through the replay checkpoint, while explicit leave stays immediate.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
@@ -25,10 +28,13 @@ import {
 } from './authoritative-match';
 import {
   MAX_PLAYERS_BY_MODE,
+  isResumeMatchTicket,
+  type ActiveMatchResumeBinding,
   type InputClass,
   type MatchMode,
   type MatchRulesetVersion,
   type MatchTicketService,
+  type ResumeMatchTicketRecord,
 } from './match-tickets';
 import {
   MATCH_PROTOCOL_VERSION,
@@ -38,6 +44,7 @@ import {
   type InputClientMessage,
   type JoinClientMessage,
   type MatchEndMessage,
+  type MatchResumedMessage,
   type MatchSeat,
   type MatchStartMessage,
   type RealtimeErrorCode,
@@ -56,6 +63,7 @@ export const DEFAULT_MAX_CONNECTIONS = 500;
 export const DEFAULT_SIEGE_BOT_FILL_DELAY_MS = 5_500;
 export const DEFAULT_MATCH_LOOP_INTERVAL_MS = 10;
 export const DEFAULT_MAX_TICKS_PER_ADVANCE = 30;
+export const DEFAULT_RECONNECT_GRACE_MS = 10_000;
 
 export interface RealtimeGatewayOptions {
   /** Existing Node HTTP server; the gateway only adds the upgrade handler for `path`. */
@@ -86,6 +94,12 @@ export interface RealtimeGatewayOptions {
   readonly matchLoopIntervalMs?: number;
   readonly maxTicksPerAdvance?: number;
   readonly snapshotEveryTicks?: number;
+  /**
+   * Grace period in milliseconds for an unexpectedly disconnected active
+   * match seat before duel forfeit / siege abort. 0 keeps the legacy immediate
+   * forfeit/abort behavior. Explicit `leave` always terminates immediately.
+   */
+  readonly reconnectGraceMs?: number;
   /** Test/local override for shorter kernel matches (production uses kernel defaults). */
   readonly matchModifiers?: MatchKernelConfig['modifiers'];
   readonly maxRatingAttempts?: number;
@@ -100,7 +114,9 @@ export interface RealtimeGateway {
   readonly path: string;
   /** Advances every active match by `deltaMs` using the same fixed-step accumulator (manual tests). */
   advanceMatches(deltaMs: number): Promise<void>;
-  /** Idempotent: terminates all sockets, clears rooms/timers and detaches from HTTP upgrades. */
+  /** Server-side lookup used by POST /matches/resume-tickets; null for non-participants/ended matches. */
+  getActiveMatchForPlayer(playerId: string): ActiveMatchResumeBinding | null;
+  /** Idempotent: terminates all sockets, clears rooms/grace/match timers and detaches from HTTP upgrades. */
   close(): Promise<void>;
 }
 
@@ -116,6 +132,7 @@ interface ClientState {
   isAlive: boolean;
   authenticated: boolean;
   playerId: string | null;
+  ticketKind: 'lobby' | 'resume' | null;
   ticketScope: TicketScope | null;
   roomId: string | null;
   authTimer: NodeJS.Timeout | null;
@@ -140,9 +157,19 @@ interface Room {
   readonly members: Map<string, RoomMember>;
 }
 
+interface ActiveSeat {
+  readonly seat: number;
+  readonly playerId: string;
+  /** Current attached socket state, or null while the seat is in reconnect grace. */
+  state: ClientState | null;
+  graceTimer: NodeJS.Timeout | null;
+  reconnectDeadlineMs: number | null;
+}
+
 interface ActiveRuntime {
   readonly runtime: ServerMatchRuntime;
   lastAutoAdvanceMs: number;
+  readonly seats: Map<number, ActiveSeat>;
 }
 
 function positiveIntegerOption(value: number | undefined, fallback: number, name: string): number {
@@ -261,6 +288,11 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   const connectionIdFactory = options.connectionIdFactory ?? (() => randomUUID());
   const roomIdFactory = options.roomIdFactory ?? (() => `room-${randomUUID()}`);
   const matchTicketService = options.matchTicketService;
+  const reconnectGraceMs = nonNegativeIntegerOption(
+    options.reconnectGraceMs,
+    DEFAULT_RECONNECT_GRACE_MS,
+    'reconnectGraceMs',
+  );
   const allowedOrigins =
     options.allowedOrigins === undefined ? undefined : Object.freeze([...options.allowedOrigins]);
 
@@ -324,11 +356,30 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     }
   };
 
+  const broadcastExcept = (room: Room, payload: ServerMessage, excludeConnectionId: string): void => {
+    for (const member of room.members.values()) {
+      if (member.state.connectionId === excludeConnectionId || member.state.closed) continue;
+      sendJson(member.state.socket, payload);
+    }
+  };
+
   const clearFillTimer = (room: Room): void => {
     if (room.fillTimer !== null) {
       clearTimeout(room.fillTimer);
       room.fillTimer = null;
     }
+  };
+
+  const clearGraceTimer = (seat: ActiveSeat): void => {
+    if (seat.graceTimer !== null) {
+      clearTimeout(seat.graceTimer);
+      seat.graceTimer = null;
+    }
+    seat.reconnectDeadlineMs = null;
+  };
+
+  const clearGraceTimers = (active: ActiveRuntime): void => {
+    for (const seat of active.seats.values()) clearGraceTimer(seat);
   };
 
   const roomStateMessage = (room: Room): ServerMessage => ({
@@ -342,10 +393,20 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     participants: participantsOf(room),
   });
 
-  const finishRoom = (room: Room): void => {
+  const finishRoom = (room: Room, active?: ActiveRuntime): void => {
     clearFillTimer(room);
+    if (active !== undefined) {
+      clearGraceTimers(active);
+      for (const seat of active.seats.values()) {
+        if (seat.state !== null && seat.state.roomId === room.id) seat.state.roomId = null;
+        seat.state = null;
+        seat.graceTimer = null;
+        seat.reconnectDeadlineMs = null;
+        playerRooms.delete(seat.playerId);
+      }
+    }
     for (const member of room.members.values()) {
-      member.state.roomId = null;
+      if (member.state.roomId === room.id) member.state.roomId = null;
       playerRooms.delete(member.playerId);
     }
     room.members.clear();
@@ -380,9 +441,11 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   const completeRoom = (room: Room, runtime: ServerMatchRuntime): Promise<void> => {
     const existing = finishingRooms.get(room.id);
     if (existing !== undefined) return existing;
+    const active = activeRuntimes.get(room.id);
     room.finishing = true;
     activeRuntimes.delete(room.id);
     clearFillTimer(room);
+    if (active !== undefined) clearGraceTimers(active);
     const operation = (async (): Promise<void> => {
       let rating: MatchRatingOutcome;
       try {
@@ -395,11 +458,11 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       const result = runtime.match.result;
       if (result === null) return;
       broadcast(room, buildMatchEnd(runtime, rating));
-      finishRoom(room);
+      finishRoom(room, active);
     })();
     const guarded = operation
       .catch(() => {
-        if (!closed && rooms.get(room.id) === room) finishRoom(room);
+        if (!closed && rooms.get(room.id) === room) finishRoom(room, active);
       })
       .finally(() => {
         finishingRooms.delete(room.id);
@@ -452,7 +515,21 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       ratingRepository,
       ...(options.maxRatingAttempts !== undefined ? { maxRatingAttempts: options.maxRatingAttempts } : {}),
     });
-    activeRuntimes.set(room.id, { runtime, lastAutoAdvanceMs: nowMs() });
+    const activeSeats = new Map<number, ActiveSeat>();
+    for (const matchSeat of match.seats) {
+      const member = [...room.members.values()].find(
+        (candidate) => candidate.playerId === matchSeat.playerId,
+      );
+      if (member === undefined) throw new Error('Missing room member for match seat');
+      activeSeats.set(matchSeat.seat, {
+        seat: matchSeat.seat,
+        playerId: matchSeat.playerId,
+        state: member.state,
+        graceTimer: null,
+        reconnectDeadlineMs: null,
+      });
+    }
+    activeRuntimes.set(room.id, { runtime, lastAutoAdvanceMs: nowMs(), seats: activeSeats });
     const seats: MatchSeat[] = match.seats.map((seat) => ({
       playerId: seat.playerId,
       seat: seat.seat,
@@ -500,16 +577,30 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     room.fillTimer = timer;
   };
 
-  const abortSiegeRoom = (room: Room, runtime: ServerMatchRuntime): void => {
+  const findActiveSeatByState = (active: ActiveRuntime, state: ClientState): ActiveSeat | undefined => {
+    for (const seat of active.seats.values()) {
+      if (seat.state === state) return seat;
+    }
+    return undefined;
+  };
+
+  const findActiveRuntimeByMatchId = (matchId: string): ActiveRuntime | undefined => {
+    for (const active of activeRuntimes.values()) {
+      if (active.runtime.match.matchId === matchId) return active;
+    }
+    return undefined;
+  };
+
+  const abortActiveRoom = (room: Room, active: ActiveRuntime, resultReason: string): void => {
+    if (room.finishing || activeRuntimes.get(room.id) !== active) return;
+    room.finishing = true;
     activeRuntimes.delete(room.id);
     clearFillTimer(room);
-    runtime.match.abort('participant_left');
+    clearGraceTimers(active);
+    active.runtime.match.abort(resultReason);
     rooms.delete(room.id);
     const remaining = [...room.members.values()];
-    room.members.clear();
     for (const member of remaining) {
-      member.state.roomId = null;
-      playerRooms.delete(member.playerId);
       if (!member.state.closed) {
         sendJson(member.state.socket, {
           type: 'match_aborted',
@@ -518,48 +609,105 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
         });
       }
     }
+    finishRoom(room, active);
   };
 
-  const detachFromRoom = (state: ClientState, acknowledge: boolean): void => {
+  const handleGraceExpired = (room: Room, active: ActiveRuntime, seat: ActiveSeat): void => {
+    if (closed || room.finishing || activeRuntimes.get(room.id) !== active) return;
+    if (seat.state !== null) return;
+    if (active.runtime.match.finished || active.runtime.match.result !== null) return;
+    seat.graceTimer = null;
+    seat.reconnectDeadlineMs = null;
+    if (room.mode === 'duel') {
+      const otherSeat = [...active.seats.values()].find((candidate) => candidate.seat !== seat.seat);
+      const otherConnected =
+        otherSeat !== undefined &&
+        otherSeat.state !== null &&
+        !otherSeat.state.closed &&
+        otherSeat.state.socket.readyState === WebSocket.OPEN;
+      if (otherConnected) {
+        active.runtime.match.forfeit(seat.playerId);
+      } else {
+        // Both duel seats are disconnected (or no other connected seat remains):
+        // nobody returned within grace, so annul without rating.
+        clearGraceTimers(active);
+        active.runtime.match.abort('both_disconnected');
+      }
+      void completeRoom(room, active.runtime);
+      return;
+    }
+    // Siege: a human seat was not restored before its deadline -> abort without rating.
+    abortActiveRoom(room, active, 'reconnect_timeout');
+  };
+
+  const beginReconnectGrace = (room: Room, active: ActiveRuntime, seat: ActiveSeat): void => {
+    clearGraceTimer(seat);
+    seat.state = null;
+    active.runtime.match.suspendSeat(seat.playerId);
+    const reconnectDeadlineMs = Date.now() + reconnectGraceMs;
+    seat.reconnectDeadlineMs = reconnectDeadlineMs;
+    const timer = setTimeout(() => {
+      seat.graceTimer = null;
+      handleGraceExpired(room, active, seat);
+    }, reconnectGraceMs);
+    timer.unref();
+    seat.graceTimer = timer;
+    const notification: ServerMessage = {
+      type: 'participant_disconnected',
+      playerId: seat.playerId,
+      seat: seat.seat,
+      graceMs: reconnectGraceMs,
+      reconnectDeadlineMs,
+    };
+    broadcast(room, notification);
+  };
+
+  const detachFromRoom = (state: ClientState, explicitLeave: boolean): void => {
     const roomId = state.roomId;
     if (roomId === null) return;
     state.roomId = null;
-    if (state.playerId !== null) playerRooms.delete(state.playerId);
     const room = rooms.get(roomId);
-    if (room === undefined) return;
-    if (room.status === 'waiting') clearFillTimer(room);
+    if (room === undefined) {
+      if (state.playerId !== null) playerRooms.delete(state.playerId);
+      return;
+    }
+    if (room.status === 'waiting') {
+      clearFillTimer(room);
+      if (state.playerId !== null) playerRooms.delete(state.playerId);
+      const removed = room.members.delete(state.connectionId);
+      if (explicitLeave) sendJson(state.socket, { type: 'room_left', roomId });
+      if (!removed) return;
+      if (room.members.size === 0) {
+        rooms.delete(roomId);
+        return;
+      }
+      broadcast(room, roomStateMessage(room));
+      refreshStartConditions(room);
+      return;
+    }
+
+    const active = activeRuntimes.get(roomId);
+    const seat = active === undefined ? undefined : findActiveSeatByState(active, state);
     const removed = room.members.delete(state.connectionId);
-    if (acknowledge) sendJson(state.socket, { type: 'room_left', roomId });
+    if (explicitLeave) sendJson(state.socket, { type: 'room_left', roomId });
+    if (active === undefined || seat === undefined) {
+      // Match is already finishing/finished or this connection was superseded.
+      if (state.playerId !== null) playerRooms.delete(state.playerId);
+      return;
+    }
     if (!removed) return;
+    seat.state = null;
 
-    if (room.status === 'started') {
-      const active = activeRuntimes.get(roomId);
-      if (room.finishing || active === undefined) {
-        // A natural finish/forfeit is already being finalized: just leave the member out.
-        return;
-      }
+    if (explicitLeave || reconnectGraceMs === 0) {
       if (room.mode === 'duel') {
-        activeRuntimes.delete(roomId);
-        clearFillTimer(room);
-        if (state.playerId !== null) runtimeForfeit(active.runtime, state.playerId);
-        else active.runtime.match.abort('participant_left');
+        active.runtime.match.forfeit(seat.playerId);
         void completeRoom(room, active.runtime);
-        return;
+      } else {
+        abortActiveRoom(room, active, 'participant_left');
       }
-      abortSiegeRoom(room, active.runtime);
       return;
     }
-
-    if (room.members.size === 0) {
-      rooms.delete(roomId);
-      return;
-    }
-    broadcast(room, roomStateMessage(room));
-    refreshStartConditions(room);
-  };
-
-  const runtimeForfeit = (runtime: ServerMatchRuntime, playerId: string): void => {
-    runtime.match.forfeit(playerId);
+    beginReconnectGrace(room, active, seat);
   };
 
   const cleanupClient = (state: ClientState): void => {
@@ -573,8 +721,116 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     detachFromRoom(state, false);
   };
 
+  const sendAuthFailure = (state: ClientState): void => {
+    sendError(state.socket, 'auth_failed');
+    closeSocket(state.socket, 1008, 'auth_failed');
+  };
+
+  const getActiveMatchForPlayer = (playerId: string): ActiveMatchResumeBinding | null => {
+    for (const [roomId, active] of activeRuntimes) {
+      const room = rooms.get(roomId);
+      if (room === undefined || room.finishing || active.runtime.match.result !== null) continue;
+      for (const seat of active.seats.values()) {
+        if (seat.playerId === playerId) {
+          return {
+            matchId: active.runtime.match.matchId,
+            mode: room.mode,
+            rulesetVersion: room.rulesetVersion,
+            inputClass: room.inputClass,
+            seat: seat.seat,
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  const attachResumedSocket = (state: ClientState, ticket: ResumeMatchTicketRecord): void => {
+    const active = findActiveRuntimeByMatchId(ticket.matchId);
+    const room = active === undefined ? undefined : rooms.get(active.runtime.match.roomId);
+    if (
+      active === undefined ||
+      room === undefined ||
+      room.status !== 'started' ||
+      room.finishing ||
+      active.runtime.match.result !== null ||
+      active.runtime.match.finished
+    ) {
+      sendAuthFailure(state);
+      return;
+    }
+    const seat = active.seats.get(ticket.seat);
+    if (
+      seat === undefined ||
+      seat.playerId !== ticket.playerId ||
+      ticket.mode !== room.mode ||
+      ticket.rulesetVersion !== room.rulesetVersion ||
+      ticket.inputClass !== room.inputClass
+    ) {
+      sendAuthFailure(state);
+      return;
+    }
+    // Deterministic replay checkpoint rebuild: verify the live snapshot can be
+    // reproduced from the existing kernel replay before accepting the new socket.
+    try {
+      active.runtime.match.restoreFromReplay();
+    } catch {
+      sendAuthFailure(state);
+      return;
+    }
+    const previousState = seat.state;
+    if (previousState !== null) {
+      if (previousState.roomId === room.id) previousState.roomId = null;
+      room.members.delete(previousState.connectionId);
+      closeSocket(previousState.socket, 4001, 'session_replaced');
+    }
+    clearGraceTimer(seat);
+    const nextSeq = active.runtime.match.resumeSeat(ticket.playerId);
+    state.authenticated = true;
+    state.playerId = ticket.playerId;
+    state.ticketKind = 'resume';
+    state.ticketScope = {
+      mode: ticket.mode,
+      rulesetVersion: ticket.rulesetVersion,
+      inputClass: ticket.inputClass,
+    };
+    state.roomId = room.id;
+    seat.state = state;
+    room.members.set(state.connectionId, { state, playerId: ticket.playerId, ready: true });
+    playerRooms.set(ticket.playerId, room.id);
+    const seats: MatchSeat[] = active.runtime.match.seats.map((matchSeat) => ({
+      playerId: matchSeat.playerId,
+      seat: matchSeat.seat,
+    }));
+    broadcastExcept(
+      room,
+      { type: 'participant_reconnected', playerId: ticket.playerId, seat: seat.seat },
+      state.connectionId,
+    );
+    const resumed: MatchResumedMessage = {
+      type: 'match_resumed',
+      protocolVersion: MATCH_PROTOCOL_VERSION,
+      matchId: active.runtime.match.matchId,
+      roomId: room.id,
+      mode: room.mode,
+      seat: seat.seat,
+      rulesetVersion: room.rulesetVersion,
+      inputClass: room.inputClass,
+      tickRate: MATCH_TICK_RATE,
+      seats,
+      reconnected: true,
+      nextSeq,
+      snapshot: active.runtime.match.snapshot(),
+    };
+    sendJson(state.socket, resumed);
+  };
+
   const handleJoin = (state: ClientState, message: JoinClientMessage): void => {
     const socket = state.socket;
+    if (state.ticketKind !== 'lobby') {
+      sendError(socket, 'ticket_scope_mismatch');
+      return;
+    }
     if (state.roomId !== null || state.playerId === null || state.ticketScope === null) {
       sendError(socket, 'already_in_room');
       return;
@@ -700,6 +956,12 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       sendError(socket, 'match_not_active');
       return;
     }
+    const seatNumber = active.runtime.match.seatForPlayer(state.playerId);
+    const seat = seatNumber === null ? undefined : active.seats.get(seatNumber);
+    if (seat === undefined || seat.state !== state) {
+      sendError(socket, 'match_not_active');
+      return;
+    }
     const result = active.runtime.match.acceptInput(state.playerId, message.seq, message.input, nowMs());
     if (result.ok) return;
     if (result.reason === 'rate_limited') {
@@ -741,16 +1003,25 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       const redeemed = await matchTicketService.redeem(message.ticket);
       if (state.closed) return;
       if (!redeemed.ok) {
-        sendError(socket, 'auth_failed');
-        closeSocket(socket, 1008, 'auth_failed');
+        sendAuthFailure(state);
+        return;
+      }
+      const redeemedTicket = redeemed.ticket;
+      if (redeemedTicket.kind === 'resume') {
+        if (!isResumeMatchTicket(redeemedTicket)) {
+          sendAuthFailure(state);
+          return;
+        }
+        attachResumedSocket(state, redeemedTicket);
         return;
       }
       state.authenticated = true;
-      state.playerId = redeemed.ticket.playerId;
+      state.playerId = redeemedTicket.playerId;
+      state.ticketKind = 'lobby';
       state.ticketScope = {
-        mode: redeemed.ticket.mode,
-        rulesetVersion: redeemed.ticket.rulesetVersion,
-        inputClass: redeemed.ticket.inputClass,
+        mode: redeemedTicket.mode,
+        rulesetVersion: redeemedTicket.rulesetVersion,
+        inputClass: redeemedTicket.inputClass,
       };
       sendJson(socket, {
         type: 'welcome',
@@ -799,6 +1070,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       isAlive: true,
       authenticated: false,
       playerId: null,
+      ticketKind: null,
       ticketScope: null,
       roomId: null,
       authTimer: null,
@@ -890,6 +1162,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
   return {
     path,
     advanceMatches,
+    getActiveMatchForPlayer,
     close(): Promise<void> {
       if (closePromise !== null) return closePromise;
       closed = true;
@@ -897,6 +1170,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       if (matchLoopTimer !== null) clearInterval(matchLoopTimer);
       clearInterval(heartbeat);
       for (const room of rooms.values()) clearFillTimer(room);
+      for (const active of activeRuntimes.values()) clearGraceTimers(active);
       for (const state of connections.values()) {
         state.closed = true;
         if (state.authTimer !== null) {

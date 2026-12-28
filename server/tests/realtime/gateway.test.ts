@@ -9,6 +9,7 @@ import { generateOpaqueToken } from '../../src/auth/tokens';
 import { createHttpServer } from '../../src/http';
 import { InMemoryRatingRepository } from '../../src/in-memory-rating-repository';
 import {
+  DEFAULT_RECONNECT_GRACE_MS,
   createRealtimeGateway,
   type RealtimeGateway,
   type RealtimeGatewayOptions,
@@ -121,10 +122,12 @@ async function createTestApp(
     ttlSeconds: options.ticketTtlSeconds ?? 30,
     now: () => new Date(nowMs),
   });
+  let gatewayRef: RealtimeGateway | null = null;
   const server = createHttpServer({
     readinessCheck: () => ({ ready: true }),
     auth: { authService },
     matchTickets: ticketService,
+    activeMatchLookup: (playerId) => gatewayRef?.getActiveMatchForPlayer(playerId) ?? null,
   });
   const baseUrl = await listen(server);
   const gateway = createRealtimeGateway({
@@ -134,6 +137,7 @@ async function createTestApp(
     ratingRepository: ratings,
     ...(options.gateway ?? {}),
   });
+  gatewayRef = gateway;
   const wsUrl = `ws://127.0.0.1:${new URL(baseUrl).port}${gateway.path}`;
   const clients: WsTestClient[] = [];
 
@@ -721,70 +725,73 @@ describe('WebSocket gateway: leave, disconnect, heartbeat and limits', () => {
   });
 
   it('awards a duel forfeit to the remaining player with one rating update when the opponent disconnects', async () => {
-    await withRealtimeApp(async (app) => {
-      const guestA = await app.createGuest();
-      const guestB = await app.createGuest();
-      const guestC = await app.createGuest();
-      const { client: alice } = await app.connectGuest(guestA, DUEL_KEYBOARD);
-      const { client: bob } = await app.connectGuest(guestB, DUEL_KEYBOARD);
-      const { client: carol } = await app.connectGuest(guestC, DUEL_KEYBOARD);
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const guestC = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, DUEL_KEYBOARD);
+        const { client: bob } = await app.connectGuest(guestB, DUEL_KEYBOARD);
+        const { client: carol } = await app.connectGuest(guestC, DUEL_KEYBOARD);
 
-      alice.sendJson({ type: 'join', ...DUEL_KEYBOARD });
-      const roomId = stringField(await alice.nextType('room_state'), 'roomId');
-      bob.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
-      await alice.nextType('room_state');
-      await bob.nextType('room_state');
-      await alice.nextType('match_ready');
-      await bob.nextType('match_ready');
-      alice.sendJson({ type: 'set_ready', ready: true });
-      await alice.nextType('room_state');
-      await bob.nextType('room_state');
-      bob.sendJson({ type: 'set_ready', ready: true });
-      await alice.nextType('room_state');
-      await bob.nextType('room_state');
-      await alice.nextType('match_start');
-      await bob.nextType('match_start');
+        alice.sendJson({ type: 'join', ...DUEL_KEYBOARD });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.nextType('match_ready');
+        await bob.nextType('match_ready');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        await alice.nextType('match_start');
+        await bob.nextType('match_start');
 
-      bob.terminate();
-      const ended = await alice.nextType('match_end');
-      expect(ended).toMatchObject({
-        type: 'match_end',
-        roomId,
-        mode: 'duel',
-        rulesetVersion: '1',
-        reason: 'forfeit',
-        outcome: 'A',
-        winnerPlayerIds: [guestA.playerId],
-      });
-      expect(ended).not.toHaveProperty('tickRate');
-      expect(asRecord(ended.finalSnapshot)).toMatchObject({ finished: false });
-      expect(ended.rating).toMatchObject({
-        status: 'applied',
-        deltas: [
-          {
-            playerId: guestA.playerId,
-            ratingBefore: 1000,
-            ratingAfter: 1016,
-            delta: 16,
-            matchesPlayedBefore: 0,
-            matchesPlayedAfter: 1,
-          },
-          {
-            playerId: guestB.playerId,
-            ratingBefore: 1000,
-            ratingAfter: 984,
-            delta: -16,
-            matchesPlayedBefore: 0,
-            matchesPlayedAfter: 1,
-          },
-        ],
-      });
-      expect(await app.gateway.advanceMatches(100)).toBeUndefined();
-      expect(stringField(ended, 'matchId')).toMatch(/^match-/);
+        bob.terminate();
+        const ended = await alice.nextType('match_end');
+        expect(ended).toMatchObject({
+          type: 'match_end',
+          roomId,
+          mode: 'duel',
+          rulesetVersion: '1',
+          reason: 'forfeit',
+          outcome: 'A',
+          winnerPlayerIds: [guestA.playerId],
+        });
+        expect(ended).not.toHaveProperty('tickRate');
+        expect(asRecord(ended.finalSnapshot)).toMatchObject({ finished: false });
+        expect(ended.rating).toMatchObject({
+          status: 'applied',
+          deltas: [
+            {
+              playerId: guestA.playerId,
+              ratingBefore: 1000,
+              ratingAfter: 1016,
+              delta: 16,
+              matchesPlayedBefore: 0,
+              matchesPlayedAfter: 1,
+            },
+            {
+              playerId: guestB.playerId,
+              ratingBefore: 1000,
+              ratingAfter: 984,
+              delta: -16,
+              matchesPlayedBefore: 0,
+              matchesPlayedAfter: 1,
+            },
+          ],
+        });
+        expect(await app.gateway.advanceMatches(100)).toBeUndefined();
+        expect(stringField(ended, 'matchId')).toMatch(/^match-/);
 
-      carol.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
-      expect(await carol.nextType('error')).toEqual({ type: 'error', code: 'room_not_found' });
-    });
+        carol.sendJson({ type: 'join', roomId, ...DUEL_KEYBOARD });
+        expect(await carol.nextType('error')).toEqual({ type: 'error', code: 'room_not_found' });
+      },
+      { gateway: { reconnectGraceMs: 0 } },
+    );
   });
 
   it('uses WebSocket ping/pong heartbeat to terminate silent clients and clean their rooms', async () => {
@@ -1541,6 +1548,566 @@ describe('WebSocket gateway: Origin allowlist', () => {
         expect((await noOrigin.nextType('welcome')).playerId).toBe(guest.playerId);
       },
       { gateway: { allowedOrigins: [] } },
+    );
+  });
+});
+
+async function postResumeTicket(
+  app: RealtimeTestApp,
+  sessionToken: string,
+): Promise<{ readonly status: number; readonly body: JsonObject }> {
+  const response = await fetch(`${app.baseUrl}/matches/resume-tickets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${sessionToken}` },
+  });
+  return { status: response.status, body: asRecord(await readJson(response)) };
+}
+
+async function openResumeSocket(
+  app: RealtimeTestApp,
+  ticket: string,
+): Promise<{ readonly client: WsTestClient; readonly resumed: JsonObject }> {
+  const client = await app.connect();
+  client.sendJson({ type: 'auth', ticket });
+  const resumed = await client.nextType('match_resumed');
+  return { client, resumed };
+}
+
+describe('WebSocket gateway: reconnect grace and resume', () => {
+  it('uses a 10 second reconnect grace by default', () => {
+    expect(DEFAULT_RECONNECT_GRACE_MS).toBe(10_000);
+  });
+
+  it('keeps a duel alive across disconnect, resumes the same seat with match_resumed, resets seq to 1 and rates once', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+
+        alice.sendJson({ type: 'input', seq: 5, input: { move: 1, fire: true, aimX: 1000, aimY: 500 } });
+        alice.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await app.advanceMatches(70);
+        const beforeDisconnect = await bob.nextType('snapshot');
+        await alice.nextType('snapshot');
+        expect(beforeDisconnect.tick).toBe(12);
+
+        const beforeDisconnectAt = Date.now();
+        alice.terminate();
+        const disconnected = await bob.nextType('participant_disconnected', 1500);
+        expect(disconnected).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 500,
+        });
+        const deadline = disconnected.reconnectDeadlineMs;
+        if (typeof deadline !== 'number') throw new Error('expected numeric reconnectDeadlineMs');
+        expect(deadline).toBeGreaterThanOrEqual(beforeDisconnectAt + 450);
+        expect(deadline).toBeLessThanOrEqual(Date.now() + 550);
+        await bob.expectNoType('match_end', 30);
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+
+        // The authoritative match keeps ticking during grace while the seat gets neutral input.
+        await app.advanceMatches(70);
+        const duringGrace = await bob.nextType('snapshot');
+        expect(Number(duringGrace.tick)).toBeGreaterThanOrEqual(24);
+        await bob.expectNoType('match_end', 20);
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+
+        const issued = await postResumeTicket(app, guestA.token);
+        expect(issued.status).toBe(201);
+        expect(issued.body).toMatchObject({ matchId, seat: 0 });
+        const ticket = stringField(issued.body, 'ticket');
+
+        const { client: resumedClient, resumed } = await openResumeSocket(app, ticket);
+        expect(resumed).toMatchObject({
+          type: 'match_resumed',
+          protocolVersion: 1,
+          matchId,
+          roomId,
+          mode: 'duel',
+          seat: 0,
+          rulesetVersion: '1',
+          inputClass: 'keyboard_mouse',
+          tickRate: 180,
+          seats: [
+            { playerId: guestA.playerId, seat: 0 },
+            { playerId: guestB.playerId, seat: 1 },
+          ],
+          reconnected: true,
+          nextSeq: 1,
+        });
+        expect(JSON.stringify(resumed)).not.toContain(ticket);
+        expect(JSON.stringify(resumed)).not.toContain(guestA.token);
+        expect(resumed).not.toHaveProperty('seed');
+        expect(resumed).not.toHaveProperty('ticket');
+        const resumedSnapshot = asRecord(resumed.snapshot);
+        expect(resumedSnapshot.finished).toBe(false);
+        expect(Number(resumedSnapshot.tick)).toBeGreaterThanOrEqual(24);
+        expect(resumedSnapshot.fighters).toHaveLength(2);
+        expect(JSON.parse(JSON.stringify(resumed.snapshot)) as unknown).toEqual(resumed.snapshot);
+        expect(await bob.nextType('participant_reconnected')).toEqual({
+          type: 'participant_reconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+        });
+        await bob.expectNoType('match_end', 20);
+
+        // A new socket starts again at seq=1 even though the old socket had reached seq=5.
+        resumedClient.sendJson({ type: 'input', seq: 1, input: { move: -1 } });
+        resumedClient.sendJson({ type: 'ping' });
+        expect(await resumedClient.nextType('pong')).toEqual({ type: 'pong' });
+        await resumedClient.expectNoType('error', 20);
+        resumedClient.sendJson({ type: 'input', seq: 1, input: { move: 1 } });
+        expect(await resumedClient.nextType('error')).toEqual({
+          type: 'error',
+          code: 'stale_input_seq',
+        });
+        resumedClient.sendJson({ type: 'input', seq: 2, input: { move: 0 } });
+        resumedClient.sendJson({ type: 'ping' });
+        expect(await resumedClient.nextType('pong')).toEqual({ type: 'pong' });
+        await resumedClient.expectNoType('error', 20);
+
+        await app.advanceMatches(70);
+        const afterResume = await resumedClient.nextType('snapshot');
+        await bob.nextType('snapshot');
+        expect(Number(afterResume.tick)).toBeGreaterThanOrEqual(36);
+
+        await app.advanceMatches(1000);
+        const aliceMessages = await collectUntil(resumedClient, 'match_end');
+        const bobMessages = await collectUntil(bob, 'match_end');
+        const end = aliceMessages.at(-1);
+        if (end === undefined) throw new Error('missing reconciled match_end');
+        expect(end).toMatchObject({
+          type: 'match_end',
+          protocolVersion: 1,
+          matchId,
+          roomId,
+          mode: 'duel',
+          reason: 'completed',
+          outcome: 'draw',
+          rating: { status: 'applied' },
+        });
+        expect(bobMessages.at(-1)).toEqual(end);
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        const record = await app.ratings.getMatch(matchId);
+        expect(record).toMatchObject({ outcome: 'draw', ratingApplied: false });
+        expect(await app.ratings.getMatch(matchId)).toEqual(record);
+
+        await app.advanceMatches(100);
+        await resumedClient.expectNoType('match_end', 30);
+        expect((await postResumeTicket(app, guestA.token)).status).toBe(404);
+        expect((await postResumeTicket(app, guestB.token)).status).toBe(404);
+        // The resumed socket is authenticated for the match only, not as a lobby ticket.
+        resumedClient.sendJson({ type: 'join', ...DUEL_KEYBOARD });
+        expect(await resumedClient.nextType('error')).toEqual({
+          type: 'error',
+          code: 'ticket_scope_mismatch',
+        });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 500,
+        },
+      },
+    );
+  });
+
+  it('forfeits to the remaining duel player and rates once when the reconnect deadline expires', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        const issued = await postResumeTicket(app, guestA.token);
+        expect(issued.status).toBe(201);
+        const unusedResumeTicket = stringField(issued.body, 'ticket');
+
+        alice.terminate();
+        const disconnected = await bob.nextType('participant_disconnected', 1500);
+        expect(disconnected).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 60,
+        });
+        await bob.expectNoType('match_end', 20);
+
+        const end = await bob.nextType('match_end', 2000);
+        expect(end).toMatchObject({
+          type: 'match_end',
+          matchId,
+          mode: 'duel',
+          reason: 'forfeit',
+          outcome: 'B',
+          winnerPlayerIds: [guestB.playerId],
+          rating: { status: 'applied' },
+        });
+        expect(asRecord(end.rating)).toMatchObject({
+          deltas: [
+            { playerId: guestA.playerId, ratingBefore: 1000, ratingAfter: 984, delta: -16 },
+            { playerId: guestB.playerId, ratingBefore: 1000, ratingAfter: 1016, delta: 16 },
+          ],
+        });
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 984, matchesPlayed: 1 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1016, matchesPlayed: 1 });
+        expect(await app.ratings.getMatch(matchId)).toMatchObject({
+          outcome: 'B',
+          ratingApplied: true,
+        });
+        await bob.expectNoType('match_end', 20);
+        await app.advanceMatches(100);
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1016, matchesPlayed: 1 });
+
+        // A resume ticket issued before expiry is spent, then rejected as an auth failure.
+        expect((await postResumeTicket(app, guestA.token)).status).toBe(404);
+        const lateSocket = await app.connect();
+        lateSocket.sendJson({ type: 'auth', ticket: unusedResumeTicket });
+        expect(await lateSocket.nextType('error')).toEqual({ type: 'error', code: 'auth_failed' });
+        expect((await lateSocket.waitClose(1000)).code).toBe(1008);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 60,
+        },
+      },
+    );
+  });
+
+  it('annuls a duel without rating when both seats stay disconnected beyond grace', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        alice.terminate();
+        expect(await bob.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+        });
+        bob.terminate();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect((await postResumeTicket(app, guestA.token)).status).toBe(404);
+        expect((await postResumeTicket(app, guestB.token)).status).toBe(404);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 60,
+        },
+      },
+    );
+  });
+
+  it('continues a two-seat-disconnected duel when one player returns, then forfeits the absent seat on expiry', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        alice.terminate();
+        bob.terminate();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+
+        const issued = await postResumeTicket(app, guestA.token);
+        expect(issued.status).toBe(201);
+        const { client: resumedA } = await openResumeSocket(app, stringField(issued.body, 'ticket'));
+        const end = await resumedA.nextType('match_end', 2000);
+        expect(end).toMatchObject({
+          type: 'match_end',
+          matchId,
+          reason: 'forfeit',
+          outcome: 'A',
+          winnerPlayerIds: [guestA.playerId],
+          rating: { status: 'applied' },
+        });
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1016, matchesPlayed: 1 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 984, matchesPlayed: 1 });
+        expect(await app.ratings.getMatch(matchId)).toMatchObject({ outcome: 'A', ratingApplied: true });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 300,
+        },
+      },
+    );
+  });
+
+  it('keeps a siege seat in neutral grace, resumes it before the deadline and finishes without rating', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, SIEGE_TOUCH);
+        const { client: bob } = await app.connectGuest(guestB, SIEGE_TOUCH);
+        alice.sendJson({ type: 'join', ...SIEGE_TOUCH });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...SIEGE_TOUCH });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        const aliceStart = await alice.nextType('match_start', 500);
+        await bob.nextType('match_start', 500);
+        const matchId = stringField(aliceStart, 'matchId');
+
+        alice.sendJson({ type: 'input', seq: 7, input: { move: 1 } });
+        alice.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await app.advanceMatches(70);
+        await alice.nextType('snapshot');
+        await bob.nextType('snapshot');
+
+        alice.terminate();
+        expect(await bob.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 500,
+        });
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        await bob.expectNoType('match_aborted', 25);
+        await app.advanceMatches(70);
+        const duringGrace = await bob.nextType('snapshot');
+        expect(Number(duringGrace.tick)).toBeGreaterThanOrEqual(24);
+
+        const issued = await postResumeTicket(app, guestA.token);
+        expect(issued.status).toBe(201);
+        expect(issued.body).toMatchObject({ matchId, seat: 0 });
+        const { client: resumedA, resumed } = await openResumeSocket(app, stringField(issued.body, 'ticket'));
+        expect(resumed).toMatchObject({
+          type: 'match_resumed',
+          protocolVersion: 1,
+          matchId,
+          roomId,
+          mode: 'siege',
+          seat: 0,
+          rulesetVersion: '1',
+          inputClass: 'touch',
+          tickRate: 180,
+          seats: [
+            { playerId: guestA.playerId, seat: 0 },
+            { playerId: guestB.playerId, seat: 1 },
+          ],
+          reconnected: true,
+          nextSeq: 1,
+        });
+        expect(asRecord(resumed.snapshot).finished).toBe(false);
+        expect(await bob.nextType('participant_reconnected')).toEqual({
+          type: 'participant_reconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+        });
+        resumedA.sendJson({ type: 'input', seq: 1, input: { move: -1 } });
+        resumedA.sendJson({ type: 'ping' });
+        expect(await resumedA.nextType('pong')).toEqual({ type: 'pong' });
+        await resumedA.expectNoType('error', 20);
+        await bob.expectNoType('match_aborted', 20);
+
+        await app.advanceMatches(1100);
+        const messages = await collectUntil(resumedA, 'match_end');
+        const end = messages.at(-1);
+        if (end === undefined) throw new Error('missing siege match_end');
+        expect(end).toMatchObject({
+          type: 'match_end',
+          matchId,
+          mode: 'siege',
+          reason: 'completed',
+          outcome: 'B',
+          rating: { status: 'not_applicable' },
+        });
+        expect(asRecord(end.rating)).not.toHaveProperty('deltas');
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 11,
+          siegeBotFillDelayMs: 25,
+          reconnectGraceMs: 500,
+        },
+      },
+    );
+  });
+
+  it('aborts a siege without rating when a disconnected seat misses its grace deadline', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { client: alice } = await app.connectGuest(guestA, SIEGE_TOUCH);
+        const { client: bob } = await app.connectGuest(guestB, SIEGE_TOUCH);
+        alice.sendJson({ type: 'join', ...SIEGE_TOUCH });
+        const roomId = stringField(await alice.nextType('room_state'), 'roomId');
+        bob.sendJson({ type: 'join', roomId, ...SIEGE_TOUCH });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        alice.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        bob.sendJson({ type: 'set_ready', ready: true });
+        await alice.nextType('room_state');
+        await bob.nextType('room_state');
+        const start = await bob.nextType('match_start', 500);
+        await alice.nextType('match_start', 500);
+        const matchId = stringField(start, 'matchId');
+
+        alice.terminate();
+        expect(await bob.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 60,
+        });
+        expect(await bob.nextType('match_aborted', 2000)).toEqual({
+          type: 'match_aborted',
+          roomId,
+          reason: 'participant_left',
+        });
+        await bob.expectNoType('match_end', 30);
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect((await postResumeTicket(app, guestA.token)).status).toBe(404);
+        expect((await postResumeTicket(app, guestB.token)).status).toBe(404);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 11,
+          siegeBotFillDelayMs: 25,
+          reconnectGraceMs: 60,
+        },
+      },
+    );
+  });
+
+  it('rejects replay, unknown, expired and post-match resume tickets; replaces a live socket and keeps resume auth out of the lobby', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+
+        const firstIssued = await postResumeTicket(app, guestA.token);
+        expect(firstIssued.status).toBe(201);
+        const firstTicket = stringField(firstIssued.body, 'ticket');
+        const { client: replacement } = await openResumeSocket(app, firstTicket);
+        expect((await alice.waitClose(1000)).code).toBe(4001);
+        await bob.nextType('participant_reconnected');
+        replacement.sendJson({ type: 'ping' });
+        expect(await replacement.nextType('pong')).toEqual({ type: 'pong' });
+
+        const replaySocket = await app.connect();
+        replaySocket.sendJson({ type: 'auth', ticket: firstTicket });
+        expect(await replaySocket.nextType('error')).toEqual({ type: 'error', code: 'auth_failed' });
+        expect((await replaySocket.waitClose(1000)).code).toBe(1008);
+
+        const unknownSocket = await app.connect();
+        unknownSocket.sendJson({ type: 'auth', ticket: generateOpaqueToken() });
+        expect(await unknownSocket.nextType('error')).toEqual({ type: 'error', code: 'auth_failed' });
+        expect((await unknownSocket.waitClose(1000)).code).toBe(1008);
+
+        const expiring = await postResumeTicket(app, guestA.token);
+        expect(expiring.status).toBe(201);
+        const expiredTicket = stringField(expiring.body, 'ticket');
+        app.advance(31);
+        const expiredSocket = await app.connect();
+        expiredSocket.sendJson({ type: 'auth', ticket: expiredTicket });
+        expect(await expiredSocket.nextType('error')).toEqual({ type: 'error', code: 'auth_failed' });
+        expect((await expiredSocket.waitClose(1000)).code).toBe(1008);
+
+        const lateIssued = await postResumeTicket(app, guestA.token);
+        expect(lateIssued.status).toBe(201);
+        const lateTicket = stringField(lateIssued.body, 'ticket');
+        await app.advanceMatches(1000);
+        const end = await replacement.nextType('match_end', 2000);
+        expect(end).toMatchObject({
+          type: 'match_end',
+          matchId,
+          outcome: 'draw',
+          rating: { status: 'applied' },
+        });
+        await collectUntil(bob, 'match_end');
+
+        expect((await postResumeTicket(app, guestA.token)).status).toBe(404);
+        const postMatchSocket = await app.connect();
+        postMatchSocket.sendJson({ type: 'auth', ticket: lateTicket });
+        expect(await postMatchSocket.nextType('error')).toEqual({ type: 'error', code: 'auth_failed' });
+        expect((await postMatchSocket.waitClose(1000)).code).toBe(1008);
+
+        replacement.sendJson({ type: 'join', ...DUEL_KEYBOARD });
+        expect(await replacement.nextType('error')).toEqual({
+          type: 'error',
+          code: 'ticket_scope_mismatch',
+        });
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 500,
+        },
+      },
+    );
+  });
+
+  it('clears pending reconnect grace timers on gateway close without awarding a forfeit', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        alice.terminate();
+        expect(await bob.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 60,
+        });
+        await app.gateway.close();
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        expect(await app.ratings.getPlayer(guestA.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getPlayer(guestB.playerId)).toEqual({ rating: 1000, matchesPlayed: 0 });
+        expect(await app.ratings.getMatch(matchId)).toBeNull();
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 1 },
+          seedFactory: () => 7,
+          reconnectGraceMs: 60,
+        },
+      },
     );
   });
 });

@@ -87,10 +87,12 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
   if (pool !== null && auth !== undefined) {
     ticketService = new MatchTicketService(new InMemoryMatchTicketStore(), auth.authService);
   }
+  let realtime: RealtimeGateway | null = null;
   const server = createHttpServer({
     readinessCheck,
     auth,
     matchTickets: ticketService ?? undefined,
+    activeMatchLookup: (playerId) => realtime?.getActiveMatchForPlayer(playerId) ?? null,
     corsAllowedOrigins: config.corsAllowedOrigins,
   });
   const closePool = async (): Promise<void> => {
@@ -128,7 +130,6 @@ export async function startServer(env: ServerEnv = process.env): Promise<Started
     throw new Error('server: expected a TCP listening address');
   }
 
-  let realtime: RealtimeGateway | null = null;
   try {
     if (auth !== undefined && ticketService !== null && ratingRepository !== null) {
       realtime = createRealtimeGateway({
