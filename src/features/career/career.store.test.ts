@@ -88,6 +88,21 @@ function seedRaw(edit: (profile: CareerProfileV4) => void): string {
   return JSON.stringify(raw);
 }
 
+const RETIRED_META_KEYS = ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'] as const;
+
+/** Add retired A5 fields to an otherwise valid meta payload to emulate an old save. */
+function addLegacyMeta(meta: CareerProfileV4['meta']): void {
+  Object.assign(meta as unknown as Record<string, unknown>, {
+    seconds: 2160,
+    focus: 0,
+    pity: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    daily: { id: 1, progress: [1, 3500, 12], claimed: [true, false, false] },
+    weekly: { id: 1, progress: [12, 40000, 100], claimed: [false, true, false] },
+    season: { id: 1, xp: 5000, claimed: [1, 5] },
+    lastDrop: { id: 0, duplicate: false, components: 0 },
+  });
+}
+
 beforeEach(() => {
   // Domain restore()/settle() still call Date.now() internally for meta boards.
   vi.useFakeTimers();
@@ -113,10 +128,11 @@ describe('CareerStore loading', () => {
     expect(view.role).toBe(0);
     expect(view.credits).toBe(600);
     expect(view.callsign).toBe('');
-    expect(view.meta.daily.id).toBe(Math.floor(NOW / 86400000));
-    expect(view.meta.weekly.id).toBe(Math.floor((Math.floor(NOW / 86400000) + 3) / 7));
-    expect(view.meta.season.id).toBe(0);
+    expect(view.meta.components).toBe(0);
+    expect(view.meta.crystals).toBe(0);
     expect(view.meta.owned).toEqual(expect.arrayContaining([...starters]));
+    for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
+      expect(Object.prototype.hasOwnProperty.call(view.meta, key)).toBe(false);
 
     expect(Object.isFrozen(view)).toBe(true);
     expect(Object.isFrozen(view.meta)).toBe(true);
@@ -349,7 +365,7 @@ describe('CareerStore commands', () => {
     expect(store.view.owned).not.toContain(11);
   });
 
-  it('crafts, equips and focuses weapon variants, persisting only successful changes', () => {
+  it('crafts and equips weapon variants, persisting only successful changes', () => {
     const probeMemory = memory();
     const probe = new CareerStore(probeMemory.storage, clock);
     const shelf = rack(probe.view.kit);
@@ -387,96 +403,173 @@ describe('CareerStore commands', () => {
     expect(store.view.kit.models[family]).toBe(target);
     expect(saved(m).kit.models[family]).toBe(target);
     expect(m.writes()).toBe(w2 + 1);
-
-    expect(store.setFocus(family)).toBe(true);
-    expect(store.view.meta.focus).toBe(family);
-    expect(saved(m).meta.focus).toBe(family);
   });
 });
 
 describe('CareerStore meta, trial and settlement commands', () => {
-  it('rolls crates deterministically with the injected random source and persists real drops', () => {
-    const family = pools.find((id) => id !== 9);
-    if (family === undefined) throw new Error('no crate family');
-    const variants = variantIds[family];
-    const firstNew = variants?.[1];
-    const secondNew = variants?.[2];
-    if (firstNew === undefined || secondNew === undefined) throw new Error('crate variants missing');
-
-    const m = memory({
-      [CAREER_PROFILE_KEY]: seedRaw((p) => {
-        p.meta.seconds = 2160;
-        p.meta.focus = family;
-      }),
-    });
-    const store = new CareerStore(m.storage, { now: () => NOW, random: () => 0.2 });
-    expect(store.view.meta.seconds).toBe(2160);
-    const writes = m.writes();
-
-    expect(store.openCrate()).toEqual({ id: firstNew, duplicate: false, components: 0 });
-    expect(store.view.meta.seconds).toBe(1080);
-    expect(store.view.meta.owned).toContain(firstNew);
-    expect(store.view.meta.lastDrop).toEqual({ id: firstNew, duplicate: false, components: 0 });
-    expect(saved(m).meta.lastDrop).toEqual({ id: firstNew, duplicate: false, components: 0 });
-    expect(m.writes()).toBe(writes + 1);
-
-    expect(store.openCrate()).toEqual({ id: secondNew, duplicate: false, components: 0 });
-    expect(store.view.meta.seconds).toBe(0);
-    const w2 = m.writes();
-    expect(store.openCrate()).toBeNull();
-    expect(m.writes()).toBe(w2);
+  it('does not expose retired contract, season, crate or focus store commands', () => {
+    const store = new CareerStore(memory().storage, clock);
+    for (const name of ['claimContract', 'claimBoardContract', 'claimSeasonTier', 'openCrate', 'setFocus'])
+      expect(name in store).toBe(false);
   });
 
-  it('claims career contracts, daily boards and season tiers exactly once', () => {
+  it('new match rewards do not restore retired meta or mint crates, components or crystals', () => {
     const raw = seedRaw((p) => {
-      p.stats.matches = 1;
+      p.meta.components = 160;
+      p.meta.crystals = 50;
     });
+    const legacy = JSON.parse(raw) as CareerProfileV4;
+    addLegacyMeta(legacy.meta);
+    const m = memory({ [CAREER_PROFILE_KEY]: JSON.stringify(legacy) });
+    const store = new CareerStore(m.storage, clock);
+    expect(store.view.meta.components).toBe(160);
+    expect(store.view.meta.crystals).toBe(50);
+    for (const key of RETIRED_META_KEYS)
+      expect(Object.prototype.hasOwnProperty.call(store.view.meta, key)).toBe(false);
+
+    const report = store.settleMatch({
+      id: 77,
+      mode: 3,
+      gameType: 'team',
+      score: [12, 4],
+      kills: 3,
+      shots: 20,
+      hits: 10,
+      damage: 800,
+      heads: 0,
+      builds: 0,
+      deaths: 1,
+      activeSeconds: 120,
+      weaponUse: {},
+      level: { id: 'ridge' },
+      p: {
+        h: 0,
+        role: 0,
+        friendly: 0,
+        betrayals: 0,
+        headKills: 0,
+        guards: 0,
+        assists: 1,
+        carried: 0,
+        delivered: 0,
+      },
+    });
+    if (!report) throw new Error('match did not settle');
+    expect(report.meta?.eligible).toBe(true);
+    expect(report.xp).toBeGreaterThan(0);
+    expect(report.credits).toBeGreaterThan(0);
+    expect(Object.prototype.hasOwnProperty.call(report.meta, 'seasonXP')).toBe(false);
+
+    const view = store.view;
+    expect(view.credits).toBe(600 + report.credits);
+    expect(view.meta.components).toBe(160);
+    expect(view.meta.crystals).toBe(50);
+    expect(view.meta.heroXP[0]).toBe(report.xp);
+    const persisted = saved(m);
+    expect(persisted.credits).toBe(600 + report.credits);
+    expect(persisted.meta.components).toBe(160);
+    expect(persisted.meta.crystals).toBe(50);
+    for (const key of RETIRED_META_KEYS)
+      expect(Object.prototype.hasOwnProperty.call(persisted.meta, key)).toBe(false);
+  });
+
+  it('loads an old profile with daily, weekly, season and crate fields without losing active progress', () => {
+    const base = new CareerStore(memory().storage, clock);
+    const report = base.settleMatch({
+      id: 101,
+      mode: 3,
+      gameType: 'team',
+      score: [10, 5],
+      kills: 5,
+      shots: 20,
+      hits: 8,
+      damage: 600,
+      heads: 1,
+      builds: 0,
+      deaths: 2,
+      activeSeconds: 120,
+      weaponUse: {},
+      level: { id: 'ridge' },
+      p: {
+        h: 0,
+        role: 0,
+        friendly: 0,
+        betrayals: 0,
+        headKills: 1,
+        guards: 0,
+        assists: 1,
+        carried: 0,
+        delivered: 0,
+      },
+    });
+    if (!report) throw new Error('seed match did not settle');
+    const legacy = JSON.parse(JSON.stringify(base.view)) as CareerProfileV4;
+    const weapon = variantIds[0]?.[1];
+    if (weapon === undefined) throw new Error('missing crafted variant');
+    legacy.callsign = 'Ветеран';
+    legacy.credits = 4321;
+    legacy.xp = 2450;
+    legacy.hero = 0;
+    legacy.role = 0;
+    legacy.owned = [10];
+    legacy.equipped = [10];
+    legacy.campaign = {
+      version: 1,
+      completed: ['first-watch'],
+      seen: ['sector07:entry', 'first-watch:intro'],
+    };
+    legacy.meta.components = 160;
+    legacy.meta.crystals = 75;
+    legacy.meta.heroXP[0] = 900;
+    legacy.meta.owned.push(weapon);
+    legacy.meta.mastery[weapon] = 240;
+    legacy.kit.models[0] = weapon;
+    legacy.classXP = [450, 0, 0, 0, 0];
+    const training = legacy.training[0];
+    if (!training) throw new Error('missing training row');
+    training[0] = 1;
+    const sites = getLevel('ridge').sites.length;
+    const splits = Array.from({ length: sites }, (_, i) => (i + 1) * 1000);
+    legacy.trials['ridge-0'] = splits;
+    addLegacyMeta(legacy.meta);
+    const raw = JSON.stringify(legacy);
+    expect(raw).toContain('"daily"');
+    expect(raw).toContain('"season"');
+    expect(raw).toContain('"lastDrop"');
+
     const m = memory({ [CAREER_PROFILE_KEY]: raw });
     const store = new CareerStore(m.storage, clock);
-    const credits = store.view.credits;
-    expect(store.claimContract(0)).toBe(true);
-    expect(store.view.credits).toBe(credits + 250);
-    expect(store.view.claimed[0]).toBe(1);
-    expect(saved(m).claimed[0]).toBe(1);
-    const w0 = m.writes();
-    expect(store.claimContract(0)).toBe(false);
-    expect(m.writes()).toBe(w0);
-    expect(store.view.credits).toBe(credits + 250);
-
-    const m2 = memory({
-      [CAREER_PROFILE_KEY]: seedRaw((p) => {
-        p.meta.daily.progress[0] = 1;
-      }),
-    });
-    const store2 = new CareerStore(m2.storage, clock);
-    const credits2 = store2.view.credits;
-    const seasonXP = store2.view.meta.season.xp;
-    expect(store2.claimBoardContract('daily', 0)).toBe(true);
-    expect(store2.view.credits).toBe(credits2 + 120);
-    expect(store2.view.meta.season.xp).toBe(seasonXP + 100);
-    expect(saved(m2).meta.daily.claimed[0]).toBe(true);
-    const w1 = m2.writes();
-    expect(store2.claimBoardContract('daily', 0)).toBe(false);
-    expect(m2.writes()).toBe(w1);
-    expect(store2.view.credits).toBe(credits2 + 120);
-
-    const m3 = memory({
-      [CAREER_PROFILE_KEY]: seedRaw((p) => {
-        p.meta.season.xp = 500;
-      }),
-    });
-    const store3 = new CareerStore(m3.storage, clock);
-    const credits3 = store3.view.credits;
-    expect(store3.claimSeasonTier(1)).toBe(true);
-    expect(store3.view.credits).toBe(credits3 + 80);
-    expect(store3.view.meta.season.claimed).toContain(1);
-    const w2 = m3.writes();
-    expect(store3.claimSeasonTier(1)).toBe(false);
-    expect(store3.claimSeasonTier(2)).toBe(false);
-    expect(m3.writes()).toBe(w2);
-    expect(store3.view.credits).toBe(credits3 + 80);
+    const view = store.view;
+    expect(store.saved).toBe(true);
+    expect(view.callsign).toBe('Ветеран');
+    expect(view.credits).toBe(4321);
+    expect(view.xp).toBe(2450);
+    expect(view.campaign.completed).toEqual(['first-watch']);
+    expect(view.campaign.seen).toEqual(['sector07:entry', 'first-watch:intro']);
+    expect(view.owned).toEqual([10]);
+    expect(view.equipped).toEqual([10]);
+    expect(view.meta.components).toBe(160);
+    expect(view.meta.crystals).toBe(75);
+    expect(view.meta.heroXP[0]).toBe(900);
+    expect(view.meta.owned).toContain(weapon);
+    expect(view.meta.mastery[weapon]).toBe(240);
+    expect(view.kit.models[0]).toBe(weapon);
+    expect(view.classXP[0]).toBe(450);
+    expect(view.training[0]?.[0]).toBe(1);
+    expect(view.trials['ridge-0']).toEqual(splits);
+    expect(view.stats.matches).toBe(1);
+    expect(view.history[0]?.id).toBe(report.id);
+    expect(view.history[0]?.credits).toBe(report.credits);
+    for (const key of RETIRED_META_KEYS)
+      expect(Object.prototype.hasOwnProperty.call(view.meta, key)).toBe(false);
+    const persisted = saved(m);
+    expect(persisted.meta.owned).toContain(weapon);
+    expect(persisted.meta.crystals).toBe(75);
+    expect(persisted.campaign.completed).toEqual(['first-watch']);
+    expect(persisted.trials['ridge-0']).toEqual(splits);
+    for (const key of RETIRED_META_KEYS)
+      expect(Object.prototype.hasOwnProperty.call(persisted.meta, key)).toBe(false);
   });
-
   it('records a trial only when it is a new best', () => {
     const m = memory();
     const store = new CareerStore(m.storage, clock);

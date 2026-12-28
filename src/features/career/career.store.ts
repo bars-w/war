@@ -1,7 +1,6 @@
 import {
   buy,
   available as careerAvailable,
-  claim as claimCareerContract,
   freshProfile,
   initial,
   rank,
@@ -13,17 +12,7 @@ import {
   train as trainPerk,
   useKit as usePreset,
 } from './career';
-import {
-  claimTier,
-  contractClaim,
-  craft,
-  enableMeta,
-  equipVariant,
-  openCrate,
-  requireCareerProfile,
-  rotate,
-  setFocus,
-} from './meta';
+import { craft, enableMeta, equipVariant, requireCareerProfile } from './meta';
 import { saveTrial } from '../battle/modes/trial';
 import {
   completeCampaignMission as advanceCampaign,
@@ -38,11 +27,9 @@ import { rules } from '../battle/modes/domination';
 import type { LoadoutOptions } from '../../data/data';
 import type { GameMode, PresetPackage } from '../battle/match/model';
 import type {
-  BoardType,
   CareerProfileV4,
   CareerSpec,
   CareerView,
-  CrateDrop,
   Difficulty,
   MatchReport,
   PlayerProfileV4,
@@ -55,8 +42,7 @@ import type {
  * Public API (synchronous on purpose: every hangar handler already reads `view`
  * immediately after a command):
  *  - `view` returns a deeply frozen, detached `CareerView`; mutating it cannot
- *    reach the store. Reading it also rotates daily/weekly/season boards with the
- *    injected clock, matching the old refresh()/draw() behaviour.
+ *    reach the store.
  *  - `saved` is true only while the in-memory profile is safely stored in the
  *    primary key. `status` gives the detailed persistence state: saved,
  *    recovery-required, storage-unavailable, conflict or write-failed.
@@ -71,13 +57,13 @@ import type {
  *  - Command methods validate and apply one user action, then persist only when
  *    the old UI persisted (notably: failed purchases/training/claims do not
  *    write, while focus/refund/callsign/hero selections do).
- *  - Each method returns the domain result (boolean, CrateDrop, MatchReport) or
+ *  - Each method returns the domain result (boolean, MatchReport) or
  *    a small typed result for actions whose UI needs extra detail (hero/role
  *    adaptation).
  *  - `bonus()`, `spec()` and `available()` are store-owned read derivations.
  *    They run domain helpers on the mutable profile or a throwaway clone, so UI
  *    never invokes mutating helpers on its frozen `view`.
- *  - Clock and random sources are injectable for deterministic tests.
+ *  - The clock is injectable for deterministic tests.
  */
 export const CAREER_PROFILE_KEY = 'sector07.career.v14';
 export const CAREER_BACKUP_KEY = 'sector07.career.v14.backup';
@@ -102,7 +88,7 @@ export interface CareerStorage {
 export interface CareerStoreOptions {
   /** Injectable wall clock; production defaults to Date.now. */
   readonly now?: () => number;
-  /** Injectable random source for crates; production defaults to Math.random. */
+  /** Retained for app wiring compatibility; crate rolls are retired. */
   readonly random?: () => number;
 }
 
@@ -215,7 +201,6 @@ function freezeClone<T>(value: T): T {
 export class CareerStore {
   private readonly storage: CareerStorage;
   private readonly nowSource: () => number;
-  private readonly randomSource: () => number;
   private profile: CareerProfileV4;
   private cached: CareerView | undefined;
   private loadState: CareerLoadStatus = 'ready';
@@ -231,7 +216,6 @@ export class CareerStore {
   constructor(storage: CareerStorage, options: CareerStoreOptions = {}) {
     this.storage = storage;
     this.nowSource = options.now ?? Date.now;
-    this.randomSource = options.random ?? Math.random;
     this.profile = this.createFreshCareer();
     this.applyRead(this.readStorage());
     // Fresh, legacy-migrated and normalized valid profiles are saved on boot.
@@ -287,7 +271,6 @@ export class CareerStore {
 
   /** Frozen, detached snapshot for rendering and pure read-only selectors. */
   get view(): CareerView {
-    this.rotateClock();
     if (!this.cached) this.cached = freezeClone(this.profile);
     return this.cached;
   }
@@ -457,24 +440,6 @@ export class CareerStore {
     return ok;
   }
 
-  setFocus(family: number): boolean {
-    const p = this.current();
-    const ok = setFocus(p, family);
-    this.cached = undefined;
-    // Old focus handlers always persisted after calling setFocus, even when false.
-    this.persist();
-    return ok;
-  }
-
-  openCrate(): CrateDrop | null {
-    const p = this.current();
-    const drop = openCrate(p, this.randomSource);
-    if (!drop) return null;
-    this.cached = undefined;
-    this.persist();
-    return drop;
-  }
-
   /** Switch the class wrist/device family from the class dialog. */
   selectGadget(field: 'wristId' | 'deviceId', id: number): GadgetSelectionResult {
     const p = this.current();
@@ -488,38 +453,6 @@ export class CareerStore {
   }
 
   // ------------------------------------------------------------- progression
-
-  /** Claim a career contract from the reports/jobs screen. */
-  claimContract(id: number): boolean {
-    const p = this.current();
-    const ok = claimCareerContract(p, id);
-    if (ok) {
-      this.cached = undefined;
-      this.persist();
-    }
-    return ok;
-  }
-
-  /** Claim a daily/weekly board contract (rotates with the injected clock). */
-  claimBoardContract(type: BoardType, index: number): boolean {
-    const p = this.current();
-    const ok = contractClaim(p, type, index, this.nowSource());
-    if (ok) {
-      this.cached = undefined;
-      this.persist();
-    }
-    return ok;
-  }
-
-  claimSeasonTier(tier: number): boolean {
-    const p = this.current();
-    const ok = claimTier(p, tier, this.nowSource());
-    if (ok) {
-      this.cached = undefined;
-      this.persist();
-    }
-    return ok;
-  }
 
   /** Record a finished solo trial if it beats the stored best. */
   recordTrial(state: Parameters<typeof saveTrial>[1]): boolean {
@@ -574,7 +507,6 @@ export class CareerStore {
   inspectProfile(raw: unknown): CareerImportSummary | null {
     try {
       const next = this.ensureCareer(restore(raw, this.nowSource()));
-      rotate(next, this.nowSource());
       return { level: rank(next.xp).level, credits: next.credits, matches: next.stats.matches };
     } catch {
       return null;
@@ -593,7 +525,6 @@ export class CareerStore {
   replaceProfile(raw: unknown): boolean {
     try {
       const next = this.ensureCareer(restore(raw, this.nowSource()));
-      rotate(next, this.nowSource());
       this.profile = next;
       this.cached = undefined;
       if (this.loadState === 'recovery-required') {
@@ -617,7 +548,6 @@ export class CareerStore {
    */
   resetProfile(): void {
     const next = this.createFreshCareer();
-    rotate(next, this.nowSource());
     this.profile = next;
     this.cached = undefined;
     if (this.loadState === 'recovery-required') {
@@ -661,7 +591,6 @@ export class CareerStore {
       this.emit();
       return false;
     }
-    rotate(next, this.nowSource());
     if (!this.resolveRecovery(next)) {
       this.emit();
       return false;
@@ -959,16 +888,7 @@ export class CareerStore {
   }
 
   private current(): CareerProfileV4 {
-    this.rotateClock();
     return this.profile;
-  }
-
-  private rotateClock(): void {
-    const meta = this.profile.meta;
-    const before = meta.daily.id + ':' + meta.weekly.id + ':' + meta.season.id;
-    rotate(this.profile, this.nowSource());
-    const after = meta.daily.id + ':' + meta.weekly.id + ':' + meta.season.id;
-    if (before !== after) this.cached = undefined;
   }
 
   private persist(skipIfUnchanged = false): void {

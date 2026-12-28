@@ -92,6 +92,7 @@ export const paints: readonly PaintEntry[] = [
 ];
 const paintIndex = new Map<number, PaintEntry>(paints.map((entry) => [entry.id, entry]));
 export const paint = (id: number): PaintEntry | undefined => paintIndex.get(id);
+/** Archive-only pre-meta contract ledger from v4 saves. Retired from the store, UI and rewards in A5. */
 export const contracts: readonly ContractDefinition[] = [
   ['Боевой дебют', 'Завершить матч', 'matches', 1, 250, 0, 'flag'],
   ['Точно в цель', 'Попасть в голову', 'heads', 8, 260, 1, 'aim'],
@@ -312,6 +313,7 @@ export function buy(p: PlayerProfileV4, id: number): boolean {
   return true;
 }
 
+/** Archive read used by legacy v4 tests; no active screen or store command calls this. */
 export function contractProgress(p: PlayerProfileV4, id: number): ContractProgress {
   const contract = contracts[id];
   if (!contract) throw new Error('Unknown contract: ' + id);
@@ -322,6 +324,7 @@ export function contractProgress(p: PlayerProfileV4, id: number): ContractProgre
   return { current, target, reward, done, ready: current >= target && !done };
 }
 
+/** Archive claim used by legacy v4 tests; the active CareerStore no longer exposes it. */
 export function claim(p: PlayerProfileV4, id: number): boolean {
   const contract = contracts[id];
   if (!contract || !contractProgress(p, id).ready) return false;
@@ -582,7 +585,6 @@ export function restore(raw: unknown, now: number): PlayerProfileV4 {
         obj.meta = {
           xp: num(fieldAt(entry.meta, 'xp')),
           credits: num(fieldAt(entry.meta, 'credits')),
-          seasonXP: num(fieldAt(entry.meta, 'seasonXP')),
           activeSeconds: num(fieldAt(entry.meta, 'activeSeconds'), 900),
           eligible: fieldAt(entry.meta, 'eligible') === true,
           masteryXP: num(fieldAt(entry.meta, 'masteryXP')),

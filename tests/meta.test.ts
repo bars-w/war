@@ -9,18 +9,10 @@ import {
   enableMeta,
   allVariants,
   starters,
-  crateCount,
-  openCrate,
-  setFocus,
   craft,
   equipVariant,
-  contractClaim,
-  claimTier,
-  rotate,
   heroRank,
   requireCareerProfile,
-  CRATE_SECONDS,
-  TIER_XP,
 } from '../src/features/career/meta';
 import { createMatch } from '../src/features/battle/match/match';
 import type { CareerProfileV4 } from '../src/features/career/career.types';
@@ -59,47 +51,20 @@ test('36 curated weapons; fixed starters; same nominal DPS for chemical and ener
   }
   assert.equal(equipVariant(p, variant(0, 3), 1), false);
 });
-test('focus, duplicates, guaranteed fire, no crafting fire; component debit', () => {
+test('crafting spends components, refuses fire variants and gates equipping by class', () => {
   const p = profile(),
     m = p.meta;
-  assert.equal(
-    openCrate(p, () => 0),
-    null,
-  );
-  m.seconds = 12 * CRATE_SECONDS;
-  const drops = Array.from({ length: 12 }, () =>
-    must(
-      openCrate(p, () => 0),
-      'crate drop',
-    ),
-  );
-  assert.equal(at(drops, 0).id, variant(0, 1));
-  assert.equal(at(drops, 1).id, variant(0, 2));
-  assert.equal(at(drops, 2).duplicate, true);
-  assert.equal(at(drops, 11).id, variant(0, 3));
-  assert.equal(m.components, 9 * 40);
-  assert.equal(crateCount(p), 0);
+  m.components = 160;
   assert.equal(craft(p, variant(1, 3)), false);
+  assert.equal(m.components, 160);
   assert.equal(craft(p, variant(1, 1)), true);
-  assert.equal(m.components, 200);
+  assert.equal(m.components, 0);
+  assert.ok(m.owned.includes(variant(1, 1)));
+  assert.equal(craft(p, variant(1, 1)), false);
+  assert.equal(m.components, 0);
   assert.equal(equipVariant(p, variant(1, 1), 1), false);
   assert.equal(chooseRole(p, INFILTRATOR), true);
   assert.equal(equipVariant(p, variant(1, 1), 1), true);
-  assert.equal(setFocus(p, 9), true);
-  m.seconds = 5 * CRATE_SECONDS;
-  assert.equal(
-    new Set(
-      Array.from(
-        { length: 5 },
-        () =>
-          must(
-            openCrate(p, () => 0),
-            'crate drop',
-          ).id,
-      ),
-    ).size,
-    5,
-  );
 });
 test('profile round trip validates unowned models and maintains active item and claim ledger', () => {
   const p = profile();
@@ -116,7 +81,7 @@ test('profile round trip validates unowned models and maintains active item and 
   q = restore(jsonClone(p), Date.now());
   assert.equal(at(q.kit.models, 0), at(starters, 0));
 });
-test('only eligible match pays once and progresses hero, mastery, contracts and season', () => {
+test('only eligible match pays once and progresses hero and mastery, not retired meta', () => {
   const p = profile();
   const match = createMatch(0, () => {}, p.kit, undefined, 'team', 'ridge', undefined, undefined, {
     random: Math.random,
@@ -140,31 +105,50 @@ test('only eligible match pays once and progresses hero, mastery, contracts and 
   const r = must(settle(p, state, Date.now()), 'settled match');
   assert.ok(r.meta?.eligible);
   assert.equal(p.credits, before + r.credits);
-  assert.equal(p.meta.seconds, 180);
   assert.ok(at(p.meta.heroXP, 0) > 0);
   assert.ok(must(p.meta.mastery[at(starters, 0)], 'starter mastery') > 0);
-  assert.equal(p.meta.daily.progress[0], 1);
-  assert.ok(p.meta.season.xp > 0);
+  assert.equal(p.meta.components, 0);
+  assert.equal(p.meta.crystals, 0);
+  const meta = rawRecord(p.meta);
+  for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
+    assert.equal(key in meta, false, key + ' must stay retired');
+  assert.equal('seasonXP' in must(r.meta, 'eligible reward'), false);
   assert.equal(settle(p, state, Date.now()), null);
-  assert.equal(contractClaim(p, 'daily', 0, Date.now()), true);
-  assert.equal(contractClaim(p, 'daily', 0, Date.now()), false);
   const a = { ...state, id: 21, activeSeconds: 0 };
   assert.equal(must(settle(p, a, Date.now()), 'settled inactive match').credits, 0);
   assert.equal(must(settle(p, { ...state, id: 22, gameType: 'duel' }, Date.now()), 'settled duel').xp, 0);
 });
-test('season claim, cosmetic crystal spending and period rotation', () => {
+test('cosmetic crystal spending remains and retired legacy meta fields are dropped on restore', () => {
   const p = profile();
-  p.meta.season.xp = 10 * TIER_XP;
-  assert.equal(claimTier(p, 10, Date.now()), true);
-  assert.equal(claimTier(p, 10, Date.now()), false);
-  assert.equal(p.meta.crystals, 25);
+  assert.equal(p.meta.crystals, 0);
   assert.equal(buy(p, 12), false);
-  p.meta.crystals += 25;
+  p.meta.crystals += 50;
   assert.equal(buy(p, 12), true);
   assert.equal(p.meta.crystals, 0);
-  rotate(p, Date.now() + 46 * 86400000);
-  assert.equal(p.meta.season.xp, 0);
-  assert.equal(p.meta.daily.progress[0], 0);
+
+  const legacy = jsonClone(p);
+  legacy.meta.components = 160;
+  legacy.meta.crystals = 75;
+  legacy.meta.owned.push(variant(0, 1));
+  legacy.credits = 4321;
+  const raw = rawRecord(legacy);
+  Object.assign(must(rawRecord(legacy.meta), 'legacy meta'), {
+    seconds: 2160,
+    focus: 0,
+    pity: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    daily: { id: 1, progress: [1, 3500, 12], claimed: [true, false, false] },
+    weekly: { id: 1, progress: [12, 40000, 100], claimed: [false, true, false] },
+    season: { id: 1, xp: 5000, claimed: [1, 5] },
+    lastDrop: { id: variant(0, 1), duplicate: false, components: 0 },
+  });
+  const restored = restore(raw, Date.now());
+  assert.equal(restored.credits, 4321);
+  assert.equal(restored.meta?.components, 160);
+  assert.equal(restored.meta?.crystals, 75);
+  assert.ok(restored.meta?.owned.includes(variant(0, 1)));
+  const meta = rawRecord(must(restored.meta, 'normalized meta'));
+  for (const key of ['daily', 'weekly', 'season', 'seconds', 'pity', 'focus', 'lastDrop'])
+    assert.equal(key in meta, false, key + ' must stay retired');
 });
 
 function verifyClassKit(p: ClassKitView): void {

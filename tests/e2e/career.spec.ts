@@ -17,25 +17,25 @@ async function ready(page: Page): Promise<void> {
   await skipEntry(page);
 }
 
-test('career commands update profile v4, open the earned crate and survive reload', async ({ page }) => {
+test('career shop cosmetic purchase uses crystals, keeps components and survives reload', async ({
+  page,
+}) => {
   await ready(page);
   const profile = await page.evaluate(
     (key) =>
       JSON.parse(localStorage.getItem(key) ?? 'null') as {
         version: number;
-        meta?: { seconds: number; components: number; crystals: number; owned: number[] };
+        meta?: { components: number; crystals: number; owned: number[] };
       } | null,
     PROFILE_KEY,
   );
   expect(profile?.version).toBe(4);
   expect(profile?.meta).toBeTruthy();
-  const ownedBefore = profile?.meta?.owned.length ?? 0;
 
   await page.evaluate((key) => {
     const raw = localStorage.getItem(key);
     if (!raw) throw new Error('profile missing');
-    const saved = JSON.parse(raw) as { meta: { seconds: number; components: number; crystals: number } };
-    saved.meta.seconds = 1080;
+    const saved = JSON.parse(raw) as { meta: { components: number; crystals: number } };
     saved.meta.components = 160;
     saved.meta.crystals = 50;
     localStorage.setItem(key, JSON.stringify(saved));
@@ -49,32 +49,21 @@ test('career commands update profile v4, open the earned crate and survive reloa
     { timeout: 90_000 },
   );
   await skipEntry(page);
-  await page.locator('#nav button').nth(5).click();
-  await page.locator('#openCrate').click();
-  await expect(page.locator('#dropDone')).toBeVisible();
-  await page.locator('#dropDone').click();
-  const afterCrate = await page.evaluate(
-    (key) =>
-      JSON.parse(localStorage.getItem(key) ?? 'null') as {
-        meta: { seconds: number; owned: number[] };
-      } | null,
-    PROFILE_KEY,
-  );
-  expect(afterCrate?.meta.seconds).toBe(0);
-  expect(afterCrate?.meta.owned.length).toBeGreaterThanOrEqual(ownedBefore);
 
   await page.locator('#nav button').nth(2).click();
+  await expect(page.locator('#store')).toBeVisible();
   await page.locator('[data-buy="12"]').click();
   const afterBuy = await page.evaluate(
     (key) =>
       JSON.parse(localStorage.getItem(key) ?? 'null') as {
         owned: number[];
-        meta: { crystals: number };
+        meta: { crystals: number; components: number };
       } | null,
     PROFILE_KEY,
   );
   expect(afterBuy?.owned).toContain(12);
   expect(afterBuy?.meta.crystals).toBe(0);
+  expect(afterBuy?.meta.components).toBe(160);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(
@@ -85,8 +74,14 @@ test('career commands update profile v4, open the earned crate and survive reloa
     { timeout: 90_000 },
   );
   const afterReload = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as { owned: number[] } | null,
+    (key) =>
+      JSON.parse(localStorage.getItem(key) ?? 'null') as {
+        owned: number[];
+        meta: { crystals: number; components: number };
+      } | null,
     PROFILE_KEY,
   );
   expect(afterReload?.owned).toContain(12);
+  expect(afterReload?.meta.crystals).toBe(0);
+  expect(afterReload?.meta.components).toBe(160);
 });

@@ -35,17 +35,6 @@ export type CareerStatKey =
 
 export type CareerStats = Record<CareerStatKey, number>;
 
-export type BoardStatKey = 'matches' | 'damage' | 'contribution';
-export type BoardType = 'daily' | 'weekly';
-export type BoardDefinition = readonly [
-  title: string,
-  description: string,
-  stat: BoardStatKey,
-  target: number,
-  credits: number,
-  seasonXP: number,
-];
-
 export type ContractStatKey =
   | 'matches'
   | 'heads'
@@ -127,47 +116,15 @@ export interface ClassAward extends AwardBase {
 }
 export type Award = FeatAward | ClassAward;
 
-export interface CareerBoard {
-  id: number;
-  progress: number[];
-  claimed: boolean[];
-}
-
-export interface SeasonProgress {
-  id: number;
-  xp: number;
-  claimed: number[];
-}
-
-export interface CrateDrop {
-  id: number;
-  duplicate: boolean;
-  components: number;
-}
-
-export type TierRewardKind = 'crystals' | 'components' | 'credits';
-
-export interface TierReward {
-  readonly kind: TierRewardKind;
-  readonly amount: number;
-}
-
 /** Meta progression stored under profile.meta (meta schema version 1). */
 export interface CareerMetaV1 {
   version: 1;
   owned: number[];
   components: number;
   crystals: number;
-  seconds: number;
-  focus: number;
-  pity: number[];
   heroXP: number[];
   mastery: Record<number, number>;
   latestMatch: number;
-  daily: CareerBoard;
-  weekly: CareerBoard;
-  season: SeasonProgress;
-  lastDrop: CrateDrop | null;
 }
 
 export interface RankProgress {
@@ -179,7 +136,6 @@ export interface RankProgress {
 export interface MatchMetaReward {
   xp: number;
   credits: number;
-  seasonXP: number;
   activeSeconds: number;
   eligible: boolean;
   masteryXP: number;
@@ -221,6 +177,7 @@ export interface PlayerProfileV4 {
   owned: number[];
   /** Active cosmetic paint (at most one); never read by combat. */
   equipped: number[];
+  /** Archive-only pre-meta contract claim ledger; not shown or rewarded by active systems. */
   claimed: number[];
   presets: Array<CareerPreset | null>;
   history: MatchReport[];

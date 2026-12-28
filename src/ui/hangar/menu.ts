@@ -5,7 +5,7 @@ import { bindTransfer, downloadCorruptSave, downloadProfile } from '../settings/
 import { metaViews } from './meta-ui';
 import { campaignViews } from './campaign-ui';
 import { requireCampaignMission } from '../../features/campaign/campaign';
-import { accountRank, heroRank, crateCount, daily, weekly } from '../../features/career/meta';
+import { accountRank, heroRank } from '../../features/career/meta';
 import { training } from './training';
 import { reports } from './reports';
 import { must as $, meter, button, input } from '../components/dom';
@@ -37,16 +37,7 @@ import type {
 } from '../components/ui.types';
 
 const portrait: readonly string[] = slots.map(studioImage);
-const pages: readonly string[] = [
-  'hangar',
-  'train',
-  'store',
-  'jobs',
-  'armory',
-  'loot',
-  'season',
-  'collection',
-];
+const pages: readonly string[] = ['hangar', 'train', 'store', 'armory', 'collection'];
 const controls: readonly (readonly [string, string])[] = [
   ['A / D', 'Движение'],
   ['ЛКМ', 'Огонь или удар'],
@@ -730,20 +721,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       '</b></span><span class="wallet-unit gem">◆ <b>' +
       p.meta.crystals +
       '</b></span>';
-    $('crateBadge').textContent = String(crateCount(p) || '');
     const skillPoints = career.available() + (p.role === FREE ? 0 : classPoints(p, p.role));
     $('skillBadge').textContent = String(skillPoints || '');
-    const claimable = (
-      [
-        ['daily', daily],
-        ['weekly', weekly],
-      ] as const
-    ).reduce(
-      (n, [type, defs]) =>
-        n + defs.filter((d, i) => !p.meta[type].claimed[i] && (p.meta[type].progress[i] ?? 0) >= d[3]).length,
-      0,
-    );
-    $('claimBadge').textContent = String(claimable || '');
     basicToggle.checked = cast.skin;
     $('title').textContent = heroInfo[0];
     $('title').dataset.level = 'УР. ' + heroRank(p).level;

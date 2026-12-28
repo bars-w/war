@@ -10,6 +10,7 @@ export interface StoredKit {
   wristId: number;
   deviceId: number;
   weaponRole?: number;
+  models?: number[];
 }
 
 export interface StoredBoard {
@@ -29,16 +30,17 @@ export interface StoredMeta {
   owned: number[];
   components: number;
   crystals: number;
-  seconds: number;
-  focus: number;
-  pity: number[];
   heroXP: number[];
   mastery: Record<string, number>;
   latestMatch: number;
-  daily: StoredBoard;
-  weekly: StoredBoard;
-  season: StoredSeason;
-  lastDrop: unknown;
+  /** Retired A5 fields that may still be present in old saves. */
+  seconds?: number;
+  focus?: number;
+  pity?: number[];
+  daily?: StoredBoard;
+  weekly?: StoredBoard;
+  season?: StoredSeason;
+  lastDrop?: unknown;
 }
 
 export interface StoredPreset {
@@ -69,6 +71,7 @@ export interface StoredProfile {
   presets: Array<StoredPreset | null>;
   history: unknown[];
   trials: Record<string, number[]>;
+  campaign?: { version: number; completed: string[]; seen: string[] };
   meta?: StoredMeta;
 }
 

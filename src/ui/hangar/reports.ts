@@ -1,10 +1,8 @@
-import { must as $, fmt, cost, meter, outcome, button } from '../components/dom';
+import { fmt, cost, outcome, button } from '../components/dom';
 import { difficulties } from '../../features/battle/modes/rounds';
 import { tierOf, objectiveXP } from '../../features/career/experience';
 import { getLevel } from '../../features/arena/config';
 import { info } from '../../data/data';
-import { contracts, contractProgress } from '../../features/career/career';
-import { icon } from '../components/icons';
 import { DOMINATION, rules } from '../../features/battle/modes/domination';
 import { roleInfo } from '../../features/roster/classes';
 import { required } from '../../features/battle/match/model';
@@ -17,96 +15,10 @@ export interface ReportsActions extends TrainingActions {
 }
 
 export interface ReportsView {
-  jobs(): void;
   report(r: MatchReport, fresh: boolean): void;
 }
 
-export function reports({
-  career,
-  panel,
-  pop,
-  refresh,
-  close,
-  switchTab,
-  toast,
-  portrait,
-  play,
-}: ReportsActions): ReportsView {
-  function jobs(): void {
-    const p = career.view;
-    const s = p.stats;
-    const summary: readonly (readonly [string, string | number])[] = [
-      ['Бои', s.matches],
-      ['Победы', s.wins],
-      ['Устр.', s.kills],
-      ['Помощь', fmt(s.support)],
-      ['Точность', Math.round((s.hits * 100) / Math.max(1, s.shots)) + '%'],
-    ];
-    $('jobs').innerHTML =
-      '<div><h2>Контракты</h2><p>Заберите награду за выполненное задание. Повторяемые контракты обновятся.</p><div id="missions"></div></div><div id="service"><h3>Личное дело</h3><div class="details">' +
-      summary.map(([key, v]) => '<div><small>' + key + '</small><b>' + v + '</b></div>').join('') +
-      '</div><h3>Последние бои</h3><div id="records"></div></div>';
-    const progress = contracts.map((_, i) => contractProgress(p, i));
-    const closest = progress
-      .filter((q) => !q.done && !q.ready && q.current > 0)
-      .sort((a, b) => b.current / b.target - a.current / a.target)[0];
-    contracts.forEach(([name, desc, , , , again, symbol], i) => {
-      const itemProgress = required(progress[i], 'contract progress');
-      const { current, target, reward, done, ready } = itemProgress;
-      const line = document.createElement('div');
-      line.className =
-        'mission' + (ready ? ' ready' : done ? ' completed' : itemProgress === closest ? ' nearest' : '');
-      line.innerHTML =
-        icon(symbol) +
-        '<div><b>' +
-        name +
-        (again ? '\u3000' + icon('reload') : '') +
-        '</b><small>' +
-        desc +
-        '</small></div><div class="progress">' +
-        fmt(current) +
-        ' / ' +
-        fmt(target) +
-        meter(current, target) +
-        '</div>';
-      const take = button(
-        'take' + i,
-        done ? icon('check') + ' Получено' : (ready ? 'Забрать ' : '') + cost(reward),
-        () => {
-          if (career.claimContract(i)) {
-            refresh();
-            toast('Награда\u3000+' + reward + ' кр.');
-          }
-        },
-        ready ? 'ready' : '',
-      );
-      take.disabled = !ready;
-      line.append(take);
-      $('missions').append(line);
-    });
-    if (!p.history.length)
-      $('records').innerHTML = '<p>После первого матча здесь появятся его результат и награды.</p>';
-    for (const [i, r] of p.history.entries()) {
-      $('records').append(
-        button(
-          'report' + i,
-          '<img src="' +
-            (portrait[r.hero] ?? '') +
-            '" alt="">' +
-            icon(rules[r.gameType].icon) +
-            '<b>' +
-            outcome(r) +
-            '</b><strong>' +
-            r.score.join(' : ') +
-            '</strong><em>+' +
-            r.credits +
-            ' кр.</em>\u3000›',
-          () => report(r, false),
-          r.wins ? 'won' : '',
-        ),
-      );
-    }
-  }
+export function reports({ panel, pop, close, play }: ReportsActions): ReportsView {
   function report(r: MatchReport, fresh: boolean): void {
     const details: Array<[string, string | number]> = [
       ['Устранения', r.kills],
@@ -164,10 +76,6 @@ export function reports({
         'beforeend',
         meta.eligible
           ? '<div class="meta-report"><div><b>+' +
-              meta.seasonXP +
-              '</b><small>XP сезона</small></div><div><b>+' +
-              fmt(meta.activeSeconds / 60) +
-              '</b><small>Активных минут добычи</small></div><div><b>+' +
               meta.masteryXP +
               '</b><small>XP мастерства</small></div></div>'
           : '<p class="guide">Нет награды: дуэль, недостаточно активного времени или боевого вклада.</p>',
@@ -176,13 +84,9 @@ export function reports({
     if (fresh) {
       panel.append(
         button('rematch', 'Ещё бой', () => play(), 'primary'),
-        button('contracts', 'Контракты', () => {
-          close();
-          switchTab(3);
-        }),
         button('back', 'В ангар', close),
       );
     }
   }
-  return { jobs, report };
+  return { report };
 }
