@@ -1,5 +1,4 @@
 import type { Loadout } from '../../data/data';
-import type { GearSelection } from '../arsenal/equipment';
 import type { CombatBonus, GameMode, TrialRun } from '../battle/match/model';
 import type { CampaignProgress } from '../campaign/campaign.types';
 import type { TrialRecords } from '../battle/modes/trial';
@@ -99,17 +98,17 @@ export type FeatDefinition = readonly [
   icon: string,
 ];
 
-export type CatalogType = 0 | 1 | 2;
 /** Primary/secondary RGB values, CSS glow colour and trim RGB. */
 export type DyePalette = readonly [primary: number, secondary: number, glow: string, trim: number];
-export type CatalogEntry = readonly [
-  name: string,
-  type: CatalogType,
-  price: number,
-  effect: string,
-  icon: string,
-  palette?: DyePalette,
-];
+/** A cosmetic hero finish bought with earned or premium currency. It never affects combat. */
+export interface PaintEntry {
+  readonly id: number;
+  readonly name: string;
+  readonly price: number;
+  readonly effect: string;
+  readonly icon: string;
+  readonly palette: DyePalette;
+}
 export type PerkEntry = readonly [name: string, description: string, icon: string];
 
 export interface AwardBase {
@@ -164,7 +163,6 @@ export interface CareerMetaV1 {
   pity: number[];
   heroXP: number[];
   mastery: Record<number, number>;
-  gearOwned: number[];
   latestMatch: number;
   daily: CareerBoard;
   weekly: CareerBoard;
@@ -219,7 +217,9 @@ export interface PlayerProfileV4 {
   custom: Loadout | null;
   kit: Loadout;
   skills: number[][];
+  /** Owned cosmetic paints only; legacy equipment IDs are discarded on restore. */
   owned: number[];
+  /** Active cosmetic paint (at most one); never read by combat. */
   equipped: number[];
   claimed: number[];
   presets: Array<CareerPreset | null>;
@@ -246,7 +246,7 @@ export interface CareerSpec extends CombatBonus {
   density: number;
   swap: number;
   health: number;
-  armor: number;
+  shield: number;
   healing: number;
   delay: number;
   radius: number;
@@ -255,23 +255,17 @@ export interface CareerSpec extends CombatBonus {
   reload: number;
   resistRoot: number;
   resist: TrainingResistances;
-  gear: GearSelection;
   actions: number[];
-  headResist: number;
-  proc: number;
   grenadeLevel: number;
   rootLevel: number;
   domeLevel: number;
-  pierce: number;
-  wristPower: number;
-  stationPower: number;
   callsign: string;
   difficulty: Difficulty;
   botLevel: number;
   models: readonly number[];
   max: number;
-  baseCap: number;
-  cap: number;
+  baseShield: number;
+  shieldCap: number;
   pace: number;
   regen: number;
   jumpFactor: number;
@@ -280,11 +274,8 @@ export interface CareerSpec extends CombatBonus {
   recovery: number;
   switchDuration: number;
   reloadFactor: number;
-  mainReload: number;
   spread: number;
   weaponFactor: number;
-  mainFactor: number;
-  interval: number;
   wristFactor: number;
   stationFactor: number;
   style: number;

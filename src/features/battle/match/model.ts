@@ -1,6 +1,5 @@
 import type { LevelConfig } from '../../arena/config';
 import type { Loadout } from '../../../data/data';
-import type { GearSelection } from '../../arsenal/equipment';
 
 /** Modes are stable identifiers shared by career, UI and match state. */
 export type GameMode =
@@ -44,25 +43,18 @@ export interface PresetPackage {
 
 /**
  * Career combat snapshot consumed by the simulation. Optional fields have
- * gameplay defaults in battle code; these five drive formulas directly.
+ * gameplay defaults in battle code; required fields drive formulas directly.
  */
 export interface CombatBonus {
   role: number;
   weaponFactor: number;
-  mainFactor: number;
-  interval: number;
   max: number;
-  cap: number;
-  baseCap?: number;
+  shieldCap: number;
+  baseShield?: number;
   actions?: readonly number[];
-  headResist?: number;
-  proc?: number;
   grenadeLevel?: number;
   rootLevel?: number;
   domeLevel?: number;
-  pierce?: number;
-  wristPower?: number;
-  stationPower?: number;
   stationHP?: number;
   wristFactor?: number;
   stationFactor?: number;
@@ -81,10 +73,8 @@ export interface CombatBonus {
   jetCost?: number;
   dashCost?: number;
   reloadFactor?: number;
-  mainReload?: number;
   resist?: Partial<Record<DamageElement, number>>;
   presets?: readonly PresetPackage[];
-  gear?: GearSelection;
   main?: number;
   models?: readonly number[];
   style?: number;
@@ -92,7 +82,6 @@ export interface CombatBonus {
   density?: number;
   swap?: number;
   health?: number;
-  armor?: number;
   speed?: number;
   reload?: number;
   delay?: number;
@@ -182,7 +171,7 @@ export interface RoundState {
   revives: number;
   bomb: Bomb | null;
   alarm: number;
-  /** Colossus escalation stage: 1 full armour, 2 damaged, 3 exposed core. */
+  /** Colossus escalation stage: 1 full shield, 2 damaged, 3 exposed core. */
   bossPhase?: number;
 }
 
@@ -278,8 +267,8 @@ export interface Fighter extends Loadout {
   dv?: number;
   hp: number;
   max: number;
-  cap: number;
-  armor: number;
+  shieldCap: number;
+  shield: number;
   inv: number;
   effects: Effects;
   exposure: number;

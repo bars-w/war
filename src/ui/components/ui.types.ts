@@ -32,7 +32,6 @@ export interface HangarPlatform {
 
 /** Transient dye try-on selected in the market screens. */
 export interface ShopState {
-  category: number;
   tryDye: number | null;
 }
 

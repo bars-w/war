@@ -154,40 +154,39 @@ test('each fighter has their own skill allocation, prerequisites and level cap',
   assert.equal(rank(p.xp).level, 3);
   assert.ok(train(p, 0));
   assert.ok(train(p, 1));
-  assert.equal(spec(p).cap, 284);
+  assert.equal(spec(p).shieldCap, 284);
   p.xp = 10000;
   assert.equal(rank(p.xp).level, 16);
   assert.ok(train(p, 0));
   assert.equal(train(p, 0), false);
 });
-test('store charges once, four implant sockets, one finish and one module, including kit restore', () => {
+test('store charges once for cosmetic paints, keeps one finish and restores it with kits', () => {
   const p = initial({ main: 6, wristId: 2, deviceId: 4 });
   assert.equal(buy(p, 9), false);
   assert.equal(toggleItem(p, 0), false);
-  assert.equal(buy(p, 0), true);
-  assert.equal(buy(p, 0), false);
-  assert.equal(p.credits, 280);
+  assert.equal(buy(p, 10), true);
+  assert.equal(buy(p, 10), false);
+  assert.equal(p.credits, 50);
   p.credits = 20000;
-  for (const n of [1, 2, 3, 4, 6, 7, 10, 11]) assert.ok(buy(p, n));
-  assert.deepEqual(p.equipped, [0, 1, 2, 3, 7, 11]);
-  assert.equal(toggleItem(p, 4), false);
+  for (const n of [11, 12, 13]) assert.ok(buy(p, n));
+  assert.deepEqual(p.equipped, [13]);
+  assert.equal(toggleItem(p, 10), true);
+  assert.deepEqual(p.equipped, [10]);
   saveKit(p, 1);
   p.hero = 3;
   p.kit.main = 7;
-  toggleItem(p, 11);
-  toggleItem(p, 2);
-  toggleItem(p, 4);
+  toggleItem(p, 10);
   assert.ok(useKit(p, 1));
   assert.equal(p.hero, 3);
   assert.equal(p.kit.main, 6);
-  assert.equal(spec(p).style, 11);
+  assert.equal(spec(p).style, 10);
   assert.deepEqual(restore(jsonClone(p), Date.now()), p);
 });
-test('import discards impossible equipment, corrupt quantities, invalid stat names and overspent points', () => {
+test('import discards non-cosmetic shop ids, corrupt quantities, invalid stat names and overspent points', () => {
   const p = initial();
   p.credits = -200;
-  rawRecord(p).owned = [1, 1, 20, -7, 'a'];
-  p.equipped = [0, 1, 2, 100];
+  rawRecord(p).owned = [10, 10, 20, -7, 'a', 0];
+  p.equipped = [0, 10, 11, 100];
   at(p.skills, 0).fill(3);
   p.kit.main = 9;
   p.xp = NaN;
@@ -197,15 +196,14 @@ test('import discards impossible equipment, corrupt quantities, invalid stat nam
   assert.equal(r.kit.main, 0);
   assert.equal(r.xp, 0);
   assert.equal(available(r), 0);
-  assert.deepEqual(r.equipped, [1]);
+  assert.deepEqual(r.owned, [10]);
+  assert.deepEqual(r.equipped, [10]);
   assert.equal(r.stats.shots, 0);
   assert.throws(() => restore({}, Date.now()));
 });
-test('bonuses change actual firing, cooldowns, speed and recovery but stay isolated from bots and base data', () => {
+test('training perks change firing, cooldowns, speed and recovery without equipment bonuses', () => {
   const p = initial();
-  p.credits = 10000;
   p.xp = 10000;
-  for (const id of [0, 1, 2, 3, 8]) buy(p, id);
   for (const id of [0, 2, 4, 4, 5, 6, 6, 7]) train(p, id);
   const b = spec(p),
     m = createMatch(0, undefined, p.kit, b, undefined, undefined, undefined, undefined, {
@@ -214,8 +212,8 @@ test('bonuses change actual firing, cooldowns, speed and recovery but stay isola
     });
   assert.equal(at(m.state.P, 3).max, 300);
   const a = empty(m);
-  assert.equal(a.max, 332);
-  assert.equal(a.cap, 292);
+  assert.equal(a.max, 312);
+  assert.equal(a.shieldCap, 274);
   assert.deepEqual([vitality[0], protection[0], pace[0]], [300, 274, 345]);
   tick(m, 1, { K: { KeyG: true }, fire: true, shield: true });
   assert.equal(at(m.state.B, 0).n, weaponDamage(0, 0, b));
@@ -223,7 +221,7 @@ test('bonuses change actual firing, cooldowns, speed and recovery but stay isola
   tick(m, 1, { K: { KeyR: true } });
   assert.ok(a.reload < at(guns, 0)[5]);
   tick(m, 90, { K: { KeyD: true } });
-  assert.ok(a.u > 368);
+  assert.ok(a.u > 350);
   tick(m, 1, { swap: 2 });
   tick(m, 46);
   tick(m, 1, { fire: true });

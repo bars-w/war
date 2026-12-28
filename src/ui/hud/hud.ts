@@ -94,7 +94,7 @@ export function drawHUD(
     if (!compact) box(x - tagWidth / 2, y - 18, tagWidth, 17, '#030e19b8');
     box(x - 32, y - 1, 64, 9, ink);
     box(x - 31, y, (62 * a.hp) / a.max, 3, a === p ? white : tint(a.r));
-    box(x - 31, y + 4, (62 * a.armor) / a.cap, 2, a.r ? '#ff9865' : '#53aaff');
+    box(x - 31, y + 4, (62 * a.shield) / a.shieldCap, 2, a.r ? '#ff9865' : '#53aaff');
     g.shadowColor = 'black';
     g.shadowBlur = 4;
     if (!compact) txt(a.name, x, y - 5, 12, a === p ? white : f, 'center', 78);
@@ -150,13 +150,20 @@ export function drawHUD(
       const boss = P.find((a) => a.robot === 'boss');
       if (boss && !boss.dead) {
         const phase = round.bossPhase ?? 1;
-        const life = cl((boss.hp + boss.armor) / Math.max(1, boss.max + boss.cap), 0, 1);
+        const life = cl((boss.hp + boss.shield) / Math.max(1, boss.max + boss.shieldCap), 0, 1);
         panel(414, 116, 452, 40);
         box(424, 139, 432, 5, '#261624');
         box(424, 139, 432 * life, 5, phase === 3 ? gold : red);
         for (const cut of [0.34, 0.67]) line(424 + 432 * cut, 137, 424 + 432 * cut, 146, '#06111be6', 2);
         txt('КОЛОСС   ·   ФАЗА ' + phase + ' / 3', 428, 132, 12.5, white, 'left');
-        txt(Math.ceil(boss.hp + boss.armor) + ' HP', 860, 132, 11.5, phase === 3 ? gold : '#ffc1c5', 'right');
+        txt(
+          Math.ceil(boss.hp + boss.shield) + ' HP',
+          860,
+          132,
+          11.5,
+          phase === 3 ? gold : '#ffc1c5',
+          'right',
+        );
         txt(
           phase === 3
             ? 'ЯДРО ОТКРЫТО · УХОДИТЕ ИЗ КРАСНЫХ КРУГОВ'
@@ -389,14 +396,14 @@ export function drawHUD(
     );
     const bars: [number, string, number, number, string][] = [
       [0, 'ЗДОРОВЬЕ', p.hp, p.max, '#ff6c73'],
-      [1, 'ЩИТ', p.armor, p.cap, blue],
+      [1, 'ЩИТ', p.shield, p.shieldCap, blue],
       [2, 'ЭНЕРГИЯ', p.e, 100, gold],
     ];
-    for (const [i, name, value, cap, color] of bars) {
+    for (const [i, name, value, limit, color] of bars) {
       const y = 37 + i * 12;
       txt(name, 28, y + 8, 9.5, color, 'left');
       box(92, y + 1, 86, 5, '#35505d');
-      box(92, y + 1, 86 * cl(value / cap, 0, 1), 5, color);
+      box(92, y + 1, 86 * cl(value / limit, 0, 1), 5, color);
       txt(Math.ceil(Math.max(0, value)), 232, y + 8.5, 11.5, white, 'right');
     }
     if (score.length === 3) {

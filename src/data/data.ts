@@ -1,10 +1,8 @@
 import { names } from '../features/roster/cast';
-import { normalizeGear } from '../features/arsenal/equipment';
 import { baseGuns, models, rack } from '../features/arsenal/arsenal';
 import { validWeaponRole } from '../features/arsenal/access';
 import { getLevel } from '../features/arena/config';
 import type { WeaponRole } from '../features/arsenal/access';
-import type { GearSelection } from '../features/arsenal/equipment';
 import type { GunSummary, WeaponRack } from '../features/arsenal/arsenal';
 
 export const W = getLevel(undefined).width,
@@ -15,7 +13,7 @@ export const W = getLevel(undefined).width,
   gold = '#ffb04e',
   ink = '#030a11',
   white = '#eafaff';
-export type BaseStat = readonly [hp: number, armor: number, power: number];
+export type BaseStat = readonly [hp: number, shield: number, power: number];
 // v7 hero indexes are retained so existing profiles and rigs stay compatible.
 export const baseStats: readonly BaseStat[] = [
   [100, 100, 100],
@@ -24,7 +22,7 @@ export const baseStats: readonly BaseStat[] = [
   [50, 150, 100],
 ];
 export const vitality: readonly number[] = [300, 300, 300, 300],
-  protection: number[] = baseStats.map(([, armor]) => Math.round(274 + (armor - 100) * 0.42)),
+  protection: number[] = baseStats.map(([, shield]) => Math.round(274 + (shield - 100) * 0.42)),
   pace: number[] = baseStats.map(([speed]) => Math.round(345 + (speed - 100) * 1.2));
 export const floors = getLevel(undefined).floors;
 export type FloorLine = readonly [x: number, y: number, X: number, Y: number, ...rest: unknown[]];
@@ -55,7 +53,6 @@ export interface LoadoutOptions {
   main?: number;
   backup?: readonly number[] | null;
   models?: readonly number[] | null;
-  gear?: Readonly<Record<string, number>> | null;
   wristId?: number;
   deviceId?: number;
   weaponRole?: unknown;
@@ -66,7 +63,6 @@ export interface Loadout {
   models: number[];
   backup: number[];
   weaponRole?: WeaponRole;
-  gear: GearSelection;
   side: 4;
   knife: 9;
   wristId: number;
@@ -98,7 +94,6 @@ export function loadout(options: LoadoutOptions = {}): Loadout {
     models: models(options.models),
     backup: slots.slice(3),
     ...(weaponRole !== undefined ? { weaponRole } : {}),
-    gear: normalizeGear(options, wristId, deviceId),
     side: 4,
     knife: 9,
     wristId,

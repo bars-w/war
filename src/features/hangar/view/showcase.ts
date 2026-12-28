@@ -20,7 +20,7 @@ export interface ShowcaseCue {
 }
 
 // The Studio showcases already animate the hips, feet and hands. These cues
-// drive only the camera, contact shadow and equipment, in clip seconds.
+// drive only the camera, contact shadow and hero fittings, in clip seconds.
 export function showcase(h: number, wall: boolean, elapsed: number): ShowcaseCue {
   if (wall) {
     const t = elapsed % 5.61;
@@ -93,7 +93,7 @@ export function showcase(h: number, wall: boolean, elapsed: number): ShowcaseCue
 }
 
 // A short burst, a hold for recoil recovery and a return to low ready.
-// FireRate is the selected weapon's interval, including equipment bonuses.
+// FireRate is the selected weapon's base firing interval.
 export function firing(elapsed: number, interval: number, capacity: number): { aim: number; cycle: number } {
   const count = Math.min(capacity, Math.ceil(0.68 / interval));
   const last = (count - 1) * interval;

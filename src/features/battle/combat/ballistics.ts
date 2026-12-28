@@ -4,7 +4,6 @@ export interface BallisticsGun {
   readonly BulletDescription: string;
   readonly subclass: string;
   readonly Action: string;
-  readonly radiusBonus?: number;
 }
 
 export interface ScatterGun {
@@ -39,7 +38,7 @@ export function ballistics(gun: BallisticsGun | ArsenalWeapon): BallisticProfile
     bounce: !rocket && /EnerBullet/.test(description) && !description.includes('Charger') ? 1 : 0,
     pierce: /Sniper/.test(description) ? 1 : 0,
     fragment: rocket && /Chem|Demonic/.test(description),
-    radius: rocket ? 138 * (gun.radiusBonus ?? 1) : undefined,
+    radius: rocket ? 138 : undefined,
     width: description.includes('Sprayer') ? 8 : description.startsWith('BullShotgun') ? 3 : 1,
   };
 }

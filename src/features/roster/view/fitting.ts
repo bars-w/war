@@ -100,13 +100,13 @@ export function fitCuff(n: RigNodes, h: number, seat: T.Object3D): void {
   seat.rotateZ(flare);
 }
 
-function part(gear: T.Object3D, name: string): T.Object3D {
-  const node = gear.getObjectByName(name);
+function part(prop: T.Object3D, name: string): T.Object3D {
+  const node = prop.getObjectByName(name);
   if (!node) throw new Error('Missing weapon part: ' + name);
   return node;
 }
 
-export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: FitPose): void {
+export function fit(n: RigNodes, prop: T.Object3D, item: CatalogEntry, pose: FitPose): void {
   const { i, type } = item;
   const { aim, pitch, yaw, recoil, load, slash, bore } = pose;
   const local = (...a: MotionVecArgs): T.Vector3 => n.Chest.localToWorld(cm(...a));
@@ -139,7 +139,7 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
   const melee = type === 2,
     pistol = type === 1,
     big = [5, 6, 7].includes(i),
-    left = gear.getObjectByName('GripL');
+    left = prop.getObjectByName('GripL');
   // The simulation's pitch is absolute; the torso can lean during a stride.
   const swing = melee
     ? chest
@@ -152,7 +152,7 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
         .multiply(q(-pitch, 0, 0))
         .multiply(q(0, 0, pose.roll ?? 0));
   const dir = swing.clone().multiply(q(0, -PI / 2, 0));
-  gear.quaternion.copy(dir);
+  prop.quaternion.copy(dir);
   const P = melee
     ? local(-6 + slash.cut * 12, -4 + slash.wind * 19, 40 + slash.lunge * 12)
     : pistol
@@ -160,8 +160,8 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
       : local(-12 + 4 * aim, (big ? -7 : -4) + 11 * aim, (ren ? 34 : 31) + (big ? 2 : 0) + aim);
   if (!melee) {
     // VLR-7 is authored around the receiver, not the trigger hand.
-    P.sub(part(gear, 'GripR').position.clone().applyQuaternion(dir));
-    const muzzle = part(gear, 'Muzzle').position;
+    P.sub(part(prop, 'GripR').position.clone().applyQuaternion(dir));
+    const muzzle = part(prop, 'Muzzle').position;
     P.y = T.MathUtils.lerp(P.y, bore - muzzle.y * cos(pitch) + P.z * Math.tan(pitch), aim);
     P.y = T.MathUtils.clamp(P.y, pos(n.Chest).y - 0.31, pos(n.Chest).y + 0.34);
     P.z -= 0.006 * recoil + 0.064 * load.tuck;
@@ -171,10 +171,10 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
   // has no second grip, so only constrain it while the hand is on the magazine.
   const mag: T.Object3D | undefined =
     load.tuck > 0
-      ? (gear.getObjectByName('Magazine') ??
-        gear.getObjectByName('ZNT_Magazine') ??
-        gear.getObjectByName('Canister') ??
-        gear.getObjectByName('Drum'))
+      ? (prop.getObjectByName('Magazine') ??
+        prop.getObjectByName('ZNT_Magazine') ??
+        prop.getObjectByName('Canister') ??
+        prop.getObjectByName('Drum'))
       : undefined;
   const contact = pistol && !left && mag ? Math.max(load.grasp, load.reach) : 0;
   const hands: {
@@ -190,7 +190,7 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
     let palm: T.Quaternion, offset: T.Vector3;
     if (side === 'L' && contact && mag) {
       palm = swing.clone().multiply(q(-PI / 2, 0.27, 1.08));
-      offset = mag.localToWorld(cm(0, -3.5, 0)).sub(pos(gear));
+      offset = mag.localToWorld(cm(0, -3.5, 0)).sub(pos(prop));
       offset.lerp(cm(-3, 6, 2).applyQuaternion(dir), load.reach);
     } else {
       palm = melee
@@ -201,11 +201,11 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
               .multiply(new T.Quaternion(-0.5, 0.5, -0.5, 0.5))
               .multiply(q(0, 0, -0.074))
           : swing.clone().multiply(q(-PI / 2 - 0.125, -0.057, -0.24));
-      offset = part(gear, 'Grip' + side)
+      offset = part(prop, 'Grip' + side)
         .position.clone()
         .applyQuaternion(dir);
       if (side === 'L' && !melee) {
-        if (mag) offset.lerp(mag.localToWorld(cm(0, -5, 0)).sub(pos(gear)), load.grasp);
+        if (mag) offset.lerp(mag.localToWorld(cm(0, -5, 0)).sub(pos(prop)), load.grasp);
         offset.lerp(cm(6, 8, 2).applyQuaternion(dir), load.reach);
       }
     }
@@ -225,7 +225,7 @@ export function fit(n: RigNodes, gear: T.Object3D, item: CatalogEntry, pose: Fit
       const d = h.center.distanceTo(P);
       if (d > h.radius) P.lerp(h.center, 1 - h.radius / d);
     }
-  gear.position.copy(P);
+  prop.position.copy(P);
   for (const h of hands) {
     const target = P.clone().add(h.offset);
     if (h.side === 'L' && contact && contact < 1) {

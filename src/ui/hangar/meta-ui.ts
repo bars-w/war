@@ -4,7 +4,7 @@ import { must as $, meter, button, select } from '../components/dom';
 import { preview } from '../components/previews';
 import { byId, itemIndex, familyNames, rack } from '../../features/arsenal/arsenal';
 import { variantIds, variantLabels } from '../../features/arsenal/variants';
-import { catalog, crystalPrice } from '../../features/career/career';
+import { crystalPrice, paints } from '../../features/career/career';
 import {
   allVariants,
   pools,
@@ -40,7 +40,6 @@ interface MetaViewState {
   slot: number;
   collection: number;
   season: number;
-  shop: number;
   job: BoardType;
 }
 
@@ -87,7 +86,6 @@ export function metaViews(actions: MetaActions): MetaViews {
     slot: 1,
     collection: 0,
     season: 0,
-    shop: 0,
     job: 'daily',
   };
   function changed(msg?: string): void {
@@ -179,7 +177,7 @@ export function metaViews(actions: MetaActions): MetaViews {
                 '" ' +
                 (active ? 'disabled' : '') +
                 ' class="meta-primary">' +
-                (active ? 'Выбрано' : 'Экипировать') +
+                (active ? 'Выбрано' : 'Выбрать') +
                 '</button>'
               : cost !== null
                 ? '<button data-craft="' +
@@ -209,7 +207,7 @@ export function metaViews(actions: MetaActions): MetaViews {
     };
     $('armLoot').onclick = () => actions.switchTab(5);
     bind(root, '[data-equip]', (el) => {
-      if (actions.career.equipWeapon(Number(el.dataset.equip), slot)) changed('Оружие экипировано');
+      if (actions.career.equipWeapon(Number(el.dataset.equip), slot)) changed('Оружие выбрано');
     });
     bind(root, '[data-craft]', (el) => {
       if (actions.career.craftVariant(Number(el.dataset.craft))) changed('Новое оружие в коллекции');
@@ -503,67 +501,48 @@ export function metaViews(actions: MetaActions): MetaViews {
   }
   function drawStore() {
     const p = actions.career.view,
-      root = $('store'),
-      cat = view.shop;
-    const items = catalog
-      .map((x, id) => ({ x, id }))
-      .filter(({ x }) => (cat === 0 ? x[1] === 2 : cat === 1 ? x[1] === 0 : x[1] === 1));
+      root = $('store');
     root.innerHTML =
-      title('Магазин', 'Прямые покупки за заработанные кредиты. Без платных случайных наград.') +
-      '<div class="meta-toolbar"><div class="slot-choices">' +
-      ['Окраски', 'Импланты', 'Модули']
-        .map(
-          (n, i) =>
-            '<button data-shop="' + i + '" class="' + (cat === i ? 'on' : '') + '">' + n + '</button>',
-        )
-        .join('') +
-      '</div><button id="shopGear">Броня и снаряжение →</button></div>' +
-      '<div class="meta-grid shop-grid ' +
-      (items.length > 4 ? 'six' : '') +
-      '">' +
-      items
-        .map(({ x, id }) => {
-          const owned = p.owned.includes(id),
-            active = p.equipped.includes(id),
-            crystal = crystalPrice(id);
+      title('Магазин', 'Косметика за заработанные кредиты или премиальную валюту. Не влияет на бой.') +
+      '<div class="meta-grid shop-grid">' +
+      paints
+        .map((item) => {
+          const owned = p.owned.includes(item.id),
+            active = p.equipped.includes(item.id),
+            crystal = crystalPrice(item.id);
           return (
-            '<article class="meta-card shop-card"><div class="card-top"><span>' +
-            (cat === 0 ? 'КОСМЕТИКА' : 'СНАРЯЖЕНИЕ') +
-            '</span><small>' +
+            '<article class="meta-card shop-card"><div class="card-top"><span>КОСМЕТИКА</span><small>' +
             (owned ? 'В КОЛЛЕКЦИИ' : '') +
-            '</small></div><div class="shop-symbol" ' +
-            (x[5]
-              ? 'style="--swatch:#' + x[5][0].toString(16).padStart(6, '0') + ';--accent:' + x[5][2] + '"'
-              : '') +
-            '>' +
-            icon(x[4]) +
+            '</small></div><div class="shop-symbol" style="--swatch:#' +
+            item.palette[0].toString(16).padStart(6, '0') +
+            ';--accent:' +
+            item.palette[2] +
+            '">' +
+            icon(item.icon) +
             '</div><h3>' +
-            x[0] +
+            item.name +
             '</h3><p>' +
-            x[3] +
+            item.effect +
             '</p><button class="meta-primary" data-buy="' +
-            id +
+            item.id +
             '" ' +
-            (!owned && (crystal ? p.meta.crystals < crystal : p.credits < x[2]) ? 'disabled' : '') +
+            (!owned && (crystal ? p.meta.crystals < crystal : p.credits < item.price) ? 'disabled' : '') +
             '>' +
-            (active ? 'Снять' : owned ? 'Надеть' : crystal ? '◆ ' + crystal : 'К ' + x[2]) +
+            (active ? 'Снять' : owned ? 'Надеть' : crystal ? '◆ ' + crystal : 'К ' + item.price) +
             '</button>' +
-            (cat === 0 ? '<button class="try-dye" data-dye="' + id + '">Примерить</button>' : '') +
+            '<button class="try-dye" data-dye="' +
+            item.id +
+            '">Примерить</button>' +
             '</article>'
           );
         })
         .join('') +
-      '</div>';
+      '</div><small>Окраска меняет цвета костюма и подсветки. Характеристики не меняются.</small>';
     bind(root, '[data-dye]', (el) => actions.previewDye(Number(el.dataset.dye)));
-    bind(root, '[data-shop]', (el) => {
-      view.shop = Number(el.dataset.shop);
-      drawStore();
-    });
     bind(root, '[data-buy]', (el) => {
       const id = Number(el.dataset.buy);
       if (actions.career.shopItem(id)) changed();
     });
-    $('shopGear').onclick = () => $('locker').click();
   }
   return {
     armory,

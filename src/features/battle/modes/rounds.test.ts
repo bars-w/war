@@ -4,7 +4,18 @@ import { SIEGE } from './domination';
 import type { Blast, Fighter } from '../match/model';
 
 function actor(r: number, extra: Partial<Fighter> = {}): Fighter {
-  return { r, dead: 0, out: false, hp: 100, armor: 0, max: 100, cap: 0, x: 800, y: 800, ...extra } as Fighter;
+  return {
+    r,
+    dead: 0,
+    out: false,
+    hp: 100,
+    max: 100,
+    shield: 0,
+    shieldCap: 0,
+    x: 800,
+    y: 800,
+    ...extra,
+  } as Fighter;
 }
 
 describe('Colossus phase escalation', () => {
@@ -36,7 +47,14 @@ describe('Colossus phase escalation', () => {
     expect(round.bossPhase).toBe(1);
     round.index = 5;
     const player = actor(0);
-    const boss = actor(1, { robot: 'boss', hp: 1400, armor: 700, max: 1400, cap: 700, x: 1200 });
+    const boss = actor(1, {
+      robot: 'boss',
+      hp: 1400,
+      max: 1400,
+      shield: 700,
+      shieldCap: 700,
+      x: 1200,
+    });
     const score = [4, 0];
     const blasts: Blast[] = [];
     const announcements: string[] = [];
@@ -57,9 +75,10 @@ describe('Colossus phase escalation', () => {
     expect(round.bomb).not.toBeNull();
     expect(blasts).toHaveLength(0);
 
-    // Dropping below 67% triggers a one-time area burst and shortens the next alarm.
-    boss.hp = 850;
-    boss.armor = 300;
+    // Health alone stays above 67%, but health plus shield drops to 61.9% of the pool:
+    // the Colossus phase ratio always includes both bars.
+    boss.hp = 1000;
+    boss.shield = 300;
     step();
     expect(round.bossPhase).toBe(2);
     expect(round.bomb).toBeNull();
@@ -80,9 +99,9 @@ describe('Colossus phase escalation', () => {
     expect(blasts[1]).toMatchObject({ n: 215, radius: 176 });
     expect(stageTwoDelay).toBe(4.6);
 
-    // Dropping below 34% exposes the core with another transition burst.
-    boss.hp = 250;
-    boss.armor = 100;
+    // Health alone is still above 34% (37.1%); the combined pool is 29.5%, so the core opens.
+    boss.hp = 520;
+    boss.shield = 100;
     round.alarm = 0;
     step();
     expect(round.bossPhase).toBe(3);

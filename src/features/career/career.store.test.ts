@@ -9,10 +9,9 @@ import {
   type CareerStoreStatus,
 } from './career.store';
 import { initial, rank } from './career';
-import { craftCost, gearPrice, pools, starters } from './meta';
+import { craftCost, pools, starters } from './meta';
 import { rack } from '../arsenal/arsenal';
 import { variantIds } from '../arsenal/variants';
-import { hardware } from '../arsenal/equipment';
 import { getLevel } from '../arena/config';
 import type { CareerProfileV4, SettlementState } from './career.types';
 
@@ -328,24 +327,26 @@ describe('CareerStore commands', () => {
     expect(saved(m).training[0]?.[0]).toBe(0);
   });
 
-  it('buys, toggles and refuses unaffordable shop items without writing failures', () => {
+  it('buys, toggles and refuses unaffordable cosmetic paints without writing failures', () => {
     const m = memory();
     const store = new CareerStore(m.storage, clock);
-    expect(store.shopItem(0)).toBe(true);
-    expect(store.view.credits).toBe(280);
-    expect(store.view.owned).toContain(0);
-    expect(store.view.equipped).toContain(0);
-    expect(saved(m).owned).toContain(0);
+    expect(store.shopItem(0)).toBe(false);
+    expect(store.shopItem(10)).toBe(true);
+    expect(store.view.credits).toBe(50);
+    expect(store.view.owned).toContain(10);
+    expect(store.view.equipped).toContain(10);
+    expect(saved(m).owned).toContain(10);
 
-    expect(store.shopItem(0)).toBe(true);
-    expect(store.view.equipped).not.toContain(0);
-    expect(store.view.credits).toBe(280);
+    expect(store.shopItem(10)).toBe(true);
+    expect(store.view.equipped).not.toContain(10);
+    expect(store.view.credits).toBe(50);
 
     const writes = m.writes();
-    expect(store.buyItem(1)).toBe(false);
+    expect(store.shopItem(11)).toBe(false);
+    expect(store.toggleItem(11)).toBe(false);
     expect(store.toggleItem(99_999)).toBe(false);
     expect(m.writes()).toBe(writes);
-    expect(store.view.owned).not.toContain(1);
+    expect(store.view.owned).not.toContain(11);
   });
 
   it('crafts, equips and focuses weapon variants, persisting only successful changes', () => {
@@ -390,47 +391,6 @@ describe('CareerStore commands', () => {
     expect(store.setFocus(family)).toBe(true);
     expect(store.view.meta.focus).toBe(family);
     expect(saved(m).meta.focus).toBe(family);
-  });
-
-  it('acquires gear on first wear, toggles it, removes it and reports refusal reasons', () => {
-    const m = memory();
-    const store = new CareerStore(m.storage, clock);
-    const gear = [...hardware.values()]
-      .filter((g) => g.socket === 'wrist' && g.role === 0)
-      .sort((a, b) => (gearPrice(a.id) ?? Infinity) - (gearPrice(b.id) ?? Infinity))[0];
-    const wrong = [...hardware.values()].find(
-      (g) => g.socket === 'wrist' && g.role !== undefined && g.role !== 0,
-    );
-    if (!gear || !wrong) throw new Error('test hardware missing');
-    const price = gearPrice(gear.id);
-    if (price === null) throw new Error('gear has no price');
-    expect(price).toBeLessThanOrEqual(store.view.credits);
-
-    const w0 = m.writes();
-    const first = store.toggleGear(gear.id);
-    expect(first).toEqual({ ok: true, removed: false, adapted: false });
-    expect(store.view.credits).toBe(600 - price);
-    expect(store.view.kit.gear.wrist).toBe(gear.id);
-    expect(store.view.meta.gearOwned).toContain(gear.id);
-    expect(saved(m).kit.gear.wrist).toBe(gear.id);
-    expect(m.writes()).toBe(w0 + 1);
-
-    const second = store.toggleGear(gear.id);
-    expect(second).toEqual({ ok: true, removed: true, adapted: false });
-    expect(store.view.kit.gear.wrist).toBeUndefined();
-
-    const credits = store.view.credits;
-    const third = store.toggleGear(gear.id);
-    expect(third).toEqual({ ok: true, removed: false, adapted: false });
-    expect(store.view.credits).toBe(credits);
-    expect(store.clearGear(gear.id)).toBe(true);
-    expect(store.view.kit.gear.wrist).toBeUndefined();
-
-    const writes = m.writes();
-    expect(store.toggleGear(wrong.id)).toEqual({ ok: false, reason: 'role' });
-    expect(store.toggleGear(999_999_999)).toEqual({ ok: false, reason: 'unknown' });
-    expect(m.writes()).toBe(writes);
-    expect(store.view.credits).toBe(credits);
   });
 });
 

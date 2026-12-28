@@ -15,7 +15,6 @@ import { keyFor, timeLabel } from '../../features/battle/modes/trial';
 import { preview } from '../components/previews';
 import { awards } from '../../features/career/decorations';
 import { difficulties } from '../../features/battle/modes/rounds';
-import { hardware } from '../../features/arsenal/equipment';
 import { bindAudio } from '../../audio/audio';
 import { model, modelName, rack } from '../../features/arsenal/arsenal';
 import { schools, points as classPoints } from '../../features/roster/schools';
@@ -90,7 +89,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     play(kind, missionId);
   };
   const panel = $('body');
-  const shopState: ShopState = { category: 0, tryDye: null };
+  const shopState: ShopState = { tryDye: null };
   const actions: HangarActions = {
     career,
     get slot() {
@@ -461,13 +460,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     $('backDialog').hidden = false;
     $('backDialog').onclick = fn;
   }
-  bindInventory(actions, {
-    selected,
-    selectSlot: (n) => {
-      slot = n;
-    },
-    backTo,
-  });
+  bindInventory(actions);
   const trialReport = bindModes(actions);
   $('medals').onclick = () => {
     const list = awards(career.view);
@@ -543,8 +536,8 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
     for (const id of roles.keys()) {
       const r = roleInfo(id),
         locked = !allowed(p.hero, id);
-      const equipment = (r.schools ?? []).map((i) => required(schools[i], 'school')[0]).join(' · ');
-      const gear =
+      const schoolNames = (r.schools ?? []).map((i) => required(schools[i], 'school')[0]).join(' · ');
+      const gadgets =
         required(wrists[id], 'wrist gadget') + '\u3000·\u3000' + required(stations[id], 'station gadget');
       const card = button(
         'role' + id,
@@ -553,9 +546,9 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
           r.name +
           (locked ? icon('lock') : id === p.role ? icon('check') : '') +
           '</span><b>' +
-          equipment +
+          schoolNames +
           '</b><span>' +
-          gear +
+          gadgets +
           '</span><small>' +
           r.weapons.map((w) => familyNames[w] ?? '').join(' · ') +
           '<br>' +
@@ -631,6 +624,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       meta.armory(j + 1);
     };
   }
+  $('arsenal').innerHTML = icon('bag') + 'Весь арсенал';
   $('arsenal').onclick = () => meta.armory(slot);
   $('presets').prepend(iconNode('slots'));
   $('presets').onclick = presets;
@@ -648,7 +642,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         '\u3000 ' +
         presetTitle +
         '</b><small>' +
-        (k ? [modelName(k, k.main), k.wrist, k.device].join(' · ') : 'Сохраните текущее снаряжение') +
+        (k ? [modelName(k, k.main), k.wrist, k.device].join(' · ') : 'Сохраните текущий комплект') +
         '</small></div>';
       row.append(
         button('save' + i, k ? 'Обновить' : 'Сохранить', () => {
@@ -794,8 +788,6 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
       ['deviceId', 'device', 'G'],
     ] as const) {
       const btn = $(key);
-      const gearId = p.kit.gear[g];
-      const item = gearId === undefined ? undefined : hardware.get(gearId);
       const role = required(roles[p.kit[key]], 'role');
       btn.innerHTML =
         icon(role.icon) +
@@ -805,13 +797,12 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         (g === 'wrist' ? 'Наручное' : 'Установка') +
         '</small><b></b></span>' +
         icon('next');
-      required(btn.querySelector('b'), 'gadget name').textContent = item?.name ?? p.kit[g];
-      btn.title = item?.name ?? p.kit[g];
+      required(btn.querySelector('b'), 'device name').textContent = p.kit[g];
+      btn.title = p.kit[g];
     }
-    $('locker').innerHTML = icon('armor') + 'Броня и импланты' + icon('next');
     const stats: readonly (readonly [string, string | number, string])[] = [
       ['Здоровье', s.max, 'heart'],
-      ['Щит', s.cap, 'shield'],
+      ['Щит', s.shieldCap, 'shield'],
       [
         w === 5 ? 'Заряд щита' : 'Урон',
         Math.abs(weaponDamage(h, w, s)).toLocaleString('ru', {
@@ -963,7 +954,7 @@ export function hangar({ play, leave, resume, audio, platform, career, onPreview
         shopping: tab === 1,
         previewSlot: slot,
         bonus,
-        reloadFactor: bonus.reloadFactor * (slot === 1 ? bonus.mainReload : 1),
+        reloadFactor: bonus.reloadFactor,
       };
     },
     key(code: string): void {

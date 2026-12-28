@@ -1,8 +1,8 @@
 import { footwork, plant, contacts } from './footwork';
 import { bladeTrail } from './sweep';
-import { fittings, wristMount } from './gear';
+import { fittings, wristMount } from './apparatus';
 import * as T from 'three';
-import { catalog as dyes, reloadScale } from '../../career/career';
+import { paint, reloadScale } from '../../career/career';
 import { model } from '../../arsenal/arsenal';
 import { lineOfFire } from '../../battle/physics/physics';
 import { bladeMotion, reloadPose } from '../motion';
@@ -41,7 +41,7 @@ function tint(scene: T.Object3D, team: number, style: number | undefined): void 
         ? [0x40ff95, 0x68ffaf]
         : style === undefined
           ? undefined
-          : dyes[style]?.[5];
+          : paint(style)?.palette;
   if (!palette) return;
   const copies = new Map<T.MeshStandardMaterial, T.MeshStandardMaterial>();
   scene.traverse((o) => {
@@ -175,7 +175,7 @@ export function studioFighter(
   const advance = footwork();
   stage.add(asset.scene);
   const actuate = guards(body.nodes, h, team, preview);
-  const equipment = fittings(body.nodes, h, preview);
+  const accessories = fittings(body.nodes, h, preview);
   const react = response(body.nodes);
   const defend = defenses(root, team);
   const wrist = cuff(wristMount(body.nodes, h, preview, team), options.wristId ?? 0);
@@ -287,7 +287,7 @@ export function studioFighter(
     weapon.scene.visible = !stowed;
     wrist(a, time);
     actuate(a, time);
-    equipment(a, time, reset ? null : dt);
+    accessories(a, time, reset ? null : dt);
     if (stowed || !weapon.tip) sweep?.(null, time, 0, true);
     if (stowed) {
       stage.matrixWorldAutoUpdate = true;

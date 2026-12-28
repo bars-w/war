@@ -13,7 +13,7 @@ export const schools: readonly SchoolInfo[] = [
   [
     'Титан',
     ['Живучесть', 'Здоровье +12', 'heart'],
-    ['Броня', 'Щит +10', 'shield'],
+    ['Щит', 'Прочность щита +10', 'shield'],
     ['Защита', 'Сопротивление физ. урону +4%', 'shield'],
   ],
   [
@@ -52,7 +52,7 @@ export interface TrainingStats {
   density: number;
   swap: number;
   health: number;
-  armor: number;
+  shield: number;
   healing: number;
   delay: number;
   radius: number;
@@ -97,7 +97,7 @@ export function trainingStats(p: TrainingProfile, role: RoleWithSchools | undefi
     density: 1.3078062542 ** get(0, 1),
     swap: 1 - 0.08 * get(0, 2),
     health: 12 * get(1, 0),
-    armor: 10 * get(1, 1),
+    shield: 10 * get(1, 1),
     healing: 1 + 0.08 * get(2, 0),
     delay: 0.2 * get(2, 1),
     radius: 1 + 0.05 * get(3, 0),

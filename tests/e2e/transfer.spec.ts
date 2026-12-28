@@ -51,8 +51,10 @@ function legacyV4From(current: StoredProfile): StoredProfile {
   legacy.skills = Array.from({ length: 4 }, (_, hero) => [hero === 0 ? 1 : 0, 0, 0, 0, 0, 0, 0, 0]);
   legacy.training = Array.from({ length: 5 }, (_, role) => [role === 0 ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   legacy.classXP = [450, 0, 0, 0, 0];
-  legacy.owned = [0, 5];
-  legacy.equipped = [0];
+  legacy.owned = [10, 5, 0];
+  legacy.equipped = [10, 0];
+  // Retired fields from an older build must be ignored without losing the profile.
+  (legacy.kit as unknown as Record<string, unknown>).gear = { s140: 140001, mod: 612000 };
   legacy.claimed = [];
   legacy.presets = [null, null, null];
   legacy.history = [];
@@ -211,8 +213,10 @@ test('valid legacy v4 profile is previewed, cancel keeps current, confirmed impo
   expect(imported.stats.wins).toBe(3);
   expect(imported.stats.kills).toBe(42);
   expect(imported.stats.damage).toBe(12345);
-  expect(imported.owned).toEqual([0, 5]);
-  expect(imported.equipped).toEqual([0]);
+  expect(imported.owned).toEqual([10]);
+  expect(imported.equipped).toEqual([10]);
+  expect('gear' in imported.kit).toBe(false);
+  expect(imported.meta && 'gearOwned' in imported.meta).toBe(false);
   expect(imported.classXP[0]).toBe(450);
   expect(imported.skills[0]?.[0]).toBe(1);
   expect(imported.training[0]?.[0]).toBe(1);

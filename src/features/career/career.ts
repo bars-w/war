@@ -1,6 +1,5 @@
 import { accountRank, heroRank, enableMeta, rewardMatch, sanitizeKit, requireCareerProfile } from './meta';
 import { readTrials } from '../battle/modes/trial';
-import { equipmentStats } from '../arsenal/equipment';
 import { experience, tierOf } from './experience';
 import { learn, trainingStats } from '../roster/schools';
 import { getLevel } from '../arena/config';
@@ -10,7 +9,7 @@ import {
   allowed,
   fits,
   activeRole,
-  classArmor,
+  classShield,
   roles,
   chooseRole,
   classKit,
@@ -25,11 +24,11 @@ import type {
   CareerSpec,
   CareerStatKey,
   CareerStats,
-  CatalogEntry,
   ContractDefinition,
   ContractProgress,
   Difficulty,
   MatchReport,
+  PaintEntry,
   PerkEntry,
   PlayerProfileV4,
   RankProgress,
@@ -56,44 +55,43 @@ export const mobility: readonly PerkEntry[] = [
   ['Бросок', 'Расход энергии на рывок −3', 'dart'],
   ['Левитация', 'Расход энергии в полёте −6%', 'shield'],
 ];
-export const types: readonly string[] = ['Импланты', 'Модули оружия', 'Окраска'];
-export const catalog: readonly CatalogEntry[] = [
-  ['Костная сетка', 0, 320, 'Здоровье +20', 'heart'],
-  ['Страж', 0, 380, 'Щит +18', 'shield'],
-  ['Миоволокно', 0, 450, 'Скорость +5%', 'speed'],
-  ['Реактор', 0, 390, 'Восстановление энергии +15%, для Безликого импульс прыжка +5%', 'bolt'],
-  ['Регенератор', 0, 580, 'Задержка до восстановления щита −0,6 с', 'pulse'],
-  ['Нейросвязь', 0, 520, 'Смена оружия на 25% быстрее', 'swap'],
-  ['Термозатвор', 1, 500, 'Перезарядка основного оружия на 15% быстрее', 'reload'],
-  ['Компенсатор', 1, 580, 'Разброс основного оружия −30%', 'aim'],
-  ['Усилитель', 1, 840, 'Урон основного оружия +7%', 'cross'],
-  ['Овердрайв', 1, 950, 'Интервал между выстрелами основного оружия −8%', 'speed'],
-  [
-    'Полярная ночь',
-    2,
-    550,
-    'Кобальтовые пластины, бирюзовая подсветка',
-    'paint',
-    [0x194eb3, 0x52e6f4, '#73ffff', 0x849fc2],
-  ],
-  [
-    'Магма',
-    2,
-    740,
-    'Графитовая броня с оранжевой отделкой',
-    'paint',
-    [0x362f32, 0xfb5e12, '#ff8b23', 0x958477],
-  ],
-  [
-    'Кварц',
-    2,
-    820,
-    'Белая керамика, фиолетовая подсветка',
-    'paint',
-    [0xe6e1d8, 0x9a51ee, '#ef9bff', 0xdccbf8],
-  ],
-  ['Латунь', 2, 1150, 'Золотые пластины, тёмная ткань', 'paint', [0xdf9837, 0x55320d, '#ffe87e', 0x76624a]],
+/** Cosmetic paints only. They recolor the costume and never change combat stats. */
+export const paints: readonly PaintEntry[] = [
+  {
+    id: 10,
+    name: 'Полярная ночь',
+    price: 550,
+    effect: 'Кобальтовые пластины, бирюзовая подсветка',
+    icon: 'paint',
+    palette: [0x194eb3, 0x52e6f4, '#73ffff', 0x849fc2],
+  },
+  {
+    id: 11,
+    name: 'Магма',
+    price: 740,
+    effect: 'Графитовая отделка с оранжевой подсветкой',
+    icon: 'paint',
+    palette: [0x362f32, 0xfb5e12, '#ff8b23', 0x958477],
+  },
+  {
+    id: 12,
+    name: 'Кварц',
+    price: 820,
+    effect: 'Белая керамика, фиолетовая подсветка',
+    icon: 'paint',
+    palette: [0xe6e1d8, 0x9a51ee, '#ef9bff', 0xdccbf8],
+  },
+  {
+    id: 13,
+    name: 'Латунь',
+    price: 1150,
+    effect: 'Золотые пластины, тёмная ткань',
+    icon: 'paint',
+    palette: [0xdf9837, 0x55320d, '#ffe87e', 0x76624a],
+  },
 ];
+const paintIndex = new Map<number, PaintEntry>(paints.map((entry) => [entry.id, entry]));
+export const paint = (id: number): PaintEntry | undefined => paintIndex.get(id);
 export const contracts: readonly ContractDefinition[] = [
   ['Боевой дебют', 'Завершить матч', 'matches', 1, 250, 0, 'flag'],
   ['Точно в цель', 'Попасть в голову', 'heads', 8, 260, 1, 'aim'],
@@ -202,12 +200,6 @@ const loadoutOptions = (raw: unknown): LoadoutOptions => {
   if (backup !== undefined) options.backup = backup;
   const models = slotValues(source.models);
   if (models !== undefined) options.models = models;
-  if (isRecord(source.gear)) {
-    const gear: Record<string, number> = {};
-    for (const [key, value] of Object.entries(source.gear))
-      gear[key] = typeof value === 'number' ? value : Number.NaN;
-    options.gear = gear;
-  }
   if (typeof source.wristId === 'number') options.wristId = source.wristId;
   if (typeof source.deviceId === 'number') options.deviceId = source.deviceId;
   return options;
@@ -293,39 +285,28 @@ export function train(p: PlayerProfileV4, id: number, h = p.hero): boolean {
   return true;
 }
 
-type EquipmentHolder = Pick<PlayerProfileV4, 'owned' | 'equipped'>;
-function toggleEquipment(p: EquipmentHolder, id: number): boolean {
-  const item = catalog[id];
-  if (!item || !p.owned.includes(id)) return false;
-  const type = item[1],
-    ofType = p.equipped.filter((n) => catalog[n]?.[1] === type);
-  if (p.equipped.includes(id)) p.equipped = p.equipped.filter((n) => n !== id);
-  else {
-    if (type === 0 && ofType.length >= 4) return false;
-    if (type !== 0) p.equipped = p.equipped.filter((n) => !ofType.includes(n));
-    p.equipped.push(id);
-  }
+type CosmeticHolder = Pick<PlayerProfileV4, 'owned' | 'equipped'>;
+export function toggleItem(p: CosmeticHolder, id: number): boolean {
+  if (!paint(id) || !p.owned.includes(id)) return false;
+  p.equipped = p.equipped.includes(id) ? p.equipped.filter((n) => n !== id) : [id];
   return true;
-}
-export function toggleItem(p: PlayerProfileV4, id: number): boolean {
-  return toggleEquipment(p, id);
 }
 
 const crystalPrices: Readonly<Record<number, number>> = { 12: 50, 13: 75 };
 export const crystalPrice = (id: number): number | null => crystalPrices[id] ?? null;
 export function buy(p: PlayerProfileV4, id: number): boolean {
-  const item = catalog[id];
+  const item = paint(id);
   const meta = p.meta;
   const crystal = meta ? crystalPrice(id) : null;
   if (
     !item ||
     !Number.isInteger(id) ||
     p.owned.includes(id) ||
-    (crystal !== null && meta ? meta.crystals < crystal : p.credits < item[2])
+    (crystal !== null && meta ? meta.crystals < crystal : p.credits < item.price)
   )
     return false;
   if (crystal !== null && meta) meta.crystals -= crystal;
-  else p.credits -= item[2];
+  else p.credits -= item.price;
   p.owned.push(id);
   toggleItem(p, id);
   return true;
@@ -436,15 +417,9 @@ export function settle(p: PlayerProfileV4, state: SettlementState, now: number):
 export function spec(p: PlayerProfileV4, h = p.hero): CareerSpec {
   const [hp = 0, shield = 0, mobility = 0, energy = 0, reload = 0, fire = 0, wrist = 0, station = 0] =
     p.skills[h] ?? [];
-  const has = (id: number): number => +p.equipped.includes(id);
   const main = p.kit.main;
   const role = activeRole(h, p.role, p.kit);
-  const gear = equipmentStats(p.kit),
-    trained = trainingStats(p, roles[role]);
-  for (const k of ['physical', 'energy', 'chemical', 'biological'] as const)
-    trained.resist[k] = (trained.resist[k] ?? 0) + (gear.resist + gear[k]) / 100;
-  trained.radius *= 1 + gear.radius / 100;
-  trained.healing *= 1 + gear.healing / 100;
+  const trained = trainingStats(p, roles[role]);
   const training = p.training[role] ?? [];
   const actions = roles[role]
     ? [0, 1].map((col) =>
@@ -454,47 +429,36 @@ export function spec(p: PlayerProfileV4, h = p.hero): CareerSpec {
         ),
       )
     : [0, 0];
-  const extraCap = shield * 10 + 18 * has(1) + trained.armor + gear.armor;
+  const extraShield = shield * 10 + trained.shield;
   const heroProtection = protection[h] ?? 0;
-  const baseCap = heroProtection + extraCap;
+  const baseShield = heroProtection + extraShield;
   return {
     role,
     ...trained,
-    gear: p.kit.gear,
     actions,
-    headResist: gear.head / 100,
-    proc: gear.proc / 100,
     grenadeLevel: role === 2 ? (p.training[2]?.[2] ?? 0) : 0,
     rootLevel: role === 3 ? (p.training[3]?.[2] ?? 0) : 0,
     domeLevel: role === 3 ? (p.training[3]?.[5] ?? 0) : 0,
-    pierce: gear.pierce / 100,
-    wristPower: 1 + gear.wrist / 100,
-    stationPower: 1 + gear.device / 100,
     callsign: p.callsign,
     difficulty: p.difficulty,
     botLevel: Math.min(20, rank(p.xp).level),
     models: p.kit.models,
-    max: (vitality[h] ?? 0) + trained.health + hp * 12 + 20 * has(0),
-    baseCap,
-    cap: classArmor(role, heroProtection) + extraCap,
-    pace: Math.round(
-      (pace[h] ?? 0) * (1 + trained.speed + gear.speed / 100 + mobility * 0.03 + 0.05 * has(2)),
-    ),
-    regen: 32 * (1 + (h === 1 ? 0 : 0.15 * has(3))),
-    jumpFactor: h === 1 ? 1 + 0.04 * energy + 0.05 * has(3) : 1,
+    max: (vitality[h] ?? 0) + trained.health + hp * 12,
+    baseShield,
+    shieldCap: classShield(role, heroProtection) + extraShield,
+    pace: Math.round((pace[h] ?? 0) * (1 + trained.speed + mobility * 0.03)),
+    regen: 32,
+    jumpFactor: h === 1 ? 1 + 0.04 * energy : 1,
     jetCost: 1 - 0.06 * energy,
     dashCost: 42 - 3 * energy,
-    recovery: 3.5 - trained.delay - 0.6 * has(4),
-    switchDuration: 0.25 * trained.swap * (1 - 0.25 * has(5)),
+    recovery: 3.5 - trained.delay,
+    switchDuration: 0.25 * trained.swap,
     reloadFactor: 1 - trained.reload - reload * 0.04,
-    mainReload: 1 - 0.15 * has(6),
-    spread: (1 - 0.3 * has(7)) / trained.density,
-    weaponFactor: trained.power * (1 + fire * 0.03 + gear.power / 100),
-    mainFactor: 1 + 0.07 * has(8),
-    interval: 1 - 0.08 * has(9),
+    spread: 1 / trained.density,
+    weaponFactor: trained.power * (1 + fire * 0.03),
     wristFactor: 1 - 0.05 * wrist,
     stationFactor: 1 - 0.06 * station,
-    style: p.equipped.find((id) => catalog[id]?.[1] === 2) ?? -1,
+    style: p.equipped.find((id) => paint(id) !== undefined) ?? -1,
     main,
   };
 }
@@ -557,14 +521,13 @@ export function restore(raw: unknown, now: number): PlayerProfileV4 {
   p.owned = [
     ...new Set(
       rawOwned.filter(
-        (n): n is number => typeof n === 'number' && Number.isInteger(n) && catalog[n] !== undefined,
+        (n): n is number => typeof n === 'number' && Number.isInteger(n) && paint(n) !== undefined,
       ),
     ),
   ];
   function filter(list: unknown): number[] {
-    const tmp: EquipmentHolder = { owned: p.owned, equipped: [] };
-    if (isUnknownArray(list))
-      for (const id of new Set(list)) if (typeof id === 'number') toggleEquipment(tmp, id);
+    const tmp: CosmeticHolder = { owned: p.owned, equipped: [] };
+    if (isUnknownArray(list)) for (const id of new Set(list)) if (typeof id === 'number') toggleItem(tmp, id);
     return tmp.equipped;
   }
   p.equipped = filter(raw.equipped);

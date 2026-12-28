@@ -1,7 +1,6 @@
 import { normalizeCareerArmory, classKit } from '../roster/classes';
 import { permitsSlot } from '../arsenal/access';
 import { byId, arm, weaponSlot } from '../arsenal/arsenal';
-import { hardware } from '../arsenal/equipment';
 import { variantIds } from '../arsenal/variants';
 import type { Loadout } from '../../data/data';
 import type {
@@ -104,17 +103,14 @@ export function rotate(p: CareerProfileV4, now: number): void {
   if (m.season.id < season) m.season = { id: season, xp: 0, claimed: [] };
 }
 
-// One-time migration preserves credits, old skill purchases and valid equipped
-// gear; arbitrary legacy weapon IDs map to the fixed baseline of their family.
+// One-time migration preserves credits, old skill purchases and valid weapon
+// variants; retired equipment fields from old saves are ignored.
 export function enableMeta(p: PlayerProfileV4, raw: unknown, now: number): CareerProfileV4 {
   const old = isRecord(raw) && raw.version === 1 ? raw : null;
   const owned = [...new Set([...starters, ...unique(old?.owned, allVariants)])];
   const kits = [p.kit, p.custom, ...p.presets.map((x) => x?.kit)].filter((kit): kit is Loadout =>
     Boolean(kit),
   );
-  const legacyGear = old
-    ? []
-    : kits.flatMap((k) => Object.values(k.gear ?? {})).filter((id) => hardware.has(id));
   const currentSeason = seasonId(now);
   const oldSeason = isRecord(old?.season) ? old.season : null;
   const oldSeasonXp = oldSeason?.xp;
@@ -135,7 +131,6 @@ export function enableMeta(p: PlayerProfileV4, raw: unknown, now: number): Caree
       old ? int(itemAt(old.heroXP, i)) : Math.max(p.xp, 180 * (p.skills[i]?.reduce((a, b) => a + b, 0) ?? 0)),
     ),
     mastery,
-    gearOwned: [...new Set([...legacyGear, ...unique(old?.gearOwned, [...hardware.keys()])])],
     latestMatch: int(old?.latestMatch, Number.MAX_SAFE_INTEGER),
     daily: cleanBoard(old?.daily, dayId(now), daily),
     weekly: cleanBoard(old?.weekly, weekId(now), weekly),
@@ -182,9 +177,6 @@ export function sanitizeKit(p: CareerProfileV4, kit: Loadout = p.kit): void {
     }
     return id;
   });
-  kit.gear = Object.fromEntries(
-    Object.entries(kit.gear ?? {}).filter(([, id]) => p.meta.gearOwned.includes(id)),
-  );
 }
 
 export function equipVariant(p: CareerProfileV4, id: number, slot: number): boolean {
@@ -192,24 +184,6 @@ export function equipVariant(p: CareerProfileV4, id: number, slot: number): bool
   if (!weapon || !p.meta.owned.includes(id) || !permitsSlot(p.role, weaponSlot(weapon), slot)) return false;
   p.kit = classKit(p.kit, p.role);
   return arm(p.kit, id, slot);
-}
-
-export function gearPrice(id: number): number | null {
-  const g = hardware.get(id);
-  if (!g) return null;
-  const strength = Object.values(g.bonus).reduce((a, v) => a + Math.max(0, v ?? 0), 0);
-  return 250 + 50 * Math.min(20, Math.floor(strength / 4));
-}
-
-export function acquireGear(p: CareerProfileV4, id: number): boolean {
-  const g = hardware.get(id);
-  if (!g || (g.role !== undefined && g.role !== p.role)) return false;
-  if (p.meta.gearOwned.includes(id)) return true;
-  const price = gearPrice(id);
-  if (price === null || p.credits < price) return false;
-  p.credits -= price;
-  p.meta.gearOwned.push(id);
-  return true;
 }
 
 export const crateCount = (p: CareerProfileV4): number => Math.floor(p.meta.seconds / CRATE_SECONDS);

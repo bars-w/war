@@ -15,7 +15,6 @@ type StudioRig = ReturnType<typeof studioFighter>;
 interface WeaponVisualSource {
   readonly wristId?: number;
   readonly models?: readonly number[] | null;
-  readonly gear?: Readonly<Record<string, number>> | null;
   readonly robot?: string;
   readonly r?: number;
 }
@@ -113,14 +112,7 @@ function droidRig(create: ViewCombat['droid'], scene: T.Scene, kind: RobotKind):
 }
 
 const weaponsKey = (a: WeaponVisualSource): string =>
-  [
-    cast.skin,
-    a.wristId,
-    ...(a.models ?? []),
-    ...[120, 130, 140, 150, 168, 169, 180, 190, 51].map((k) => a.gear?.['s' + k]),
-    a.robot,
-    a.r,
-  ].join('_');
+  [cast.skin, a.wristId, ...(a.models ?? []), a.robot, a.r].join('_');
 
 /** Dispose cached rigs beyond the limit, skipping every rig still on screen. */
 function evict<T extends { root: T.Object3D }>(

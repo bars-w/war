@@ -651,7 +651,7 @@ describe('WarApp', () => {
     if (!created) throw new Error('Battle missing');
     expect(created.setup).toMatchObject({
       hero: 0,
-      equipment: h.kit,
+      kit: h.kit,
       bonus: h.bonus,
       gameType: 'team',
       levelId: 'summit',

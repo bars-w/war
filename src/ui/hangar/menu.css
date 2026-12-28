@@ -480,11 +480,11 @@ option {
   color: #b3c9d6;
   font-size: 0.96cqw;
 }
-#armorSwitch,
+#finishSwitch,
 #poses {
   pointer-events: auto;
 }
-#armorSwitch {
+#finishSwitch {
   position: absolute;
   right: 0;
   display: flex;
@@ -1522,7 +1522,7 @@ kbd {
   color: var(--ice);
 }
 #arsenal {
-  margin-left: 1.6cqw;
+  margin-left: 0;
 }
 #sidearms {
   grid-template-columns: repeat(5, minmax(0, 1fr));

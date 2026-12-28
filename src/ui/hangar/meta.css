@@ -147,7 +147,7 @@ header #settings,
 #hangar #roleChange,
 #hangar #sidearms button,
 #hangar #gadgets button,
-#hangar #gearButtons button,
+#hangar #loadoutActions button,
 #hangar #learnNow {
   border-radius: 0.45cqw;
   clip-path: none;
@@ -1306,15 +1306,15 @@ header #settings,
     display: none;
   }
   #gadgets,
-  #gearButtons {
+  #loadoutActions {
     grid-column: span 2;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
     gap: 4px;
     height: 100%;
   }
   #gadgets button,
-  #gearButtons button {
+  #loadoutActions button {
     height: 100%;
     padding: 3px;
     gap: 4px;
@@ -1327,7 +1327,7 @@ header #settings,
     font-size: 9px;
   }
   #gadgets .icon,
-  #gearButtons .icon {
+  #loadoutActions .icon {
     width: 14px;
     height: 14px;
   }

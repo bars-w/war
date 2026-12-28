@@ -1,10 +1,9 @@
 import { test } from 'vitest';
 import { think } from '../src/features/battle/ai/bots';
 import assert from 'node:assert/strict';
-import { freshProfile, spec, restore, settle, saveKit } from '../src/features/career/career';
+import { freshProfile, spec, restore, settle } from '../src/features/career/career';
 import { loadout } from '../src/data/data';
-import { hardware, equipGear, equipmentStats } from '../src/features/arsenal/equipment';
-import { weapons, playable, arm, group, rack, model } from '../src/features/arsenal/arsenal';
+import { weapons, playable, arm, rack, model } from '../src/features/arsenal/arsenal';
 import { ballistics, scatter } from '../src/features/battle/combat/ballistics';
 import {
   freshEffects,
@@ -32,55 +31,6 @@ function play(mode: string, level = 'ridge', difficulty: Difficulty = 0): Match 
     now: Date.now,
   });
 }
-test('every gear row can be installed, saved and removed with finite stats', () => {
-  const counts: Record<string, number> = {};
-  assert.equal(hardware.size, 1454);
-  for (const [id, g] of hardware) {
-    counts[group(id)] = (counts[group(id)] || 0) + 1;
-    let p = freshProfile();
-    if (g.socket === 'wAmmo') p.kit.wristId = must(g.role, 'gear role');
-    if (g.socket === 'dAmmo') p.kit.deviceId = must(g.role, 'gear role');
-    p.kit = loadout(equipGear(p.kit, id));
-    saveKit(p, 0);
-    p = restore(p, Date.now());
-    assert.equal(p.kit.gear[g.socket], id);
-    assert.deepEqual(p.kit, must(p.presets[0], 'saved preset').kit);
-    const b = spec(p);
-    for (const v of [
-      b.max,
-      b.cap,
-      b.weaponFactor,
-      b.pace,
-      b.stationPower,
-      b.wristPower,
-      ...Object.values(b.resist),
-    ])
-      assert.ok(Number.isFinite(v), String(id));
-    for (const w of rack(p.kit)) {
-      const gun = model(p.kit, w);
-      for (const a of ['Damage', 'FireRate', 'Range', 'Weight', 'ReloadTime', 'Density'] as const)
-        assert.ok(Number.isFinite(gun[a]), id + ' ' + a);
-    }
-    assert.deepEqual(equipGear(p.kit, id).gear, {});
-  }
-  assert.deepEqual(counts, {
-    'Броня и облик': 433,
-    Гаджеты: 160,
-    Импланты: 240,
-    Модули: 76,
-    Боеприпасы: 545,
-  });
-});
-test('three matching pieces grant the set bonus only once', () => {
-  let kit = loadout(),
-    sum = 0;
-  for (const id of [140001, 150001, 180001, 190001]) {
-    kit = loadout(equipGear(kit, id));
-    sum += must(must(hardware.get(id), 'hardware').bonus.armor, 'armor bonus');
-    assert.equal(equipmentStats(kit).armor, sum + (Object.keys(kit.gear).length >= 3 ? 12 : 0));
-  }
-  assert.ok(equipmentStats(kit).setName);
-});
 test('all five weapon slots stay distinct when switching families and restoring', () => {
   const p = freshProfile();
   for (const w of weapons.filter((w) => playable(w.TypeId))) {
@@ -115,7 +65,7 @@ test('brackets cycle through five slots and never corrupt a respawn choice', () 
 test('changing kit at base preserves the fractions of health and shield', () => {
   const p = freshProfile(),
     q = freshProfile();
-  q.kit = loadout({ ...q.kit, main: 3, gear: { s140: 140001 } });
+  q.kit = loadout({ ...q.kit, main: 3 });
   const b = {
     ...spec(p),
     presets: [{ number: 1, kit: q.kit, bonus: spec(q) }],
@@ -126,14 +76,14 @@ test('changing kit at base preserves the fractions of health and shield', () => 
     }),
     a = m.state.p;
   a.hp = a.max / 2;
-  a.armor = a.cap / 2;
+  a.shield = a.shieldCap / 2;
   a.delay = 2;
   m.step(dt, { K: { KeyB: true } });
   assert.equal(a.gun, 3);
   assert.equal(a.stockTime, 3);
-  assert.equal(a.cap, spec(q).cap);
+  assert.equal(a.shieldCap, spec(q).shieldCap);
   assert.equal(a.hp, a.max / 2);
-  assert.equal(a.armor, a.cap / 2);
+  assert.equal(a.shield, a.shieldCap / 2);
 });
 test('D-51/52 impacts without a headshot use independent clocks and defenses', () => {
   const target = {} as unknown as Fighter;
@@ -226,7 +176,7 @@ test('D-53 a grenade damages and knocks back without guaranteed stun', () => {
   const m = play(TEAM3),
     a = m.state.p;
   hit(m, a, 95);
-  assert.ok(a.armor < a.cap);
+  assert.ok(a.shield < a.shieldCap);
   assert.ok(a.v < 0);
   assert.ok(a.stun <= 0);
 });
@@ -257,7 +207,7 @@ test('all 9 arena-mode combinations initialize and have valid spawns', () => {
       if (control) assert.equal(control.points.length, sites.length);
       assert.equal(score.length, rule.teams ?? 2);
       assert.equal(new Set(P.map((a) => [a.x, a.y].join(','))).size, P.length);
-      assert.ok(P.every((a) => Number.isFinite(a.x + a.y + a.hp + a.armor)));
+      assert.ok(P.every((a) => Number.isFinite(a.x + a.y + a.hp + a.shield)));
     }
 });
 test('three squads give the green team its own score, results and save history', () => {
@@ -475,14 +425,14 @@ test('a medic finishes the last fraction of a shield even across a decision tick
   ).state;
   const medic = at(P, 2);
   Object.assign(medic, { x: p.x + 60, y: p.y, patient: p, ai: 0 });
-  p.armor = p.cap - 0.2136;
+  p.shield = p.shieldCap - 0.2136;
   const action = think(medic, P, 200, Math.random);
   assert.equal(medic.patient, p);
   assert.equal(action.s, true);
-  p.armor = p.cap;
+  p.shield = p.shieldCap;
   think(medic, P, 199.99, Math.random);
   assert.equal(medic.patient, null);
-  p.armor = p.cap - 0.2136;
+  p.shield = p.shieldCap - 0.2136;
   medic.ai = 0;
   think(medic, P, 199, Math.random);
   assert.equal(medic.patient, null);

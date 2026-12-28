@@ -102,7 +102,7 @@ export function advanceProjectiles(
           (b.healGrenade
             ? a !== b.a && a.r === b.a.r
             : b.charge || b.weapon === 5
-              ? a !== b.a && a.r === b.a.r && a.armor < a.cap
+              ? a !== b.a && a.r === b.a.r && a.shield < a.shieldCap
               : a.r !== b.a.r) &&
           !b.passed?.has(a) &&
           abs(x - a.x) < 15 + (b.width ?? 1) &&

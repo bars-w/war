@@ -36,7 +36,7 @@ function project(match: Match): unknown {
       a.x,
       a.y,
       a.hp,
-      a.armor,
+      a.shield,
       a.ammo,
       a.kills,
       a.gun,

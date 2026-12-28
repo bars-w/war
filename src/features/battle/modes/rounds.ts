@@ -16,7 +16,7 @@ type UnitSpec = readonly [
   name: string,
   main: number,
   hp: number,
-  armor: number,
+  shield: number,
   h: number,
   role: number,
   power: number,
@@ -47,7 +47,7 @@ export function rounds(type: string, difficulty = 0): RoundState | null {
 export function configureRobot(a: Fighter, round: RoundState): void {
   const j = a.i - 4,
     kind = required(required(waves[round.index - 1], 'wave')[j], 'unit kind');
-  const [name, main, hp, armor, h, role, power] = units[kind];
+  const [name, main, hp, shield, h, role, power] = units[kind];
   Object.assign(a, loadout({ main, wristId: role, deviceId: role }), {
     name: kind === 'boss' ? name : name + ' ' + (j + 1),
     h,
@@ -55,7 +55,7 @@ export function configureRobot(a: Fighter, round: RoundState): void {
     robot: kind,
     chassis: [
       Math.round(hp * ([0.92, 1, 1.22][round.difficulty] ?? 1)),
-      Math.round(armor * ([0.92, 1, 1.22][round.difficulty] ?? 1)),
+      Math.round(shield * ([0.92, 1, 1.22][round.difficulty] ?? 1)),
     ],
     force: power * ([0.94, 1, 1.23][round.difficulty] ?? 1),
     botLevel: [3, 10, 20][round.difficulty] ?? 1,
@@ -91,7 +91,7 @@ export function roundStep(
     const boss = living.find((a) => a.robot === 'boss');
     if (!boss) r.bomb = null;
     else {
-      const ratio = (boss.hp + boss.armor) / Math.max(1, boss.max + boss.cap);
+      const ratio = (boss.hp + boss.shield) / Math.max(1, boss.max + boss.shieldCap);
       const phase = ratio <= 0.34 ? 3 : ratio <= 0.67 ? 2 : 1;
       const was = r.bossPhase ?? 1;
       if (phase > was) {

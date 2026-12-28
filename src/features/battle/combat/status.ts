@@ -28,7 +28,7 @@ const table: Readonly<Record<string, readonly [DamageElement, StatusEffect | nul
 export const element = (t: string | null | undefined): DamageElement =>
   (typeof t === 'string' ? table[t]?.[0] : undefined) ?? 'physical';
 export const labels: Readonly<Record<StatusEffect, string>> = {
-  defense: 'Броня',
+  defense: 'Защита',
   might: 'Мощь',
   precision: 'Фокус',
   swiftness: 'Разгон',
@@ -71,7 +71,7 @@ export function afflict(a: Fighter, b: Fighter, tech: string): void {
 export function onHit(a: Fighter, b: Fighter, impact: HitTrace): void {
   if (impact.fixedVariant || !impact.tech || impact.dot || impact.poison || impact.device) return;
   // Local trigger: accumulate actual shot strength so pellets don't apply eight full stacks.
-  a.exposure += Math.min(1, Math.abs(impact.n ?? 20) / 65) * (1 + (b.bonus?.proc ?? 0));
+  a.exposure += Math.min(1, Math.abs(impact.n ?? 20) / 65);
   if (a.exposure >= 1 - 1e-8 || impact.tech === 'electro') {
     a.exposure = Math.max(0, a.exposure - 1);
     afflict(a, b, impact.tech);

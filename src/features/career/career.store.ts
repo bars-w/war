@@ -14,7 +14,6 @@ import {
   useKit as usePreset,
 } from './career';
 import {
-  acquireGear,
   claimTier,
   contractClaim,
   craft,
@@ -31,9 +30,8 @@ import {
   markCampaignScene as rememberCampaignScene,
 } from '../campaign/campaign';
 import { rack } from '../arsenal/arsenal';
-import { equipGear, hardware } from '../arsenal/equipment';
 import { loadout } from '../../data/data';
-import { checkGear, chooseRole, roles } from '../roster/classes';
+import { checkClass, chooseRole, roles } from '../roster/classes';
 import { learn } from '../roster/schools';
 import { getLevel } from '../arena/config';
 import { rules } from '../battle/modes/domination';
@@ -75,10 +73,10 @@ import type {
  *    write, while focus/refund/callsign/hero selections do).
  *  - Each method returns the domain result (boolean, CrateDrop, MatchReport) or
  *    a small typed result for actions whose UI needs extra detail (hero/role
- *    adaptation, gear equip outcome).
- *  - `bonus()`, `spec()`, `available()` and `previewGear()` are store-owned read
- *    derivations. They run domain helpers on the mutable profile or a throwaway
- *    clone, so UI never invokes mutating helpers on its frozen `view`.
+ *    adaptation).
+ *  - `bonus()`, `spec()` and `available()` are store-owned read derivations.
+ *    They run domain helpers on the mutable profile or a throwaway clone, so UI
+ *    never invokes mutating helpers on its frozen `view`.
  *  - Clock and random sources are injectable for deterministic tests.
  */
 export const CAREER_PROFILE_KEY = 'sector07.career.v14';
@@ -189,10 +187,6 @@ export interface RoleSelectionResult {
   readonly kitChanged: boolean;
 }
 
-export type GearToggleResult =
-  | { readonly ok: true; readonly removed: boolean; readonly adapted: boolean }
-  | { readonly ok: false; readonly reason: 'unknown' | 'role' | 'credits' };
-
 export type GadgetSelectionResult =
   | { readonly ok: true; readonly adapted: boolean }
   | { readonly ok: false; readonly reason: 'invalid' | 'role' };
@@ -300,12 +294,12 @@ export class CareerStore {
 
   // ---------------------------------------------------------------- identity
 
-  /** Select a hero, keeping the old gear check (which may fall back to Assault). */
+  /** Select a hero and revalidate the class kit, which may fall back to Assault. */
   setHero(hero: number): HeroSelectionResult {
     if (!Number.isInteger(hero) || hero < 0 || hero > 3) return { ok: false, adapted: false };
     const p = this.current();
     p.hero = hero;
-    const adapted = !checkGear(p);
+    const adapted = !checkClass(p);
     this.cached = undefined;
     this.persist();
     return { ok: true, adapted };
@@ -421,16 +415,7 @@ export class CareerStore {
 
   // --------------------------------------------------------- shop and armory
 
-  buyItem(id: number): boolean {
-    const p = this.current();
-    const ok = buy(p, id);
-    if (ok) {
-      this.cached = undefined;
-      this.persist();
-    }
-    return ok;
-  }
-
+  /** Toggle an owned cosmetic paint. */
   toggleItem(id: number): boolean {
     const p = this.current();
     const ok = toggleItem(p, id);
@@ -441,7 +426,7 @@ export class CareerStore {
     return ok;
   }
 
-  /** Old shop button: toggle owned items, otherwise try to buy. */
+  /** Shop button: toggle an owned cosmetic paint, otherwise try to buy it. */
   shopItem(id: number): boolean {
     const p = this.current();
     const ok = p.owned.includes(id) ? toggleItem(p, id) : buy(p, id);
@@ -490,47 +475,13 @@ export class CareerStore {
     return drop;
   }
 
-  /**
-   * Toggle a hardware item. In career mode the first wear also buys it; class
-   * mismatch and insufficient credits are reported separately for the toasts.
-   */
-  toggleGear(id: number): GearToggleResult {
-    const p = this.current();
-    const g = hardware.get(id);
-    if (!g) return { ok: false, reason: 'unknown' };
-    const removed = p.kit.gear[g.socket] === id;
-    if (!removed) {
-      if (g.role !== undefined && g.role !== p.role) return { ok: false, reason: 'role' };
-      if (!acquireGear(p, id)) return { ok: false, reason: 'credits' };
-    }
-    p.kit = loadout(equipGear(p.kit, id));
-    const adapted = !checkGear(p);
-    this.cached = undefined;
-    this.persist();
-    return { ok: true, removed, adapted };
-  }
-
-  /** Remove an installed gear item (locker "×" button). */
-  clearGear(id: number): boolean {
-    const p = this.current();
-    const g = hardware.get(id);
-    if (!g || p.kit.gear[g.socket] !== id) return false;
-    p.kit = loadout(equipGear(p.kit, id));
-    this.cached = undefined;
-    this.persist();
-    return true;
-  }
-
-  /** Switch wrist/device gadget family from the gadget dialog. */
+  /** Switch the class wrist/device family from the class dialog. */
   selectGadget(field: 'wristId' | 'deviceId', id: number): GadgetSelectionResult {
     const p = this.current();
     if (!Number.isInteger(id) || !roles[id]) return { ok: false, reason: 'invalid' };
     if (id !== p.role) return { ok: false, reason: 'role' };
-    const socket = field === 'wristId' ? 'wrist' : 'device';
-    const gear = { ...p.kit.gear };
-    delete gear[socket];
-    p.kit = loadout(field === 'wristId' ? { ...p.kit, wristId: id, gear } : { ...p.kit, deviceId: id, gear });
-    const adapted = !checkGear(p);
+    p.kit = loadout(field === 'wristId' ? { ...p.kit, wristId: id } : { ...p.kit, deviceId: id });
+    const adapted = !checkClass(p);
     this.cached = undefined;
     this.persist();
     return { ok: true, adapted };
@@ -766,14 +717,6 @@ export class CareerStore {
       presets.push({ kit: copy.kit, bonus: careerSpec(copy), number: i + 1 });
     });
     return { ...careerSpec(p), presets };
-  }
-
-  /** Stat preview for toggling a gear item, without touching the profile. */
-  previewGear(id: number): CareerSpec | null {
-    if (!hardware.get(id)) return null;
-    const copy = structuredClone(this.current());
-    copy.kit = loadout(equipGear(copy.kit, id));
-    return careerSpec(copy);
   }
 
   // --------------------------------------------------------------- internals

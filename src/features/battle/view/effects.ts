@@ -178,7 +178,8 @@ export function effects(scene: T.Scene): EffectsPainter {
           }
         }
         if (a.jet) shine.draw(a.x - 10 * a.face, a.y - 23, 9, 48, 81, 0, 0x21cfff, 0.55);
-        if (a.hit > 0) shine.draw(a.x, a.y - 40, 25, 72, 80, 0, a.armor > 0 ? 0x48cbff : 0xff512d, a.hit * 3);
+        if (a.hit > 0)
+          shine.draw(a.x, a.y - 40, 25, 72, 80, 0, a.shield > 0 ? 0x48cbff : 0xff512d, a.hit * 3);
       }
       for (const b of B) {
         const speed = Math.hypot(b.u, b.v),

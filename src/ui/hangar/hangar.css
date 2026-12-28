@@ -369,20 +369,20 @@ header #help,
 }
 #sidearms button:hover,
 #gadgets button:hover,
-#gearButtons button:hover,
+#loadoutActions button:hover,
 #learnNow:hover {
   background-color: #286685;
   border-color: var(--ice);
   box-shadow: inset 0 0 2cqw #33d7ff32;
 }
 #gadgets,
-#gearButtons {
+#loadoutActions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.54cqw;
 }
 #gadgets button,
-#gearButtons button,
+#loadoutActions button,
 #inspect {
   padding: 0.52cqw 0.84cqw;
   background: var(--steel);
@@ -401,7 +401,7 @@ header #help,
   min-width: 0;
 }
 #gadgets svg,
-#gearButtons svg {
+#loadoutActions svg {
   width: 1.71cqw;
   color: #86cfe5;
 }
@@ -420,21 +420,21 @@ header #help,
   font: 1.02cqw tech;
   color: var(--ice);
 }
-#gearButtons {
-  grid-template-columns: 1.55fr 1fr;
+#loadoutActions {
+  grid-template-columns: 1fr;
 }
-#gearButtons button {
+#loadoutActions button {
   margin: 0;
   height: 3.54cqw;
   color: var(--ice);
   font: 1.26cqw tech;
 }
-#gearButtons #arsenal {
+#loadoutActions #arsenal {
   color: #ffca76;
   border: 1px solid #ffc0727a;
   background: linear-gradient(105deg, #4d3621, #3927169c);
 }
-#gearButtons #arsenal svg {
+#loadoutActions #arsenal svg {
   color: #ffca76;
 }
 #base.hangar #turntable {
@@ -447,7 +447,7 @@ header #help,
   bottom: 9.4cqw;
   right: auto;
 }
-#base.hangar:not(.inspecting) #viewer > :not(#inspect):not(#armorSwitch) {
+#base.hangar:not(.inspecting) #viewer > :not(#inspect):not(#finishSwitch) {
   display: none;
 }
 #inspect {
@@ -495,7 +495,7 @@ header #help,
 }
 .inspecting #framing button,
 .inspecting #poses button,
-.inspecting #armorSwitch {
+.inspecting #finishSwitch {
   font: 1.22cqw tech;
   padding: 0.64cqw 1.2cqw;
 }
@@ -907,7 +907,7 @@ header #help {
   transform: none;
   height: 3.1cqw;
 }
-#base.hangar:not(.inspecting) #armorSwitch {
+#base.hangar:not(.inspecting) #finishSwitch {
   left: calc(50% + 0.26cqw);
   right: auto;
   bottom: 0;
@@ -919,7 +919,7 @@ header #help {
   text-transform: uppercase;
   border: 1px solid #76dcff88;
 }
-#base.hangar:not(.inspecting) #armorSwitch:is(:hover, :focus-within) {
+#base.hangar:not(.inspecting) #finishSwitch:is(:hover, :focus-within) {
   background: #163749;
   color: var(--ice);
 }

@@ -86,7 +86,7 @@ test('any fighter restores ally shields with charger, projectile and station', (
     dead: 0,
     x: p.x + 60,
     y: p.y,
-    armor: 0,
+    shield: 0,
     delay: 1,
     hp: 100,
     snare: 2,
@@ -95,13 +95,13 @@ test('any fighter restores ally shields with charger, projectile and station', (
   });
   tick(m, { fire: true, mx: 1100, my: 392 });
   tick(m, {}, 20);
-  assert.ok(target.armor > 0);
-  p.armor = 0;
+  assert.ok(target.shield > 0);
+  p.shield = 0;
   p.delay = 1;
   tick(m, { shield: true, mx: 1100, my: 392 });
   tick(m, {}, 22);
-  assert.equal(p.armor, 102);
-  assert.ok(target.armor > 100);
+  assert.equal(p.shield, 102);
+  assert.ok(target.shield > 100);
   p.hp = 115;
   tick(m, { K: { KeyG: true } }, 50);
   assert.equal(p.hp, 115);
@@ -111,7 +111,7 @@ test('dome reduces hostile damage without stopping allied fire', () => {
   const m = match(3),
     { p, P, B } = m.state;
   tick(m, { K: { KeyG: true } });
-  const before = p.armor;
+  const before = p.shield;
   for (const a of [at(P, 3), p])
     B.push({
       x: p.x - 16,
@@ -125,7 +125,7 @@ test('dome reduces hostile damage without stopping allied fire', () => {
       weapon: 0,
     });
   tick(m);
-  assert.equal(p.armor, before - 30 * 0.55);
+  assert.equal(p.shield, before - 30 * 0.55);
   assert.equal(B.length, 1);
   assert.equal(at(B, 0).a, p);
 });
@@ -149,8 +149,8 @@ test('devices trigger and respect placement conditions', () => {
     });
     tick(m, {}, at([155, 28, 320], role));
     assert.ok(
-      enemy.armor < enemy.cap,
-      JSON.stringify([role, enemy.armor, enemy.hp, enemy.y, m.state.devices]),
+      enemy.shield < enemy.shieldCap,
+      JSON.stringify([role, enemy.shield, enemy.hp, enemy.y, m.state.devices]),
     );
     if (role === 1) assert.ok(enemy.snare > 0);
     if (role !== 0) assert.equal(m.state.devices.length, 0);
@@ -164,9 +164,9 @@ test('dart ticks, sphere protects and the grenade follows a ballistic arc', () =
   tick(m, { shield: true, mx: 900, my: 395 });
   tick(m, {}, 14);
   assert.ok(target.toxin > 0);
-  const prev = target.armor;
+  const prev = target.shield;
   tick(m, {}, 92);
-  assert.ok(target.armor < prev);
+  assert.ok(target.shield < prev);
   const d = match(3);
   tick(d, { shield: true });
   assert.ok(d.state.p.sphere > 0 && d.state.p.shieldHP > 0);

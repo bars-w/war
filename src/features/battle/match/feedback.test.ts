@@ -22,7 +22,7 @@ describe('player hit and kill confirmation', () => {
       dead: 0,
       out: false,
       inv: 0,
-      armor: 0,
+      shield: 0,
       hp: 1,
       stun: 999,
     });

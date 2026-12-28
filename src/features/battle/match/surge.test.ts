@@ -25,14 +25,14 @@ describe('turbine surge hazard', () => {
   it('warns first, then damages and pushes a standing fighter', () => {
     const match = breach();
     const p = match.state.p;
-    const before = p.hp + p.armor;
+    const before = p.hp + p.shield;
     for (let i = 0; i < 10; i++) match.step(1 / 180);
     expect(match.state.surge?.warning).toBe(true);
-    expect(p.hp + p.armor).toBe(before);
+    expect(p.hp + p.shield).toBe(before);
 
     for (let i = 0; i < 9; i++) match.step(1 / 180);
-    expect(p.hp + p.armor).toBeLessThan(before);
-    expect(before - (p.hp + p.armor)).toBeCloseTo(30, 5);
+    expect(p.hp + p.shield).toBeLessThan(before);
+    expect(before - (p.hp + p.shield)).toBeCloseTo(30, 5);
     expect(Math.abs(p.u)).toBeGreaterThan(100);
     expect(match.state.mode).toBe(1);
   });
@@ -40,11 +40,11 @@ describe('turbine surge hazard', () => {
   it('does not hit a fighter who crouches before the pressure drop', () => {
     const match = breach();
     const p = match.state.p;
-    const before = p.hp + p.armor;
+    const before = p.hp + p.shield;
     for (let i = 0; i < 34; i++) match.step(1 / 180, { K: { KeyS: true } });
     expect(p.crouch).toBeGreaterThan(0.9);
     // One full surge has elapsed; the next warning is underway but not yet fired.
-    expect(p.hp + p.armor).toBe(before);
+    expect(p.hp + p.shield).toBe(before);
     expect(Math.abs(p.u)).toBeLessThan(5);
   });
 
@@ -53,12 +53,12 @@ describe('turbine surge hazard', () => {
     const p = match.state.p;
     p.inv = 0;
     for (let i = 0; i < 19; i++) match.step(1 / 180);
-    const afterFirst = p.hp + p.armor;
+    const afterFirst = p.hp + p.shield;
     const firstTimer = match.state.surge?.timer ?? 0;
     expect(firstTimer).toBeGreaterThan(0.05);
     for (let i = 0; i < 24; i++) match.step(1 / 180);
-    expect(p.hp + p.armor).toBeLessThan(afterFirst);
-    expect(afterFirst - (p.hp + p.armor)).toBeCloseTo(30, 5);
+    expect(p.hp + p.shield).toBeLessThan(afterFirst);
+    expect(afterFirst - (p.hp + p.shield)).toBeCloseTo(30, 5);
     expect(match.state.surge?.timer ?? 0).toBeLessThan(surge.interval);
   });
 

@@ -10,7 +10,7 @@ import {
   model,
   baseIds,
   unit,
-  group,
+  archiveGroup,
 } from '../src/features/arsenal/arsenal';
 import { DOMINATION, TEAM, DUEL, CRYSTAL, ARTIFACT } from '../src/features/battle/modes/domination';
 import { getLevel } from '../src/features/arena/config';
@@ -63,7 +63,7 @@ test('source tables and shipped data agree at every field, including service row
     weapons.filter((w) => !playable(w.TypeId)).map((w) => w.TypeId),
     [940045, 999999],
   );
-  assert.equal(items.filter((i) => group(i.ID) === 'Боеприпасы').length, 545);
+  assert.equal(items.filter((i) => archiveGroup(i.ID) === 'Боеприпасы').length, 545);
   assert.deepEqual(baseIds, [240000, 250000, 220001, 260000, 210048, 290000, 270000, 280001, 230064, 200000]);
 });
 test('all 385 weapons equip, persist and fire in the real simulation', () => {
@@ -139,14 +139,14 @@ test('charger passes through opponents and gives only missing shield to an ally'
       delay: 1,
       ai: 99,
       hp: 105,
-      armor: 10,
+      shield: 10,
     });
   m.step(dt, { fire: true, mx: 1100, my: 392 });
   step(m, 33);
   near(at(P, 3).hp, 105);
-  near(at(P, 3).armor, 10);
+  near(at(P, 3).shield, 10);
   near(at(P, 1).hp, 105);
-  near(at(P, 1).armor, 24.7233);
+  near(at(P, 1).shield, 24.7233);
   near(p.support, 14.7233);
   near(p.damage, 0);
 });
@@ -189,7 +189,7 @@ test('rocket blast reaches allies and self, betrayal gives neither kills nor ene
     y: p.y,
     dead: 0,
     inv: 0,
-    armor: 0,
+    shield: 0,
     delay: 1,
     hp: 5,
     ai: 999,
@@ -207,7 +207,7 @@ test('rocket blast reaches allies and self, betrayal gives neither kills nor ene
     rocket: true,
   });
   step(m, 1);
-  assert.ok(p.armor < p.cap);
+  assert.ok(p.shield < p.shieldCap);
   assert.equal(p.betrayals, 1);
   near(p.friendly, 5);
   assert.equal(p.damage, 0);
@@ -249,9 +249,9 @@ test('class progression respects budget, school, weapon choice and migration', (
   chooseRole(p, MEDIC);
   assert.equal(p.kit.main, 0);
   assert.equal(spec(p).weaponFactor, 1);
-  buy(p, 3);
+  assert.equal(buy(p, 3), false);
   assert.equal(spec(p).regen, 32);
-  near(spec(p).jumpFactor, 1.05);
+  near(spec(p).jumpFactor, 1);
   assert.equal(classLevel(1e6).level, 26);
   at(p.training, 4).fill(3);
   assert.equal(points(restore(p, Date.now()), 4), 0);

@@ -89,7 +89,7 @@ export function inspection() {
       hang = action === 5;
     const demo = jump || hang ? showcase(h, hang, elapsed) : null;
     const gun = model(options, w);
-    const interval = gun.FireRate * (options.previewSlot === 1 ? (options.bonus?.interval ?? 1) : 1);
+    const interval = gun.FireRate;
     const { aim, cycle } =
       shoot && w !== 9 ? firing(elapsed, interval, gun.ClipSize) : { aim: 0, cycle: Infinity };
     const rate = gun.ReloadTime * (options.reloadFactor || 1);
@@ -147,7 +147,6 @@ export function inspection() {
       full,
       gun: w,
       models: options.models,
-      gear: options.gear,
       slash: w === 9 && shoot ? Math.max(0, 0.35 - (elapsed % 1.1)) : 0,
       x: hang ? -25 * Math.sin(facing) : (demo?.x ?? 0),
       z: hang ? -25 * Math.cos(facing) : 0,
@@ -181,7 +180,6 @@ export function inspection() {
       dash: demo?.dash ?? 0,
       land: demo?.land ?? 0,
       inv: 0,
-      armor: 0,
     };
     return pose;
   };

@@ -43,8 +43,8 @@ export interface RepairTarget {
   dead: number;
   max: number;
   hp: number;
-  cap: number;
-  armor: number;
+  shieldCap: number;
+  shield: number;
 }
 export interface RepairSource extends RepairTarget {
   bonus?: BonusHealing | null;
@@ -166,7 +166,7 @@ export function chooseRole(p: ArmoryProfile, id: number): boolean {
   return true;
 }
 // Career players always retain a named class. An unavailable hero class falls back to Assault.
-export function checkGear(p: ArmoryProfile): boolean {
+export function checkClass(p: ArmoryProfile): boolean {
   const before = p.role;
   p.kit = loadout(p.kit);
   if (p.meta) {
@@ -180,19 +180,19 @@ export function checkGear(p: ArmoryProfile): boolean {
   p.custom = null;
   return false;
 }
-// Level-one PvP equipment values from the audit, with the assault default for the medic.
-export const classArmor = (id: number, base: number): number => [274, 261, 261, 303, 274][id] ?? base;
+// Base shield capacity by class, with the historical value as fallback.
+export const classShield = (id: number, base: number): number => [274, 261, 261, 303, 274][id] ?? base;
 export function repair(source: RepairSource, target: RepairTarget, health: number, shield: number): number {
   if (target.dead || target.r !== source.r) return 0;
   const factor = source.bonus?.healing ?? 1;
   const hp = Math.min(target.max - target.hp, health * factor);
-  const armor = Math.min(target.cap - target.armor, shield * factor);
+  const restored = Math.min(target.shieldCap - target.shield, shield * factor);
   target.hp += hp;
-  target.armor += armor;
-  if (source !== target && hp + armor > 0) {
-    source.support += hp + armor;
-    source.assistAmount = (source.assistTime > 0 ? source.assistAmount : 0) + hp + armor;
+  target.shield += restored;
+  if (source !== target && hp + restored > 0) {
+    source.support += hp + restored;
+    source.assistAmount = (source.assistTime > 0 ? source.assistAmount : 0) + hp + restored;
     source.assistTime = 0.9;
   }
-  return hp + armor;
+  return hp + restored;
 }

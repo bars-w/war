@@ -51,13 +51,10 @@ export function systems({ P, B, events, fx, snd, damage, boom, roll }: SystemsOp
       role,
       x,
       y,
-      power: a.bonus?.stationPower ?? 1,
+      power: 1,
       domeLevel: a.bonus?.domeLevel ?? 0,
       life: required([10, 16, 16, 8, 11][role], 'device lifetime'),
-      hp:
-        required([140, 50, 45, 165, 120][role], 'device hit points') *
-        (a.bonus?.stationHP ?? 1) *
-        (a.bonus?.stationPower ?? 1),
+      hp: required([140, 50, 45, 165, 120][role], 'device hit points') * (a.bonus?.stationHP ?? 1),
       wait: role === 0 ? 1 : role === 2 ? 2 : 0.22,
       angle: a.face > 0 ? 0 : Math.PI,
     });
@@ -94,7 +91,7 @@ export function systems({ P, B, events, fx, snd, damage, boom, roll }: SystemsOp
     } else if (a.wristId === 3) {
       a.sphere = 5;
       a.shieldRoot = a.bonus?.rootLevel ?? 0;
-      a.shieldHP = 220 * (a.bonus?.stationHP ?? 1) * (a.bonus?.wristPower ?? 1);
+      a.shieldHP = 220 * (a.bonus?.stationHP ?? 1);
       pulse(x, y, a.r);
     } else {
       const mine = a.wristId === 2,
@@ -112,7 +109,7 @@ export function systems({ P, B, events, fx, snd, damage, boom, roll }: SystemsOp
         poison: !mine,
         age: 0,
         l: mine ? 1.18 : 0.85,
-        n: (mine ? 160 : 28) * (a.bonus?.wristPower ?? 1),
+        n: mine ? 160 : 28,
       });
       a.recoil = 5;
     }
@@ -229,7 +226,7 @@ export function systems({ P, B, events, fx, snd, damage, boom, roll }: SystemsOp
         hypot(target.x - x, target.y - 32 - y) <= 25 * unit &&
         !block(x, y, target.x, target.y - 32, a.level)
       ) {
-        repair(a, target, 0, 102 * (a.bonus?.wristPower ?? 1));
+        repair(a, target, 0, 102);
         stack(target, 'defense', 5, a);
       }
   }

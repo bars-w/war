@@ -34,7 +34,6 @@ export interface StoredMeta {
   pity: number[];
   heroXP: number[];
   mastery: Record<string, number>;
-  gearOwned: number[];
   latestMatch: number;
   daily: StoredBoard;
   weekly: StoredBoard;

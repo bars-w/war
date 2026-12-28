@@ -2,9 +2,8 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { freshProfile, restore, settle, buy, useKit, saveKit, spec } from '../src/features/career/career';
 import { byId, rack } from '../src/features/arsenal/arsenal';
-import { allowed, chooseRole, checkGear, FREE, ASSAULT, INFILTRATOR } from '../src/features/roster/classes';
+import { allowed, chooseRole, checkClass, FREE, ASSAULT, INFILTRATOR } from '../src/features/roster/classes';
 import { CLASS_WEAPONS, permitsSlot } from '../src/features/arsenal/access';
-import { hardware } from '../src/features/arsenal/equipment';
 import { variantIds } from '../src/features/arsenal/variants';
 import {
   enableMeta,
@@ -15,7 +14,6 @@ import {
   setFocus,
   craft,
   equipVariant,
-  acquireGear,
   contractClaim,
   claimTier,
   rotate,
@@ -192,7 +190,7 @@ test('only five named classes, all five weapon slots enforced on every hero', ()
   let count = 0;
   for (let h = 0; h < 4; h++) {
     p.hero = h;
-    checkGear(p);
+    checkClass(p);
     for (let r = 0; r < 5; r++) {
       const expected = allowed(h, r);
       assert.equal(chooseRole(p, r), expected);
@@ -221,17 +219,12 @@ test('migration, ownership, hero fallback, gadget and preset validation', () => 
   assert.ok(equipVariant(p, rifle, 1));
   saveKit(p, 0);
   p.hero = 3;
-  assert.equal(checkGear(p), false);
+  assert.equal(checkClass(p), false);
   assert.equal(p.role, ASSAULT);
   verifyClassKit(p);
   assert.equal(p.kit.models[1], rifle);
   assert.equal(p.meta.mastery[rifle], 900);
   assert.equal(useKit(p, 0), false);
-  const credits = p.credits;
-  const forbidden = [...hardware.values()].find((g) => g.role === INFILTRATOR && g.socket === 'wrist');
-  assert.ok(forbidden);
-  assert.equal(acquireGear(p, forbidden.id), false);
-  assert.equal(p.credits, credits);
   p.role = FREE;
   rawRecord(p.kit).weaponRole = FREE;
   p.kit.main = 6;

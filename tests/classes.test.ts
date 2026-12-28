@@ -5,7 +5,7 @@ import {
   chooseRole,
   roles,
   activeRole,
-  checkGear,
+  checkClass,
   repair,
   FREE,
   ASSAULT,
@@ -81,7 +81,7 @@ test('16 supported pairs, alternate weapons, profile and simulation agree', () =
       count++;
       for (const main of role.weapons) {
         p.kit.main = main;
-        assert.ok(checkGear(p));
+        assert.ok(checkClass(p));
         assert.equal(activeRole(hero, id, p.kit), id);
         assert.equal(drill(p).state.p.role, id);
         assert.deepEqual(restore(jsonClone(p), Date.now()), p);
@@ -101,14 +101,14 @@ test('free loadout survives class switching and presets reject incompatible bonu
   useKit(p, 0);
   assert.equal(p.role, FREE);
   assert.equal(p.kit.main, 8);
-  assert.equal(spec(p).cap, protection[2]);
+  assert.equal(spec(p).shieldCap, protection[2]);
   chooseRole(p, MEDIC);
   p.kit = loadout({ ...p.kit, wristId: 2 });
-  assert.equal(checkGear(p), false);
+  assert.equal(checkClass(p), false);
   assert.equal(p.kit.wristId, 2);
   assert.equal(p.role, FREE);
 });
-test('v4 profiles retain gear without inferring bonuses. Invalid classes are removed', () => {
+test('v4 profiles keep a valid class kit without equipment bonuses. Invalid classes are removed', () => {
   const p = profile(1, MEDIC);
   saveKit(p, 0);
   delete rawRecord(p).role;
@@ -134,7 +134,7 @@ test('no hidden class multipliers on rifle, melee or pistol', () => {
   tick(m, 50);
   const target = revive(m, 3, 32);
   tick(m, 1, { fire: true });
-  near(target.cap - target.armor, 68.4263);
+  near(target.shieldCap - target.shield, 68.4263);
 });
 test('headshot registered without invented multiplier, shield impact and immobilisation', () => {
   const m = drill(profile(0, INFILTRATOR)),
@@ -149,7 +149,7 @@ test('headshot registered without invented multiplier, shield impact and immobil
   revive(m, 3, 35);
   tick(m, 2);
   assert.ok(enemy.snare > 2.7);
-  enemy.armor = 3;
+  enemy.shield = 3;
   bullet(m, m.state.p, enemy, 6);
   assert.ok(enemy.shieldBroken);
   tick(m, 50);
@@ -177,14 +177,14 @@ test('range is independent of class with no training', () => {
       weapon: 6,
     });
     tick(m);
-    assert.equal(enemy.armor < enemy.cap, false);
+    assert.equal(enemy.shield < enemy.shieldCap, false);
   }
 });
 test('defender level one shield stacks with upgrades and has directional protection', () => {
   const p = profile(3, DEFENDER);
   at(p.skills, 3)[1] = 1;
   const m = drill(p);
-  assert.equal(m.state.p.armor, 303 + 10);
+  assert.equal(m.state.p.shield, 303 + 10);
   tick(m, 1, { shield: true });
   near(m.state.p.sphere, 5);
   const differentKit = createMatch(
@@ -199,14 +199,14 @@ test('defender level one shield stacks with upgrades and has directional protect
     { random: Math.random, now: Date.now },
   );
   assert.equal(differentKit.state.p.role, FREE);
-  assert.equal(differentKit.state.p.cap, at(protection, 3) + 10);
+  assert.equal(differentKit.state.p.shieldCap, at(protection, 3) + 10);
 });
 test('medic counts effective team repairs once and never rewards overheal or self-healing', () => {
   const p = profile(1, MEDIC),
     m = drill(p);
   const source = m.state.p,
     ally = revive(m, 1);
-  source.armor = ally.armor = 0;
+  source.shield = ally.shield = 0;
   ally.snare = 2;
   source.delay = 2;
   // Aim in screen space using the live camera transform so camera tuning does
@@ -216,25 +216,25 @@ test('medic counts effective team repairs once and never rewards overheal or sel
     my: (ally.y - 34 - m.state.Y) * m.state.zoom,
   };
   tick(m, 1, { shield: true, ...aim });
-  assert.equal(ally.armor, 0);
+  assert.equal(ally.shield, 0);
   tick(m, 20);
-  near(ally.armor, 102);
+  near(ally.shield, 102);
   near(m.state.support, 102);
-  near(source.armor, 102);
+  near(source.shield, 102);
   ally.hp -= 5;
   tick(m, 42, { K: { KeyG: true } });
   near(m.state.support, 120);
   near(ally.hp, ally.max - 5);
-  assert.equal(repair(source, ally, 0, 500), ally.cap - 120);
+  assert.equal(repair(source, ally, 0, 500), ally.shieldCap - 120);
   assert.equal(repair(source, ally, 0, 500), 0);
   assert.equal(repair(source, at(m.state.P, 3), 50, 100), 0);
   const done = { ...m.state, score: [15, 13], mode: 3 };
   const base = must(settle(initial(), { ...done, support: 0 }, Date.now()), 'base settlement');
   const report = must(settle(p, done, Date.now()), 'medic settlement');
   assert.equal(report.role, MEDIC);
-  assert.equal(report.support, ally.cap);
-  assert.equal(report.xp, base.xp + Math.round(ally.cap * 0.058604651));
-  assert.equal(report.credits, base.credits + Math.floor(ally.cap / 40));
+  assert.equal(report.support, ally.shieldCap);
+  assert.equal(report.xp, base.xp + Math.round(ally.shieldCap * 0.058604651));
+  assert.equal(report.credits, base.credits + Math.floor(ally.shieldCap / 40));
   assert.equal(settle(p, done, Date.now()), null);
   assert.deepEqual(restore(p, Date.now()), p);
 });
@@ -255,19 +255,19 @@ test('bot medic prioritizes a visible ally and stops when the shield is full', (
     P.slice(1).map((a) => a.role),
     [INFILTRATOR, MEDIC, ASSAULT, DEFENDER, DESTROYER],
   );
-  p.armor = 0;
+  p.shield = 0;
   p.delay = 10;
   const medic = revive(m, 2);
   medic.ai = 0;
   tick(m);
   assert.equal(medic.patient, p);
-  near(p.armor, 0);
+  near(p.shield, 0);
   tick(m, 23);
-  assert.ok(p.armor > 0);
+  assert.ok(p.shield > 0);
   tick(m, 260);
-  near(p.armor, p.cap);
+  near(p.shield, p.shieldCap);
   assert.equal(medic.patient, null);
-  near(medic.support, p.cap);
+  near(medic.support, p.shieldCap);
 });
 test('scoreboard tracks damage, kills and deaths through respawn', () => {
   const m = drill(profile(0, ASSAULT)),
@@ -275,7 +275,7 @@ test('scoreboard tracks damage, kills and deaths through respawn', () => {
   bullet(m, m.state.p, enemy, 1000);
   assert.equal(enemy.deaths, 1);
   assert.equal(m.state.kills, 1);
-  assert.equal(m.state.damage, enemy.max + enemy.cap);
+  assert.equal(m.state.damage, enemy.max + enemy.shieldCap);
   tick(m, 615);
   assert.equal(enemy.dead, 0);
   assert.equal(enemy.deaths, 1);

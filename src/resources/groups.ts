@@ -23,7 +23,7 @@ function catalogId(index: number): string {
   return item.id;
 }
 
-function equipment(kit: Loadout, weapons: readonly number[]): string[] {
+function appearance(kit: Loadout, weapons: readonly number[]): string[] {
   return [
     catalogId(17 + kit.wristId),
     ...weapons.map((family) => {
@@ -44,7 +44,7 @@ export function hangarAssets(hero: number, options: HangarOptions, rail = false)
     'textures/trim',
     ...(hero === 1 && rail ? ['textures/armor'] : []),
     'models/' + slotName(hero) + '_Lite',
-    ...equipment(kit, [weapon]),
+    ...appearance(kit, [weapon]),
   ];
 }
 
@@ -73,7 +73,7 @@ export function matchAssets({ level, P }: Pick<MatchState, 'level' | 'P'>): stri
           : loadout(entry.kit),
       ),
     ]) {
-      for (const id of equipment(kit, rack(kit))) ids.add(id);
+      for (const id of appearance(kit, rack(kit))) ids.add(id);
       ids.add('models/' + catalogId(22 + kit.deviceId));
     }
   }

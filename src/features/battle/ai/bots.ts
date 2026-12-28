@@ -27,7 +27,7 @@ export function think(a: Fighter, P: readonly Fighter[], t: number, random: () =
         }
       } else if (a.role === MEDIC && a !== b && !b.dead && b.r === a.r) {
         const dist = hypot(a.x - b.x, a.y - b.y);
-        const need = b.cap - b.armor;
+        const need = b.shieldCap - b.shield;
         // The 24-point threshold applies only to starting a new repair.
         // Keep topping off a visible ally unless a more urgent patient appears.
         const continuing = b === previousPatient && need > 0;
@@ -43,7 +43,7 @@ export function think(a: Fighter, P: readonly Fighter[], t: number, random: () =
         }
       }
   }
-  if (a.patient && (a.patient.dead || a.patient.armor >= a.patient.cap)) a.patient = null;
+  if (a.patient && (a.patient.dead || a.patient.shield >= a.patient.shieldCap)) a.patient = null;
   if (a.main === 5) {
     const desired = a.patient && (a.ammo[5] || a.reserve[5]) ? 5 : a.ammo[4] || a.reserve[4] ? 4 : 9;
     if (a.gun !== desired) {
@@ -80,7 +80,7 @@ export function think(a: Fighter, P: readonly Fighter[], t: number, random: () =
       j: false,
       press: false,
       s: clear && r <= unit * model(a, 5).Range,
-      q: clear && r < 184 && b.cap - b.armor > 55,
+      q: clear && r < 184 && b.shieldCap - b.shield > 55,
     };
   }
   const target = a.target && !a.target.dead ? a.target : null;
@@ -98,7 +98,7 @@ export function think(a: Fighter, P: readonly Fighter[], t: number, random: () =
   const s = clear && r < range && sin(phase) > -0.82;
   let q = clear && r > 220 && r < 550 && cos(phase) > 0.97 && a.inv <= 0;
   if (a.role === DEFENDER) q = a.inv <= 0 && ((clear && r < 365) || a.shieldFlash > 0);
-  if (a.role === MEDIC) q = a.armor < a.cap - 65 && r < 100;
+  if (a.role === MEDIC) q = a.shield < a.shieldCap - 65 && r < 100;
   const j = dy < -80 || (!clear && dy <= 0 && sin(phase) > -0.35) || sin(phase) > 0.95;
   const press = j && a.hold <= 0;
   if (press) a.hold = 0.34;

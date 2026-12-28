@@ -58,7 +58,7 @@ export interface MatchSummary {
 
 export interface BattleSetup {
   readonly hero: number;
-  readonly equipment?: LoadoutOptions;
+  readonly kit?: LoadoutOptions;
   readonly bonus?: CombatBonus;
   readonly gameType?: string;
   readonly levelId?: unknown;
@@ -132,7 +132,7 @@ export function createBattleSystem(setup: BattleSetup, services: BattleServices)
   const match = createMatch(
     setup.hero,
     services.sound,
-    setup.equipment,
+    setup.kit,
     setup.bonus,
     setup.gameType,
     setup.levelId,

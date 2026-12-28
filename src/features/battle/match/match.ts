@@ -101,7 +101,7 @@ const RELOAD_CUES: readonly (readonly [number, string])[] = [
 export function createMatch(
   cls = 0,
   snd: Sound = () => {},
-  equipment: LoadoutOptions | undefined,
+  kit: LoadoutOptions | undefined,
   bonus: CombatBonus | undefined,
   gameType: string = TEAM,
   levelId: unknown,
@@ -162,7 +162,7 @@ export function createMatch(
       bonus,
       teams,
       cls,
-      equipment,
+      kit,
       level,
       W,
     });
@@ -214,7 +214,6 @@ export function createMatch(
         (b.force ?? required(damageScale[b.h], 'hero damage scale')) *
         1.024113854 ** stacks(b, 'might') *
         0.976 ** stacks(b, 'weakness');
-    if (head) n *= 1 - (a.bonus?.headResist ?? 0);
     n *= Math.max(0.35, 1 - 0.041 * (stacks(a, 'defense') - stacks(a, 'vulnerability')));
     n *= 1 - (a.bonus?.resist?.[element(impact.tech ?? 'physical')] ?? 0);
     if (!(n > 0)) return;
@@ -227,7 +226,7 @@ export function createMatch(
       shake = 3;
     }
     if (a.guard > 0) n *= 0.55;
-    const applied = min(n, a.hp + a.armor);
+    const applied = min(n, a.hp + a.shield);
     if (!ally) {
       b.damage += applied;
       a.attackers.set(b, t);
@@ -240,8 +239,8 @@ export function createMatch(
       }
       b.friendly += applied;
     }
-    const loss = min(a.armor, n);
-    a.armor -= loss;
+    const loss = min(a.shield, n);
+    a.shield -= loss;
     if (loss > 0) {
       // View space is y-up. Use the incoming trajectory even when the shooter has moved.
       let dx: number, dy: number;
@@ -261,7 +260,7 @@ export function createMatch(
       }
       a.shieldAngle = atan2(dy, dx);
       a.shieldFlash = 0.26;
-      a.shieldBroken = a.armor === 0;
+      a.shieldBroken = a.shield === 0;
       if (a.shieldBroken) {
         fx(a.x + cos(a.shieldAngle) * 30, a.y - 34 - sin(a.shieldAngle) * 30, blue, 18, 185);
         if (a === p || b === p) snd('shatter', { gain: a === p ? 1 : 0.71 });
@@ -366,7 +365,7 @@ export function createMatch(
   function shoot(a: Fighter, wrist: boolean): void {
     const w = a.gun,
       gun = model(a, w);
-    let wait = gun.FireRate;
+    const wait = gun.FireRate;
     let power = gun.Damage,
       speed = gun.BulletSpeed * unit;
     const pl = a === p;
@@ -375,10 +374,6 @@ export function createMatch(
 
     if (!wrist && a.bonus) {
       power *= a.bonus.weaponFactor;
-      if (w === a.main) {
-        power *= a.bonus.mainFactor;
-        wait *= a.bonus.interval;
-      }
     }
     if (!wrist && w === 9) {
       a.slash = 0.35;
@@ -426,7 +421,7 @@ export function createMatch(
       return;
     }
     if (wrist) {
-      power = 175 * (a.bonus?.wristPower ?? 1);
+      power = 175;
       speed = 740;
     } else {
       a.ammo[w] = (a.ammo[w] ?? 0) - 1;
@@ -455,7 +450,6 @@ export function createMatch(
       });
     }
     const physics: Partial<BallisticProfile> = wrist ? {} : ballistics(gun);
-    const pierceChance = a.bonus?.pierce;
     for (let i = 0; i < (!rocket && w === 2 ? 8 : 1); i++) {
       const ang =
         a.ang +
@@ -470,8 +464,7 @@ export function createMatch(
         age: 0,
         a,
         ...physics,
-        pierce: !rocket && w !== 5 && pierceChance && rand() < pierceChance ? 1 : physics.pierce,
-        tracer: a.gear?.tracer,
+        pierce: physics.pierce,
         u: cos(ang) * speed,
         v: sin(ang) * speed,
         l: wrist ? 1.45 : gun.Range / gun.BulletSpeed,
@@ -627,7 +620,7 @@ export function createMatch(
         }
       }
       a.recoil = max(0, a.recoil - d * 65);
-      if (a.delay <= 0) a.armor = min(a.cap, a.armor + d * 48);
+      if (a.delay <= 0) a.shield = min(a.shieldCap, a.shield + d * 48);
       const pl = a === p;
       let dir = +!!K.KeyD - +!!K.KeyA;
       let j = K.KeyW || K.Space;
@@ -697,7 +690,7 @@ export function createMatch(
           a.selectedKit = nextKit;
           const pack = required(sets[nextKit], 'preset');
           const hp = a.hp / a.max,
-            shield = a.armor / a.cap;
+            shieldShare = a.shield / a.shieldCap;
           const career = validWeaponRole(a.weaponRole);
           const nextRole = career ? careerRole(a.h, pack.bonus.role) : pack.bonus.role;
           // Real presets were validated and snapshotted in the hangar. Recheck
@@ -707,9 +700,9 @@ export function createMatch(
           a.bonus = { ...pack.bonus, presets: sets };
           a.role = nextRole;
           a.max = a.bonus.max;
-          a.cap = a.bonus.cap;
+          a.shieldCap = a.bonus.shieldCap;
           a.hp = hp * a.max;
-          a.armor = shield * a.cap;
+          a.shield = shieldShare * a.shieldCap;
           a.stockTime = 3;
           a.gun = a.main;
           a.wait = 0.35;

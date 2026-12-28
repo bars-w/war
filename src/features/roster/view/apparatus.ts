@@ -4,7 +4,7 @@ import { fitCuff } from './fitting';
 import { landing } from '../motion';
 import type { RigNodes, StudioActor } from './types';
 
-// Rigid equipment lives on the Studio bones. The modeller's unit here is a cm.
+// Rigid hero accessories live on the Studio bones. The modeller's unit here is a cm.
 // Local +X follows the shooter's line of sight, +Z points to their right.
 const enamel = new T.MeshStandardMaterial({
   vertexColors: true,

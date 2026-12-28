@@ -295,7 +295,7 @@ export class WarApp {
       next = this.deps.createBattle(
         {
           hero: hangarUi.hero,
-          equipment: hangarUi.kit,
+          kit: hangarUi.kit,
           bonus,
           gameType: mission?.mode ?? hangarUi.gameType,
           levelId: mission?.levelId ?? hangarUi.levelId,

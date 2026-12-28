@@ -165,8 +165,7 @@ export interface StudioActor extends MotionState {
   showcase?: string;
   showTime?: number;
   demoRail?: boolean;
-  bonus?: Pick<CombatBonus, 'style' | 'interval' | 'reloadFactor'>;
-  gear?: Readonly<Record<string, number>> | null;
+  bonus?: Pick<CombatBonus, 'style' | 'reloadFactor'>;
   models?: readonly number[] | null;
   wristId?: number;
   robot?: string;
@@ -186,7 +185,6 @@ export interface DroidActor extends StudioActor {
 export interface InspectionPose extends StudioActor {
   full: boolean;
   shadowLift?: number;
-  armor?: number;
 }
 
 export interface LinkageState {

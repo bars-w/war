@@ -6,7 +6,6 @@ export interface WeaponDamageStats extends WeaponKit {
   readonly healing?: number;
   readonly weaponFactor?: number;
   readonly main?: number;
-  readonly mainFactor?: number;
 }
 
 function heroDamageScale(h: number): number {
@@ -20,14 +19,12 @@ export function weaponDamage(h: number, w: number, stats?: WeaponDamageStats | n
   return (
     model(stats, w).Damage *
     (w === 5 ? (stats?.healing ?? 1) : heroDamageScale(h)) *
-    (stats?.weaponFactor ?? 1) *
-    (w === stats?.main ? (stats.mainFactor ?? 1) : 1)
+    (stats?.weaponFactor ?? 1)
   );
 }
 
 export interface ReloadStats {
   readonly reloadFactor?: number;
-  readonly mainReload?: number;
 }
 
 export interface ReloadActor {
@@ -37,6 +34,6 @@ export interface ReloadActor {
 }
 
 /** Reload duration multiplier, shared by simulation and HUD. */
-export function reloadScale(a: ReloadActor, w = a.gun): number {
-  return (a.bonus?.reloadFactor ?? 1) * (w === a.main ? (a.bonus?.mainReload ?? 1) : 1);
+export function reloadScale(a: ReloadActor): number {
+  return a.bonus?.reloadFactor ?? 1;
 }

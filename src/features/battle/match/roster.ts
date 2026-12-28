@@ -2,7 +2,7 @@ import { centerSpawn } from '../../arena/config';
 import { vitality, protection, loadout, damageScale } from '../../../data/data';
 import { replenish } from '../../arsenal/arsenal';
 import { validWeaponRole } from '../../arsenal/access';
-import { FREE, classArmor, activeRole, careerRole, classKit } from '../../roster/classes';
+import { FREE, classShield, activeRole, careerRole, classKit } from '../../roster/classes';
 import { freshEffects } from '../combat/status';
 import { configureRobot } from '../modes/rounds';
 import { required } from './model';
@@ -17,7 +17,7 @@ export interface RosterOptions {
   bonus?: CombatBonus;
   teams: number;
   cls: number;
-  equipment?: LoadoutOptions;
+  kit?: LoadoutOptions;
   level: LevelConfig;
   W: number;
 }
@@ -34,18 +34,18 @@ export function createRoster({
   bonus,
   teams,
   cls,
-  equipment,
+  kit,
   level,
   W,
 }: RosterOptions): RosterResult {
   function spawn(a: Fighter): void {
     let max = a.bonus?.max ?? required(vitality[a.h], 'hero vitality');
-    let cap =
+    let shieldCap =
       a.bonus?.role === a.role
-        ? a.bonus.cap
-        : (a.bonus?.baseCap ?? classArmor(a.role, required(protection[a.h], 'hero protection')));
+        ? a.bonus.shieldCap
+        : (a.bonus?.baseShield ?? classShield(a.role, required(protection[a.h], 'hero protection')));
     if (a.robot && a.chassis) {
-      [max, cap] = a.chassis;
+      [max, shieldCap] = a.chassis;
     }
     let spot: readonly [number, number];
     if (a.r === 2) spot = centerSpawn(level);
@@ -63,8 +63,8 @@ export function createRoster({
       v: 0,
       hp: max,
       max,
-      cap,
-      armor: cap,
+      shieldCap,
+      shield: shieldCap,
       inv: 2.009488,
       effects: freshEffects(),
       exposure: 0,
@@ -165,13 +165,13 @@ export function createRoster({
               deviceId: required([0, 1, 4, 0, 3, 2][k], 'bot device'),
               basic: true,
             }
-          : equipment,
+          : kit,
       ),
     );
     if (i === 0 && bonus) a.bonus = { ...bonus };
-    const career = validWeaponRole(equipment?.weaponRole);
+    const career = validWeaponRole(kit?.weaponRole);
     a.role = career
-      ? careerRole(a.h, i ? a.wristId : (bonus?.role ?? equipment?.weaponRole))
+      ? careerRole(a.h, i ? a.wristId : (bonus?.role ?? kit?.weaponRole))
       : activeRole(a.h, i ? a.wristId : (bonus?.role ?? FREE), a);
     if (career && !(round?.siege && a.r)) Object.assign(a, classKit(a, a.role));
     a.builds = a.support = a.kills = a.deaths = a.damage = a.captures = 0;

@@ -1,14 +1,12 @@
 import { systems } from '../src/features/battle/combat/devices';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { loadout } from '../src/data/data';
-import { model, replenish, weapons, playable, technology, items } from '../src/features/arsenal/arsenal';
+import { weapons, playable, technology, items } from '../src/features/arsenal/arsenal';
 import { awards } from '../src/features/career/decorations';
 import { freshProfile, spec, restore } from '../src/features/career/career';
 import { learn } from '../src/features/roster/schools';
 import { chooseRole } from '../src/features/roster/classes';
 import { grenadeStun } from '../src/features/battle/combat/status';
-import { hardware, equipGear, fitsCharge, fitsMod } from '../src/features/arsenal/equipment';
 import { placeTag, waypoint, pickSpawn, spawnMarkers } from '../src/features/battle/ai/tactics';
 import { levels } from '../src/features/arena/config';
 import { controls } from '../src/input/input';
@@ -178,47 +176,6 @@ test('only an equipped trained Destroyer hands the stun level to a hand grenade'
   assert.equal(launch().stunLevel, 1);
   chooseRole(p, 0);
   assert.equal(spec(p).grenadeLevel, 0);
-});
-test('magazine module changes actual spawn and supply capacity and costs reload time, not reserve', () => {
-  const bare = loadout(),
-    kit = loadout({ gear: { mod: 612000 } });
-  const original = model(bare, 0);
-  const boosted = model(kit, 0);
-  assert.equal(original.ClipSize, 35);
-  assert.equal(boosted.ClipSize, 39);
-  assert.equal(boosted.ReloadTime, original.ReloadTime * 1.05);
-  const p = freshProfile();
-  p.kit = kit;
-  const a = start(p).state.p;
-  assert.equal(a.ammo[0], 39);
-  a.ammo[0] = 0;
-  replenish(a);
-  assert.equal(a.ammo[0], 39);
-  assert.equal(a.reserve[0], original.ClipSize * 4);
-  assert.equal(model(bare, 0).ClipSize, 35);
-});
-test('modules obey listed level and family restrictions', () => {
-  const mod = hardware.get(620000),
-    kit = loadout();
-  for (const w of [5, 7, 9]) assert.equal(fitsMod(mod, w, model(kit, w)), false);
-  assert.equal(fitsMod(mod, 0, model(kit, 0)), true);
-  assert.equal(fitsMod(mod, 0, { Level: 11 }), false);
-  for (const id of [611000, 612000, 613000]) assert.equal(fitsMod(hardware.get(id), 9, model(kit, 9)), false);
-});
-test('incompatible charges cannot replace a chosen gadget or change the class', () => {
-  let count = 0;
-  for (const [id, g] of hardware) {
-    if (!['wAmmo', 'dAmmo'].includes(g.socket)) continue;
-    const role = must(g.role, 'charge role');
-    const kit = loadout({
-      wristId: (role + 1) % 5,
-      deviceId: (role + 1) % 5,
-    });
-    assert.equal(fitsCharge(g, kit), false);
-    assert.deepEqual(equipGear(kit, id), kit);
-    count++;
-  }
-  assert.ok(count > 0);
 });
 test('every selectable gun has a tech label and a localized catalogue row', () => {
   const all = weapons.filter((w) => playable(w.TypeId));

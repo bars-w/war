@@ -1,13 +1,11 @@
 import { RANGED, rangedForRole, validWeaponRole, permitsSlot } from './access';
 import { installVariants } from './variants';
-import { modifyGun } from './equipment';
 import { items, weapons, itemIndex, familyNames } from '../catalog/catalog.lookup';
-import type { GearSource } from './equipment';
 import type { ArsenalWeapon } from './arsenal.types';
 export { items, weapons, itemIndex, familyNames };
 export type { ArsenalWeapon } from './arsenal.types';
 
-export interface WeaponKit extends GearSource {
+export interface WeaponKit {
   models?: readonly number[] | null;
 }
 export interface RackOptions {
@@ -70,7 +68,7 @@ export const models = (ids?: readonly number[] | null): number[] =>
     return weapon !== undefined && weaponSlot(weapon) === i ? id : base;
   });
 export const model = (kit: WeaponKit | null | undefined, family: number): ArsenalWeapon =>
-  modifyGun(kit, family, requireWeapon(kit?.models?.[family] ?? baseIds[family]));
+  requireWeapon(kit?.models?.[family] ?? baseIds[family]);
 export const modelName = (kit: WeaponKit | null | undefined, family: number): string => {
   const gun = model(kit, family);
   return itemIndex.get(gun.TypeId)?.NAME_RU ?? '';
@@ -87,9 +85,7 @@ export const reserveSize = (gun: Pick<ArsenalWeapon, 'subclass' | 'ClipSize'>): 
   gun.subclass === 'melee' ? 39 : gun.ClipSize * 4;
 export function replenish(a: AmmoCarrier): void {
   a.ammo = a.models.map((_, i) => model(a, i).ClipSize);
-  a.reserve = a.models.map((id, w) =>
-    Math.round(reserveSize(requireWeapon(id)) * (model(a, w).stockBonus ?? 1)),
-  );
+  a.reserve = a.models.map((id) => Math.round(reserveSize(requireWeapon(id))));
   a.reload = 0;
 }
 const isNumberArray = (value: unknown): value is readonly number[] => Array.isArray(value);
@@ -139,7 +135,8 @@ export const technology: Readonly<Record<string, string>> = {
   angel: 'Ангел',
   cleartech: 'Техника',
 };
-export const group = (id: number): string => {
+/** Archive classification for retired catalogue rows; no runtime screen uses it. */
+export const archiveGroup = (id: number): string => {
   if (playable(id)) return 'Оружие';
   const prefix = Math.floor(id / 10000);
   if (prefix >= 11 && prefix <= 19) return 'Броня и облик';
