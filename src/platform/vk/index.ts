@@ -20,13 +20,15 @@
  * - Pause uses `VKWebAppViewHide` for VK mobile apps and
  *   `document.visibilitychange`/`pagehide` for Web and browser safety.
  *
- * This slice covers init, optional non-sensitive launch metadata, storage,
- * pause and an honest fullscreen limitation. Ads, payments, auth, server
- * profile sync, multiplayer, audio-state reactions and EN localization are
- * intentionally not wired here. No app id or secret is required or stored.
+ * This slice covers init, optional non-sensitive launch metadata (including
+ * the normalized host `locale` from `vk_language`), storage, pause and an
+ * honest fullscreen limitation. Ads, payments, auth, server profile sync,
+ * multiplayer and audio-state reactions are composed elsewhere. No app id or
+ * secret is required or stored.
  */
 
 import officialBridge, { parseURLSearchParamsForGetLaunchParams } from '@vkontakte/vk-bridge';
+import { DEFAULT_LOCALE, normalizeLocale, type Locale } from '../../i18n';
 import type {
   WebPlatformCapabilities,
   WebPlatformContract,
@@ -53,7 +55,7 @@ export type VkAdapterPhase = 'idle' | 'initializing' | 'ready' | 'failed';
 
 export interface VkAdapterStatus {
   readonly phase: VkAdapterPhase;
-  /** `vk_language` launch parameter, when present. EN UI is not wired yet. */
+  /** `vk_language` launch parameter, when present (raw VK value). */
   readonly language: string | null;
   /** `vk_platform` launch parameter (for example `desktop_web`), when present. */
   readonly vkPlatform: string | null;
@@ -109,6 +111,15 @@ export class VkPlatformAdapter implements WebPlatformContract {
   /** Non-sensitive `vk_language` launch metadata captured after init. */
   get language(): string | null {
     return this.languageValue;
+  }
+
+  /**
+   * Normalized UI locale from `vk_language` launch metadata: `en*` → `en`,
+   * `ru/uk/be*` → `ru`, missing/unsupported → `ru`. The metadata comes from
+   * the launch URL already read once after init; no extra VK call is made.
+   */
+  get locale(): Locale {
+    return this.languageValue === null ? DEFAULT_LOCALE : normalizeLocale(this.languageValue);
   }
 
   /** Non-sensitive `vk_platform` launch metadata captured after init. */

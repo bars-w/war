@@ -59,13 +59,11 @@ import type {
   OnlineRatingView,
   OnlineResultView,
 } from '../ui/components/ui.types';
+import { t } from '../i18n';
+import { ownServerT } from '../i18n/own-server-catalog';
 
 export const DEFAULT_SNAPSHOT_TIMEOUT_MS = 5000;
 export const DEFAULT_INPUT_CLASS: InputClass = 'keyboard_mouse';
-
-const NETWORK_MESSAGE = 'Нет связи с онлайн-сервером. Проверьте подключение и повторите попытку.';
-const NOT_CONFIGURED_MESSAGE =
-  'Онлайн-сервер не настроен. Укажите адрес сервера при сборке (VITE_ONLINE_SERVER_URL).';
 
 /** Structural subset of OnlineIdentity used for injection in tests. */
 export interface OnlineIdentityLike {
@@ -187,46 +185,42 @@ export function noticeFromAuthError(error: OnlineAuthError): OnlineNoticeView {
   let message: string;
   switch (code) {
     case 'network_error':
-      message = NETWORK_MESSAGE;
+      message = t('online.notice.authNetwork');
       break;
     case 'timeout':
-      message = 'Сервер входа не ответил вовремя. Повторите попытку.';
+      message = t('online.notice.authTimeout');
       break;
     case 'auth_unavailable':
-      message = 'Сервер входа временно недоступен. Попробуйте позже.';
+      message = t('online.notice.authUnavailable');
       break;
     case 'storage_error':
-      message = 'Не удалось сохранить гостевой ключ входа в хранилище устройства.';
+      message = t('online.notice.authStorage');
       break;
     case 'invalid_response':
-      message = 'Сервер входа вернул некорректный ответ. Попробуйте позже.';
+      message = t('online.notice.authInvalidResponse');
       break;
     case 'reauth_required':
-      message = 'Сессия истекла. Войдите заново.';
+      message = t('online.notice.authSessionExpired');
       break;
     case 'invalid_launch_params':
-      message = 'VK не подтвердил вход. Откройте игру через VK и повторите попытку.';
+      message = t('online.notice.authInvalidLaunchParams');
       break;
     case 'vk_auth_not_configured':
-      message = 'Вход через VK временно недоступен на сервере. Попробуйте позже.';
+      message = t('online.notice.authVkNotConfigured');
       break;
     case 'invalid_request':
-      message = 'Некорректные параметры входа.';
+      message = t('online.notice.authInvalidRequest');
       break;
     case 'internal_error':
     case 'http_error':
-      message = 'Ошибка на сервере входа. Попробуйте позже.';
+      message = t('online.notice.authServer');
       break;
     default:
-      message = 'Не удалось войти в онлайн-режим. Повторите попытку.';
+      message = t('online.notice.authFailed');
       break;
   }
   return { code, message };
 }
-
-const VK_LAUNCH_UNAVAILABLE_MESSAGE =
-  'Не удалось получить данные входа VK. Откройте игру через VK и повторите попытку.';
-const VK_SIGN_IN_UNAVAILABLE_MESSAGE = 'Вход через VK недоступен. Обновите игру и повторите попытку.';
 
 /** Safe VK sign-in failure mapped to a notice; never carries launch params or tokens. */
 export function noticeFromVkAuthFailure(error: unknown): OnlineNoticeView {
@@ -238,12 +232,12 @@ export function noticeFromVkAuthFailure(error: unknown): OnlineNoticeView {
       return { code: error.code, message: noticeFromAuthError(error).message };
     }
     if (error.code === 'reauth_required' || error.code === 'unauthorized' || error.code === 'forbidden') {
-      return { code: error.code, message: 'Сессия VK истекла. Повторите вход.' };
+      return { code: error.code, message: t('online.notice.vkSessionExpired') };
     }
     return noticeFromAuthError(error);
   }
   if (error instanceof VkAuthenticationError) return error.notice;
-  return { code: 'vk_launch_params_unavailable', message: VK_LAUNCH_UNAVAILABLE_MESSAGE };
+  return { code: 'vk_launch_params_unavailable', message: t('online.notice.vkLaunchUnavailable') };
 }
 
 class VkAuthenticationError extends Error {
@@ -262,21 +256,21 @@ export function noticeFromClientError(info: OnlineErrorInfo): OnlineNoticeView {
   switch (code) {
     case 'network_error':
     case 'ticket_provider_failed':
-      message = NETWORK_MESSAGE;
+      message = t('online.notice.authNetwork');
       break;
     case 'auth_timeout':
-      message = 'Сервер не ответил вовремя. Повторите попытку.';
+      message = t('online.notice.clientTimeout');
       break;
     case 'socket_error':
     case 'socket_closed':
     case 'disconnected':
     case 'transport_send_failed':
-      message = 'Соединение с сервером потеряно. Проверьте подключение и повторите попытку.';
+      message = t('online.notice.connectionLost');
       break;
     case 'unauthorized':
     case 'authentication_required':
     case 'auth_failed':
-      message = 'Сервер отклонил вход. Повторите поиск, чтобы войти заново.';
+      message = t('online.notice.authRejected');
       break;
     case 'auth_unavailable':
     case 'tickets_unavailable':
@@ -287,43 +281,43 @@ export function noticeFromClientError(info: OnlineErrorInfo): OnlineNoticeView {
     case 'invalid_json':
     case 'payload_too_large':
     case 'unsupported_media_type':
-      message = 'Сервер временно недоступен. Попробуйте позже.';
+      message = t('online.notice.serverUnavailable');
       break;
     case 'room_full':
-      message = 'Комната уже заполнена. Попробуйте ещё раз.';
+      message = t('online.notice.roomFull');
       break;
     case 'room_not_found':
-      message = 'Комната не найдена. Начните поиск заново.';
+      message = t('online.notice.roomNotFound');
       break;
     case 'room_limit_reached':
-      message = 'Сейчас слишком много комнат. Попробуйте позже.';
+      message = t('online.notice.roomLimit');
       break;
     case 'room_started':
-      message = 'Матч в комнате уже начался.';
+      message = t('online.notice.roomStarted');
       break;
     case 'criteria_mismatch':
-      message = 'Комната не подходит под выбранный режим.';
+      message = t('online.notice.criteriaMismatch');
       break;
     case 'already_in_room':
-      message = 'Вы уже находитесь в комнате.';
+      message = t('online.notice.alreadyInRoom');
       break;
     case 'not_in_room':
-      message = 'Вы не находитесь в комнате.';
+      message = t('online.notice.notInRoom');
       break;
     case 'rate_limited':
-      message = 'Слишком много запросов. Подождите немного и повторите.';
+      message = t('online.notice.rateLimited');
       break;
     case 'too_many_connections':
-      message = 'Слишком много подключений. Закройте лишние вкладки и повторите попытку.';
+      message = t('online.notice.tooManyConnections');
       break;
     case 'ticket_scope_mismatch':
-      message = 'Билет выдан для другого режима. Начните поиск заново.';
+      message = t('online.notice.ticketScopeMismatch');
       break;
     case 'already_connected':
-      message = 'Подключение уже активно.';
+      message = t('online.notice.alreadyConnected');
       break;
     case 'missing_session_token':
-      message = 'Сессия не найдена. Повторите вход.';
+      message = t('online.notice.sessionNotFound');
       break;
     case 'invalid_input':
     case 'stale_input_seq':
@@ -334,10 +328,10 @@ export function noticeFromClientError(info: OnlineErrorInfo): OnlineNoticeView {
     case 'already_authenticated':
     case 'unexpected_message':
     case 'invalid_request':
-      message = 'Ошибка обмена с сервером. Повторите попытку.';
+      message = t('online.notice.exchangeError');
       break;
     default:
-      message = 'Не удалось выполнить действие. Повторите попытку.';
+      message = t('online.notice.actionFailed');
       break;
   }
   return { code, message };
@@ -346,19 +340,19 @@ export function noticeFromClientError(info: OnlineErrorInfo): OnlineNoticeView {
 export function noticeFromCommandRejection(reason: OnlineCommandRejectionReason): OnlineNoticeView {
   switch (reason) {
     case 'transport_not_open':
-      return { code: reason, message: 'Соединение с сервером ещё не готово. Повторите попытку.' };
+      return { code: reason, message: t('online.notice.transportNotReady') };
     case 'already_in_room':
-      return { code: reason, message: 'Вы уже находитесь в комнате.' };
+      return { code: reason, message: t('online.notice.alreadyInRoom') };
     case 'not_in_room':
-      return { code: reason, message: 'Вы не находитесь в комнате.' };
+      return { code: reason, message: t('online.notice.notInRoom') };
     case 'match_started':
-      return { code: reason, message: 'Матч уже запущен.' };
+      return { code: reason, message: t('online.notice.matchStarted') };
     case 'not_authenticated':
-      return { code: reason, message: 'Нет активной сессии. Повторите поиск.' };
+      return { code: reason, message: t('online.notice.noActiveSession') };
     case 'ticket_scope_mismatch':
-      return { code: reason, message: 'Билет выдан для другого режима. Начните поиск заново.' };
+      return { code: reason, message: t('online.notice.ticketScopeMismatch') };
     case 'invalid_request':
-      return { code: reason, message: 'Некорректный запрос. Повторите попытку.' };
+      return { code: reason, message: t('online.notice.invalidRequest') };
   }
 }
 
@@ -378,7 +372,7 @@ function noticeFromUnknownError(error: unknown): OnlineNoticeView {
   if (error instanceof OnlineAuthError) return noticeFromAuthError(error);
   if (error instanceof OnlineClientError) return noticeFromClientError(error.info);
   if (error instanceof TicketError) return noticeFromTicketError(error);
-  return { code: 'online_error', message: 'Не удалось подключиться к онлайн-серверу. Повторите попытку.' };
+  return { code: 'online_error', message: t('online.notice.connectFailed') };
 }
 
 export function noticeFromPlaybackFault(
@@ -390,27 +384,25 @@ export function noticeFromPlaybackFault(
     const left = matchAbortedReason === 'participant_left';
     return {
       code: 'match_aborted',
-      message: left
-        ? 'Матч прерван: игрок покинул комнату. Результат и рейтинг не начислены.'
-        : 'Матч прерван сервером. Результат и рейтинг не начислены.',
+      message: left ? t('online.notice.matchAbortedPlayerLeft') : t('online.notice.matchAbortedByServer'),
     };
   }
   if (status === 'failed') {
     if (error !== null) return noticeFromClientError(error);
     return {
       code: 'match_failed',
-      message: 'Матч завершился ошибкой сервера. Результат и рейтинг не начислены.',
+      message: t('online.notice.matchServerError'),
     };
   }
   if (status === 'disconnected') {
     return {
       code: 'disconnected',
-      message: 'Связь с сервером потеряна. Матч не завершён, результат и рейтинг не начислены.',
+      message: t('online.notice.matchDisconnected'),
     };
   }
   return {
     code: 'match_closed',
-    message: 'Матч был закрыт до завершения. Результат и рейтинг не начислены.',
+    message: t('online.notice.matchClosed'),
   };
 }
 
@@ -447,33 +439,30 @@ export function buildOnlineResult(
   let title: string;
   let detail: string;
   if (outcome === 'annulled') {
-    title = 'Матч аннулирован';
-    detail = 'Сервер аннулировал результат: рейтинг не изменён.';
+    title = t('online.result.title.annulled');
+    detail = t('online.result.detail.annulled');
   } else if (outcome === 'draw') {
-    title = 'Ничья';
-    detail =
-      mode === 'duel'
-        ? 'Счёт равный — победитель не определён.'
-        : 'Осада завершилась вничью: команда не смогла прорваться к ядру.';
+    title = t('online.result.title.draw');
+    detail = mode === 'duel' ? t('online.result.detail.draw.duel') : t('online.result.detail.draw.siege');
   } else if (outcome === 'victory') {
-    title = 'Победа';
+    title = t('online.result.title.victory');
     detail =
       mode === 'siege'
-        ? 'Осада отбита: команда удержала рубеж.'
+        ? t('online.result.detail.victory.siege')
         : end.reason === 'forfeit'
-          ? 'Соперник покинул матч — победа присуждена вам.'
-          : 'Вы победили соперника.';
+          ? t('online.result.detail.victory.duelForfeit')
+          : t('online.result.detail.victory.duel');
   } else {
-    title = 'Поражение';
+    title = t('online.result.title.defeat');
     detail =
       mode === 'siege'
-        ? 'Осада провалена: враг прорвался к ядру.'
+        ? t('online.result.detail.defeat.siege')
         : end.reason === 'forfeit'
-          ? 'Матч завершён досрочно: поражение засчитано сервером.'
-          : 'Соперник оказался сильнее.';
+          ? t('online.result.detail.defeat.duelForfeit')
+          : t('online.result.detail.defeat.duel');
   }
   if (end.reason === 'aborted' && outcome !== 'annulled') {
-    detail = 'Матч прерван сервером. Итог зафиксирован без изменения рейтинга.';
+    detail = t('online.result.detail.aborted');
   }
 
   const ownIndex = ownSide === 'A' ? 0 : 1;
@@ -581,7 +570,8 @@ export class OnlineController implements HangarOnline {
     const participants: OnlineParticipantView[] = room
       ? room.participants.map((participant, index) => ({
           playerId: participant.playerId,
-          label: participant.playerId === selfId ? 'Вы' : 'Игрок ' + (index + 1),
+          label:
+            participant.playerId === selfId ? t('common.you') : t('common.player', { number: index + 1 }),
           ready: participant.ready,
           leader: participant.leader,
           self: participant.playerId === selfId,
@@ -591,11 +581,11 @@ export class OnlineController implements HangarOnline {
     const maxPlayers = room?.maxPlayers ?? (this.mode === 'duel' ? 2 : 4);
     const error: OnlineNoticeView | null =
       phase === 'unavailable'
-        ? { code: 'server_not_configured', message: NOT_CONFIGURED_MESSAGE }
+        ? { code: 'server_not_configured', message: ownServerT('online.notice.serverNotConfigured') }
         : phase === 'error'
           ? (this.notice ?? {
               code: 'online_error',
-              message: 'Не удалось выполнить действие. Повторите попытку.',
+              message: t('online.notice.actionFailed'),
             })
           : null;
     return {
@@ -676,7 +666,7 @@ export class OnlineController implements HangarOnline {
     if (session !== null) {
       this.emitTerminal(session, {
         kind: 'aborted',
-        notice: { code: 'match_cancelled', message: 'Матч отменён.' },
+        notice: { code: 'match_cancelled', message: t('online.notice.matchCancelled') },
       });
     }
   }
@@ -743,7 +733,7 @@ export class OnlineController implements HangarOnline {
     if (session !== null) {
       this.emitTerminal(session, {
         kind: 'aborted',
-        notice: { code: 'match_cancelled', message: 'Матч отменён.' },
+        notice: { code: 'match_cancelled', message: t('online.notice.matchCancelled') },
       });
     }
   }
@@ -987,38 +977,36 @@ export class OnlineController implements HangarOnline {
   private statusText(state: OnlineMatchClientLikeState | null): string {
     switch (this.phase) {
       case 'idle':
-        return 'Подключение к серверу…';
+        return t('online.status.connecting');
       case 'unavailable':
-        return 'Онлайн-сервер не настроен';
+        return t('online.status.notConfigured');
       case 'preparing':
-        return 'Подключение к серверу…';
+        return t('online.status.connecting');
       case 'ready':
-        return 'Готово к поиску';
+        return t('online.status.ready');
       case 'searching': {
         const status: OnlineMatchStatus | undefined = state?.status;
-        if (status === 'ticketing') return 'Получение билета на матч…';
-        if (status === 'connecting') return 'Подключение к серверу…';
-        if (status === 'authenticating') return 'Авторизация на сервере…';
-        if (status === 'lobby') return 'Вход в комнату…';
-        return 'Поиск комнаты…';
+        if (status === 'ticketing') return t('online.status.ticketing');
+        if (status === 'connecting') return t('online.status.connecting');
+        if (status === 'authenticating') return t('online.status.authenticating');
+        if (status === 'lobby') return t('online.status.enteringRoom');
+        return t('online.status.searchingRoom');
       }
       case 'waiting': {
         const selfId = state?.selfPlayerId ?? null;
         const selfReady = Boolean(state?.room?.participants.some((p) => p.playerId === selfId && p.ready));
-        return selfReady
-          ? 'Вы готовы. Ожидаем остальных игроков…'
-          : 'Вы в комнате. Нажмите «Готов», когда будете готовы.';
+        return selfReady ? t('online.status.selfReadyWaiting') : t('online.status.selfNotReady');
       }
       case 'starting':
-        return 'Все готовы. Матч запускается…';
+        return t('online.status.allReadyStarting');
       case 'syncing':
-        return 'Синхронизация боя с сервером…';
+        return t('online.status.syncingServer');
       case 'playing':
-        return 'Бой идёт на сервере.';
+        return t('online.status.playingServer');
       case 'result':
-        return 'Матч завершён.';
+        return t('online.status.matchFinished');
       case 'error':
-        return 'Не удалось выполнить действие';
+        return t('online.status.actionFailed');
     }
   }
 
@@ -1082,7 +1070,7 @@ export class OnlineController implements HangarOnline {
     if (provider === null || signIn === null) {
       throw new VkAuthenticationError({
         code: 'vk_auth_unavailable',
-        message: VK_SIGN_IN_UNAVAILABLE_MESSAGE,
+        message: t('online.notice.vkSignInUnavailable'),
       });
     }
     let launchParams: Record<string, string>;
@@ -1094,7 +1082,7 @@ export class OnlineController implements HangarOnline {
     if (typeof launchParams !== 'object' || launchParams === null || Array.isArray(launchParams)) {
       throw new VkAuthenticationError({
         code: 'vk_launch_params_unavailable',
-        message: VK_LAUNCH_UNAVAILABLE_MESSAGE,
+        message: t('online.notice.vkLaunchUnavailable'),
       });
     }
     try {
@@ -1214,7 +1202,7 @@ export class OnlineController implements HangarOnline {
         ? noticeFromClientError(state.lastError)
         : {
             code: 'connection_failed',
-            message: 'Не удалось подключиться к онлайн-серверу. Повторите попытку.',
+            message: t('online.notice.connectFailed'),
           };
     if (state.lastError !== null && this.isVkReauthCode(state.lastError.code)) {
       this.vkReauthNeeded = true;
@@ -1235,7 +1223,7 @@ export class OnlineController implements HangarOnline {
       this.dropClient();
       this.failNotice({
         code: 'playback_failed',
-        message: 'Не удалось инициализировать бой. Повторите попытку.',
+        message: t('online.notice.playbackFailed'),
       });
       return;
     }
@@ -1265,7 +1253,7 @@ export class OnlineController implements HangarOnline {
       if (this.session?.id === session.id) this.session = null;
       this.safeDisposePlayback(session);
       this.dropClient();
-      this.failNotice({ code: 'match_start_failed', message: 'Не удалось начать онлайн-бой.' });
+      this.failNotice({ code: 'match_start_failed', message: t('online.notice.matchStartFailed') });
     }
   }
 
@@ -1357,26 +1345,26 @@ export class OnlineController implements HangarOnline {
 function leadFor(phase: ControllerPhase): string {
   switch (phase) {
     case 'idle':
-      return 'Подготавливаем подключение к онлайн-серверу.';
+      return t('online.lead.idle');
     case 'unavailable':
-      return 'Онлайн-режим не настроен в этой сборке. Одиночная игра и карьера работают как обычно.';
+      return t('online.lead.unavailable');
     case 'preparing':
-      return 'Проверяем гостевую сессию. Токен входа хранится только в памяти устройства.';
+      return t('online.lead.preparing');
     case 'ready':
-      return 'Выберите режим и начните поиск. Дуэль 1×1 — рейтинговый поединок; совместная осада — кооператив до четырёх операторов.';
+      return t('online.lead.ready');
     case 'searching':
-      return 'Подбираем комнату на сервере. Поиск можно отменить в любой момент.';
+      return t('online.lead.searching');
     case 'waiting':
-      return 'Дождитесь соперников или союзников. Матч начнётся, когда все в комнате будут готовы.';
+      return t('online.lead.waiting');
     case 'starting':
-      return 'Комната заполнена и все готовы. Сервер запускает бой.';
+      return t('online.lead.starting');
     case 'syncing':
-      return 'Загружаем боевые ресурсы и ждём первый серверный снимок.';
+      return t('online.lead.syncing');
     case 'playing':
-      return 'Бой идёт на сервере. Управление отправляется на сервер.';
+      return t('online.lead.playing');
     case 'result':
-      return 'Результат и рейтинг получены от сервера.';
+      return t('online.lead.result');
     case 'error':
-      return 'Матч не запущен. Проверьте подключение и попробуйте снова; офлайн-режимы доступны как обычно.';
+      return t('online.lead.error');
   }
 }

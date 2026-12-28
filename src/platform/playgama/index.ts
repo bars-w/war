@@ -18,7 +18,9 @@
  * composed in app/online-playgama.ts + playgama-online-driver.ts through the
  * separate Bridge-only adapters. Ads and payments are composed in
  * app/commerce-playgama.ts after `init()` resolved; the commerce journal is
- * stored inside the synced profile. English localization is not wired here.
+ * stored inside the synced profile. The host language is exposed as the
+ * normalized `locale` (safe default `ru`); a missing or throwing language
+ * property never fails initialization.
  *
  * Host audio state: after `initialize()` the adapter reads
  * `platform.isAudioEnabled` and subscribes to
@@ -30,6 +32,7 @@
  */
 
 import officialBridge from '@playgama/bridge';
+import { DEFAULT_LOCALE, normalizeLocale, type Locale } from '../../i18n';
 import type {
   WebPlatformCapabilities,
   WebPlatformAudioState,
@@ -118,6 +121,7 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
   private pauseEventName = '';
   private storageRef: PlaygamaSyncStorage | null = null;
   private languageValue: string | null = null;
+  private localeValue: Locale = DEFAULT_LOCALE;
   private platformIdValue: string | null = null;
   private readyStateValue: PlaygamaReadyState = 'idle';
   private readyErrorValue: string | null = null;
@@ -146,6 +150,15 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
   /** Language reported by `bridge.platform.language` after initialization. */
   get language(): string | null {
     return this.languageValue;
+  }
+
+  /**
+   * Normalized UI locale for this platform: `bridge.platform.language` mapped
+   * through `normalizeLocale` (`en*` → `en`, `ru/uk/be*` → `ru`, anything
+   * else → `ru`). Before init and on any missing/unreadable value it is `ru`.
+   */
+  get locale(): Locale {
+    return this.localeValue;
   }
 
   /** Host platform id reported by Bridge (`playgama`, `qa_tool`, ...). */
@@ -206,13 +219,11 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
     let storageApi: PlaygamaBridgeStorage;
     let platformApi: PlaygamaPlatformEventsApi;
     let pauseEventName: string;
-    let language: string;
     let platformId: string;
     try {
       storageApi = bridge.storage;
       platformApi = bridge.platform;
       pauseEventName = bridge.EVENT_NAME.PAUSE_STATE_CHANGED;
-      language = platformApi.language;
       platformId = typeof platformApi.id === 'string' ? platformApi.id : 'unknown';
     } catch (error: unknown) {
       throw new PlaygamaPlatformError(
@@ -248,7 +259,17 @@ export class PlaygamaPlatformAdapter implements WebPlatformContract {
     this.platformRef = platformApi;
     this.pauseEventName = pauseEventName;
     this.storageRef = storage;
-    this.languageValue = typeof language === 'string' && language.length > 0 ? language : 'unknown';
+    // Host language is optional metadata: read it defensively so a missing,
+    // malformed or throwing getter keeps the safe default `ru` and never fails init.
+    let language: string | null = null;
+    try {
+      const raw: unknown = platformApi.language;
+      if (typeof raw === 'string' && raw.trim().length > 0) language = raw.trim();
+    } catch {
+      language = null;
+    }
+    this.languageValue = language ?? 'unknown';
+    this.localeValue = language === null ? DEFAULT_LOCALE : normalizeLocale(language);
     this.platformIdValue = platformId;
     this.readyStateValue = 'idle';
     this.readyErrorValue = null;

@@ -38,6 +38,14 @@ export interface WebPlatformAudioState {
 export interface WebPlatformContract {
   init(): Promise<void>;
   ready(): void;
+  /**
+   * Optional UI locale tag reported by the host after `init()` (BCP-47-ish,
+   * for example `en`, `en-US`, `ru`, `uk`). Consumers normalize it through
+   * `src/i18n` (`en*` → `en`, `ru/uk/be*` → `ru`, anything else → `ru`).
+   * Adapters without host language information simply omit it (or return the
+   * safe default `ru`); it never affects initialization.
+   */
+  readonly locale?: string;
   readonly storage: WebPlatformStorage;
   readonly lifecycle: WebPlatformLifecycle;
   readonly fullscreen: WebPlatformFullscreen;

@@ -19,9 +19,11 @@ import {
   CAREER_BACKUP_KEY,
   CAREER_FALLBACK_KEYS,
   CAREER_PROFILE_KEY,
+  KEYBIND_STORAGE_KEY,
   PLAYGAMA_SYNC_STORAGE_KEYS,
   SHAKE_STORAGE_KEY,
   SKIN_STORAGE_KEY,
+  SUBTITLE_STORAGE_KEY,
   describePlaygamaError,
 } from './storage';
 import type { PlaygamaBridgeStorage, PlaygamaLogger, PlaygamaStorageStatus } from './storage';
@@ -261,7 +263,7 @@ describe('Playgama platform adapter bootstrap', () => {
     expect(adapter.status.phase).toBe('ready');
   });
 
-  it('preloads exactly the keys used by CareerStore, the hangar and the audio mixer', () => {
+  it('preloads exactly the keys used by CareerStore, the hangar, controls and the audio mixer', () => {
     expect([...PLAYGAMA_SYNC_STORAGE_KEYS]).toEqual([
       STORE_PROFILE_KEY,
       STORE_BACKUP_KEY,
@@ -270,6 +272,8 @@ describe('Playgama platform adapter bootstrap', () => {
       STORE_LEGACY_KIT_KEY,
       SKIN_STORAGE_KEY,
       SHAKE_STORAGE_KEY,
+      KEYBIND_STORAGE_KEY,
+      SUBTITLE_STORAGE_KEY,
       ...AUDIO_CHANNEL_KEYS,
     ]);
     expect([...CAREER_FALLBACK_KEYS]).toEqual([
@@ -282,7 +286,7 @@ describe('Playgama platform adapter bootstrap', () => {
       'sector07.career.v4',
     ]);
     expect([...AUDIO_CHANNEL_KEYS]).toEqual(['sector09.music', 'sector09.sfx', 'sector09.clicks']);
-    expect(PLAYGAMA_SYNC_STORAGE_KEYS).toHaveLength(16);
+    expect(PLAYGAMA_SYNC_STORAGE_KEYS).toHaveLength(18);
     expect(new Set(PLAYGAMA_SYNC_STORAGE_KEYS).size).toBe(PLAYGAMA_SYNC_STORAGE_KEYS.length);
     // The personal rating snapshot is loaded/saved asynchronously by its own Bridge adapter.
     expect(PLAYGAMA_SYNC_STORAGE_KEYS).not.toContain('sector07.playgamaRating.v1');
@@ -399,6 +403,73 @@ describe('Playgama platform adapter bootstrap', () => {
     expect(adapter.platformId).toBe('qa_tool');
     expect(adapter.status.language).toBe('en');
     expect(adapter.status.platformId).toBe('qa_tool');
+  });
+
+  it('normalizes the host language into a supported locale while keeping the raw language value', async () => {
+    const enUs = new FakeBridge();
+    enUs.platform.language = 'en-US';
+    const en = setup(enUs).adapter;
+    expect(en.locale).toBe('ru');
+    await en.init();
+    expect(en.locale).toBe('en');
+    expect(en.language).toBe('en-US');
+    expect(en.status.language).toBe('en-US');
+
+    const english = new FakeBridge();
+    english.platform.language = 'en';
+    const enAdapter = setup(english).adapter;
+    await enAdapter.init();
+    expect(enAdapter.locale).toBe('en');
+
+    const russian = new FakeBridge();
+    russian.platform.language = 'ru-RU';
+    const ruAdapter = setup(russian).adapter;
+    await ruAdapter.init();
+    expect(ruAdapter.locale).toBe('ru');
+
+    const ukrainian = new FakeBridge();
+    ukrainian.platform.language = 'uk';
+    const ukAdapter = setup(ukrainian).adapter;
+    await ukAdapter.init();
+    expect(ukAdapter.locale).toBe('ru');
+
+    const unsupported = new FakeBridge();
+    unsupported.platform.language = 'de-DE';
+    const deAdapter = setup(unsupported).adapter;
+    await deAdapter.init();
+    expect(deAdapter.locale).toBe('ru');
+  });
+
+  it('keeps init resilient and defaults locale to ru when the host language is missing, empty or throws', async () => {
+    const missing = new FakeBridge();
+    Object.defineProperty(missing.platform, 'language', { value: undefined, configurable: true });
+    const missingAdapter = setup(missing).adapter;
+    await expect(missingAdapter.init()).resolves.toBeUndefined();
+    expect(missingAdapter.locale).toBe('ru');
+    expect(missingAdapter.language).toBe('unknown');
+    expect(missingAdapter.status.phase).toBe('ready');
+
+    const empty = new FakeBridge();
+    empty.platform.language = '   ';
+    const emptyAdapter = setup(empty).adapter;
+    await expect(emptyAdapter.init()).resolves.toBeUndefined();
+    expect(emptyAdapter.locale).toBe('ru');
+    expect(emptyAdapter.language).toBe('unknown');
+
+    const throwing = new FakeBridge();
+    Object.defineProperty(throwing.platform, 'language', {
+      configurable: true,
+      get(): string {
+        throw new Error('language blocked');
+      },
+    });
+    const throwingAdapter = setup(throwing).adapter;
+    await expect(throwingAdapter.init()).resolves.toBeUndefined();
+    expect(throwingAdapter.locale).toBe('ru');
+    expect(throwingAdapter.language).toBe('unknown');
+    expect(throwingAdapter.status.phase).toBe('ready');
+    expect(throwingAdapter.storage.getItem(CAREER_PROFILE_KEY)).toBeNull();
+    expect(throwing.storage.getCalls).toHaveLength(1);
   });
 
   it('keeps the production default export inert until init and fails clearly without a runtime', async () => {

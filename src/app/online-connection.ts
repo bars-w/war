@@ -6,6 +6,7 @@
  * Priority: our own reconnect cycle always wins over a disconnected peer.
  */
 import type { OnlineMatchState } from '../features/online/online-match-client';
+import { getLocale, t, type Locale } from '../i18n';
 
 export type OnlineMatchConnectionNotice =
   | {
@@ -70,13 +71,17 @@ export function connectionNoticeFromState(
   return { kind: 'peer_reconnecting', playerIds: [...disconnected].sort() };
 }
 
-/** Safe Russian status text for the in-match network banner. */
-export function formatOnlineConnectionNotice(notice: OnlineMatchConnectionNotice): string {
+/** Safe localized status text for the in-match network banner (active locale by default). */
+export function formatOnlineConnectionNotice(
+  notice: OnlineMatchConnectionNotice,
+  locale: Locale = getLocale(),
+): string {
   if (notice.kind === 'self_reconnecting') {
-    const base = 'Связь потеряна. Переподключаемся…';
-    return notice.attempt > 0 ? `${base} Попытка ${notice.attempt}` : base;
+    return notice.attempt > 0
+      ? t('online.connection.selfReconnectingAttempt', { attempt: notice.attempt }, locale)
+      : t('online.connection.selfReconnecting', undefined, locale);
   }
-  return 'Соперник переподключается…';
+  return t('online.connection.peerReconnecting', undefined, locale);
 }
 
 export function sameConnectionNotice(

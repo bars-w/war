@@ -50,6 +50,7 @@ import type { AndroidAdsNative } from '../platform/android/sector07-ads-native';
 import { CommerceController, DEFAULT_INTERSTITIAL_COOLDOWN_MS } from './commerce-controller';
 import type { CommerceCreateOptions, CreateWarCommerce, WarCommerce } from './commerce-types';
 import type { CommerceConsentState, CommerceConsentView, CommerceView } from '../ui/components/ui.types';
+import { t, translate, type MessageKey } from '../i18n';
 
 export const ANDROID_REWARDED_AD_ENV = 'VITE_ANDROID_REWARDED_AD_UNIT_ID';
 export const ANDROID_INTERSTITIAL_AD_ENV = 'VITE_ANDROID_INTERSTITIAL_AD_UNIT_ID';
@@ -93,12 +94,19 @@ type EffectiveConsent = AdsConsentState | 'error';
 
 const MAX_AD_UNIT_ID_LENGTH = 256;
 
-export const ANDROID_CONSENT_STORAGE_READ_ERROR =
-  'Не удалось прочитать настройки согласия. Реклама отключена.';
-export const ANDROID_CONSENT_STORAGE_UNAVAILABLE_ERROR = 'Хранилище настроек недоступно. Реклама отключена.';
-export const ANDROID_CONSENT_WRITE_GRANT_ERROR = 'Не удалось сохранить согласие. Реклама не включена.';
-export const ANDROID_CONSENT_WRITE_DENY_ERROR = 'Не удалось сохранить отказ. Реклама отключена.';
-export const ANDROID_CONSENT_WRITE_REJECTED_ERROR = 'Не удалось сохранить согласие. Реклама отключена.';
+/**
+ * Fixed consent-error messages in the Russian source locale, kept as exported
+ * references for existing consumers/tests. Runtime UI resolves the same keys
+ * through `t()` in the active locale (see `consentView`).
+ */
+export const ANDROID_CONSENT_STORAGE_READ_ERROR = translate('ru', 'commerce.consent.error.read');
+export const ANDROID_CONSENT_STORAGE_UNAVAILABLE_ERROR = translate(
+  'ru',
+  'commerce.consent.error.unavailable',
+);
+export const ANDROID_CONSENT_WRITE_GRANT_ERROR = translate('ru', 'commerce.consent.error.writeGrant');
+export const ANDROID_CONSENT_WRITE_DENY_ERROR = translate('ru', 'commerce.consent.error.writeDeny');
+export const ANDROID_CONSENT_WRITE_REJECTED_ERROR = translate('ru', 'commerce.consent.error.writeRejected');
 
 function hasControlCharacters(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -214,7 +222,7 @@ export function createAndroidCommerce(
   let consentLoaded = false;
   let effectiveConsent: EffectiveConsent = 'unset';
   let promptOpen = false;
-  let consentError: string | null = null;
+  let consentErrorKey: MessageKey | null = null;
   let startPromise: Promise<void> | null = null;
   let initInFlight: Promise<void> | null = null;
   const listeners = new Set<() => void>();
@@ -263,22 +271,22 @@ export function createAndroidCommerce(
     promptOpen = false;
     if (!adsConfigured) {
       effectiveConsent = 'unset';
-      consentError = null;
+      consentErrorKey = null;
       return;
     }
     if (consentStore === null) {
       effectiveConsent = 'error';
-      consentError = ANDROID_CONSENT_STORAGE_UNAVAILABLE_ERROR;
+      consentErrorKey = 'commerce.consent.error.unavailable';
       return;
     }
     try {
       effectiveConsent = consentStore.read();
-      consentError = null;
+      consentErrorKey = null;
     } catch {
       // Fail closed: unreadable storage is never treated as consent and the
       // raw exception text never reaches the UI.
       effectiveConsent = 'error';
-      consentError = ANDROID_CONSENT_STORAGE_READ_ERROR;
+      consentErrorKey = 'commerce.consent.error.read';
     }
   }
 
@@ -333,13 +341,13 @@ export function createAndroidCommerce(
     if (effectiveConsent === 'granted') {
       effectiveConsent = 'error';
       promptOpen = false;
-      consentError = ANDROID_CONSENT_WRITE_REJECTED_ERROR;
+      consentErrorKey = 'commerce.consent.error.writeRejected';
       revokeNative();
       if (started) emit();
       return;
     }
     if (effectiveConsent === 'denied') {
-      consentError = ANDROID_CONSENT_WRITE_DENY_ERROR;
+      consentErrorKey = 'commerce.consent.error.writeDeny';
       if (started) emit();
     }
   }
@@ -373,7 +381,7 @@ export function createAndroidCommerce(
     if (decision !== 'granted' && decision !== 'denied') return;
     consentLoaded = true;
     if (consentStore === null) {
-      consentError = ANDROID_CONSENT_STORAGE_UNAVAILABLE_ERROR;
+      consentErrorKey = 'commerce.consent.error.unavailable';
       if (started) emit();
       return;
     }
@@ -381,13 +389,13 @@ export function createAndroidCommerce(
       try {
         consentStore.write('granted');
       } catch {
-        consentError = ANDROID_CONSENT_WRITE_GRANT_ERROR;
+        consentErrorKey = 'commerce.consent.error.writeGrant';
         if (started) emit();
         return;
       }
       effectiveConsent = 'granted';
       promptOpen = false;
-      consentError = null;
+      consentErrorKey = null;
       if (!started) {
         void start();
         return;
@@ -406,7 +414,7 @@ export function createAndroidCommerce(
     }
     effectiveConsent = 'denied';
     promptOpen = false;
-    consentError = writeFailed ? ANDROID_CONSENT_WRITE_DENY_ERROR : null;
+    consentErrorKey = writeFailed ? 'commerce.consent.error.writeDeny' : null;
     revokeNative();
     if (!started) {
       void start();
@@ -418,7 +426,7 @@ export function createAndroidCommerce(
   function changeConsent(): void {
     if (disposed || !started || !adsConfigured) return;
     promptOpen = true;
-    consentError = null;
+    consentErrorKey = null;
     emit();
   }
 
@@ -429,7 +437,7 @@ export function createAndroidCommerce(
     } else {
       state = 'prompt';
     }
-    return { state, error: consentError };
+    return { state, error: consentErrorKey === null ? null : t(consentErrorKey) };
   }
 
   function view(): CommerceView {

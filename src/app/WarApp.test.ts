@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResourceProgress } from '../assets/ResourceManager';
 import type { AudioSuppressionReason, PlayOptions } from '../audio/audio.types';
 import { Rng } from '../core/Rng';
@@ -33,6 +33,7 @@ import type {
 } from './WarApp.types';
 import type { CommerceCreateOptions, WarCommerce } from './commerce-types';
 import type { HangarCommerce } from '../ui/components/ui.types';
+import { getLocale, resetLocale } from '../i18n';
 
 interface ResourceCall {
   readonly group: string;
@@ -86,6 +87,8 @@ interface HarnessOptions {
   readonly commerce?: WarAppDeps['commerce'];
   readonly audioState?: WebPlatformAudioState;
   readonly legacyAudio?: boolean;
+  /** Host locale tag reported by the fake platform (omitted = legacy fake). */
+  readonly locale?: string;
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -121,6 +124,7 @@ function createHarness(options: HarnessOptions = {}) {
       onChange(): void {},
     },
     ...(options.audioState ? { audioState: options.audioState } : {}),
+    ...(options.locale !== undefined ? { locale: options.locale } : {}),
   };
 
   // --- audio ------------------------------------------------------------
@@ -662,6 +666,10 @@ function emptyCommerceUi(): HangarCommerce {
 }
 
 describe('WarApp', () => {
+  afterEach(() => {
+    resetLocale();
+  });
+
   it('boots with injected clock/RNG, loads the preview once per asset key and starts the loop once', async () => {
     const h = createHarness({ seeds: [101, 202, 303], now: 777_000 });
     await h.app.init();
@@ -1442,5 +1450,29 @@ describe('WarApp', () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it('reads platform.locale only after init, normalizes it and uses it for app-owned UI strings', async () => {
+    const h = createHarness({ locale: 'en-US' });
+    expect(getLocale()).toBe('ru');
+    await h.app.init();
+    expect(getLocale()).toBe('en');
+    h.hangarDeps().onPreview();
+    await h.flush();
+    expect(h.loadingCalls.shown).toEqual(['Preparing the hangar']);
+    h.app.dispose();
+
+    const unsupported = createHarness({ locale: 'de-DE' });
+    await unsupported.app.init();
+    expect(getLocale()).toBe('ru');
+    unsupported.hangarDeps().onPreview();
+    await unsupported.flush();
+    expect(unsupported.loadingCalls.shown).toEqual(['Подготовка ангара']);
+    unsupported.app.dispose();
+
+    const legacy = createHarness();
+    await legacy.app.init();
+    expect(getLocale()).toBe('ru');
+    legacy.app.dispose();
   });
 });

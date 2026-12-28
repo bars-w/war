@@ -285,6 +285,38 @@ describe('VK platform adapter bootstrap', () => {
     expect(adapter.language).toBeNull();
     expect(adapter.vkPlatform).toBeNull();
   });
+
+  it('exposes normalized locale from vk_language with safe ru defaults and no extra VK call', async () => {
+    vi.stubGlobal('location', {
+      search: '?vk_platform=desktop_web&vk_language=en&sign=private-sign',
+    });
+    const english = new FakeVkBridge();
+    const enSetup = setup(english);
+    expect(enSetup.adapter.locale).toBe('ru');
+    await enSetup.adapter.init();
+    expect(enSetup.adapter.locale).toBe('en');
+    expect(enSetup.adapter.language).toBe('en');
+    expect(methods(english)).toEqual(['VKWebAppInit', 'VKWebAppStorageGet']);
+    expect(methods(english)).not.toContain('VKWebAppGetLaunchParams');
+    expect(english.getCalls).toHaveLength(1);
+
+    vi.stubGlobal('location', { search: '?vk_language=uk&sign=private-sign' });
+    const ukrainian = new FakeVkBridge();
+    const ukAdapter = setup(ukrainian).adapter;
+    await ukAdapter.init();
+    expect(ukAdapter.language).toBe('uk');
+    expect(ukAdapter.locale).toBe('ru');
+
+    vi.stubGlobal('location', { search: '' });
+    const missing = new FakeVkBridge();
+    const missingAdapter = setup(missing).adapter;
+    expect(missingAdapter.locale).toBe('ru');
+    await missingAdapter.init();
+    expect(missingAdapter.language).toBeNull();
+    expect(missingAdapter.locale).toBe('ru');
+    expect(methods(missing)).toEqual(['VKWebAppInit', 'VKWebAppStorageGet']);
+    expect(methods(missing)).not.toContain('VKWebAppGetLaunchParams');
+  });
 });
 
 describe('VK ready, pause and fullscreen', () => {

@@ -83,15 +83,19 @@ import type {
   OnlinePlaybackLike,
   OnlineSnapshotWaitResult,
 } from './online-types';
+import { t } from '../i18n';
+import { playgamaT, translatePlaygama } from '../i18n/playgama-catalog';
 
 export const PLAYGAMA_SNAPSHOT_TIMEOUT_MS = 5000;
 export const PLAYGAMA_DEFAULT_INPUT_INTERVAL_MS = 1000 / 30;
-export const PLAYGAMA_UNAVAILABLE_MESSAGE =
-  'Сетевое лобби Playgama недоступно (нет подключения/токена). Одиночная игра и карьера работают как обычно.';
-export const PLAYGAMA_RATING_UNAVAILABLE_MESSAGE =
-  'Рейтинг Playgama недоступен: не удалось прочитать сохранённый рейтинг. Дуэль доступна только как дружеская — без рейтинга и без записи в таблицу.';
-export const PLAYGAMA_RATING_LABEL = 'Рейтинг Playgama';
-export const PLAYGAMA_LEADERBOARD_LABEL = 'Таблица Playgama · Дуэль';
+export const PLAYGAMA_UNAVAILABLE_MESSAGE = translatePlaygama('ru', 'online.notice.playgamaUnavailable');
+export const PLAYGAMA_RATING_UNAVAILABLE_MESSAGE = translatePlaygama(
+  'ru',
+  'online.notice.playgamaRatingUnavailable',
+);
+/** Russian reference strings retained for existing consumers; runtime UI uses `t()`. */
+export const PLAYGAMA_RATING_LABEL = translatePlaygama('ru', 'online.notice.playgamaRatingLabel');
+export const PLAYGAMA_LEADERBOARD_LABEL = translatePlaygama('ru', 'online.notice.playgamaLeaderboardLabel');
 
 export type PlaygamaMatchRatingResult = PlaygamaCompleteMatchResult | PlaygamaForfeitMatchResult;
 
@@ -174,38 +178,37 @@ function abortNotice(reason: PlaygamaRoomAbortReason | null): OnlineNoticeView {
     case 'host_migration_unsupported':
       return {
         code: 'host_migration_unsupported',
-        message:
-          'Хост покинул матч. Продолжение боя в этой версии невозможно: результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.hostMigrationUnsupported'),
       };
     case 'participant_left':
       return {
         code: 'participant_left',
-        message: 'Матч прерван: игрок покинул комнату. Результат и рейтинг не начислены.',
+        message: t('online.notice.matchAbortedPlayerLeft'),
       };
     case 'transport_lost':
       return {
         code: 'transport_lost',
-        message: 'Связь с сетевым лобби Playgama потеряна. Результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.playgamaTransportLost'),
       };
     case 'room_closed':
       return {
         code: 'room_closed',
-        message: 'Комната Playgama закрыта. Результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.playgamaRoomClosed'),
       };
     case 'local_forfeit':
       return {
         code: 'forfeit',
-        message: 'Матч завершён досрочно. Результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.playgamaForfeit'),
       };
     case 'local_left':
       return {
         code: 'match_cancelled',
-        message: 'Матч прерван. Результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.playgamaAborted'),
       };
     default:
       return {
         code: 'playgama_aborted',
-        message: 'Матч прерван. Результат и рейтинг не начислены.',
+        message: playgamaT('online.notice.playgamaAborted'),
       };
   }
 }
@@ -217,50 +220,49 @@ export function noticeFromPlaygamaError(error: unknown): OnlineNoticeView {
       case 'not_supported':
       case 'not_initialized':
       case 'sdk_unavailable':
-        return { code: 'playgama_unavailable', message: PLAYGAMA_UNAVAILABLE_MESSAGE };
+        return { code: 'playgama_unavailable', message: playgamaT('online.notice.playgamaUnavailable') };
       case 'already_in_room':
         return {
           code: 'playgama_already_in_room',
-          message: 'Вы уже находитесь в комнате Playgama. Закройте прошлую комнату и повторите попытку.',
+          message: playgamaT('online.notice.playgamaAlreadyInRoom'),
         };
       case 'not_in_room':
         return {
           code: 'playgama_not_in_room',
-          message: 'Вы больше не находитесь в комнате Playgama. Начните поиск заново.',
+          message: playgamaT('online.notice.playgamaNotInRoom'),
         };
       case 'room_not_found':
         return {
           code: 'playgama_room_not_found',
-          message: 'Комната Playgama не найдена. Начните поиск заново.',
+          message: playgamaT('online.notice.playgamaRoomNotFound'),
         };
       case 'room_full':
-        return { code: 'playgama_room_full', message: 'Комната Playgama уже заполнена. Попробуйте ещё раз.' };
+        return { code: 'playgama_room_full', message: playgamaT('online.notice.playgamaRoomFull') };
       case 'room_closed':
         return {
           code: 'playgama_room_closed',
-          message: 'Комната Playgama закрыта для новых игроков. Начните поиск заново.',
+          message: playgamaT('online.notice.playgamaRoomClosedNew'),
         };
       case 'connection_failed':
         return {
           code: 'playgama_connection_failed',
-          message:
-            'Не удалось подключиться к сетевому лобби Playgama. Проверьте подключение и повторите попытку.',
+          message: playgamaT('online.notice.playgamaConnectFailed'),
         };
       case 'invalid_request':
       case 'invalid_response':
         return {
           code: 'playgama_invalid_response',
-          message: 'Сетевое лобби Playgama вернуло некорректный ответ. Повторите попытку.',
+          message: playgamaT('online.notice.playgamaInvalidResponse'),
         };
       case 'disposed':
         return {
           code: 'playgama_session_closed',
-          message: 'Сетевая сессия Playgama была закрыта. Повторите поиск.',
+          message: playgamaT('online.notice.playgamaSessionClosed'),
         };
       default:
         return {
           code: 'playgama_connection_failed',
-          message: 'Не удалось выполнить действие в сетевом лобби Playgama. Повторите попытку.',
+          message: playgamaT('online.notice.playgamaActionFailed'),
         };
     }
   }
@@ -269,32 +271,32 @@ export function noticeFromPlaygamaError(error: unknown): OnlineNoticeView {
       case 'session_closed':
         return {
           code: 'playgama_session_closed',
-          message: 'Сетевая сессия Playgama была закрыта. Повторите поиск.',
+          message: playgamaT('online.notice.playgamaSessionClosed'),
         };
       case 'not_host':
-        return { code: 'not_host', message: 'Это действие доступно только хосту комнаты.' };
+        return { code: 'not_host', message: playgamaT('online.notice.playgamaNotHost') };
       case 'not_active':
-        return { code: 'match_not_active', message: 'Матч уже не активен. Начните поиск заново.' };
+        return { code: 'match_not_active', message: playgamaT('online.notice.playgamaNotActive') };
       case 'invalid_state':
         return {
           code: 'playgama_invalid_state',
-          message: 'Комната Playgama уже изменила состояние. Повторите действие.',
+          message: playgamaT('online.notice.playgamaInvalidState'),
         };
       case 'invalid_argument':
         return {
           code: 'playgama_invalid_request',
-          message: 'Некорректные параметры сетевого боя. Повторите попытку.',
+          message: playgamaT('online.notice.playgamaInvalidRequest'),
         };
       default:
         return {
           code: 'playgama_session_error',
-          message: 'Не удалось выполнить действие в сетевом лобби Playgama. Повторите попытку.',
+          message: playgamaT('online.notice.playgamaActionFailed'),
         };
     }
   }
   return {
     code: 'playgama_error',
-    message: 'Не удалось выполнить действие в сетевом лобби Playgama. Повторите попытку.',
+    message: playgamaT('online.notice.playgamaActionFailed'),
   };
 }
 
@@ -414,8 +416,8 @@ function playgamaRatingView(
       tierName: null,
       note:
         mode === 'siege'
-          ? 'За совместную осаду рейтинг Playgama не начисляется.'
-          : 'Дружеский бой без рейтинга: рейтинг Playgama не начислялся.',
+          ? playgamaT('online.rating.note.playgamaSiege')
+          : playgamaT('online.rating.note.friendly'),
     };
   }
   if (result === null) {
@@ -425,7 +427,7 @@ function playgamaRatingView(
       ratingBefore: context.currentRating,
       ratingAfter: context.currentRating,
       tierName: null,
-      note: 'Рейтинг за этот матч не начислен: не удалось подтвердить старт рейтингового матча.',
+      note: playgamaT('online.rating.note.ratingNotStarted'),
     };
   }
   switch (result.status) {
@@ -436,10 +438,7 @@ function playgamaRatingView(
         ratingBefore: result.newRating - result.delta,
         ratingAfter: result.newRating,
         tierName: null,
-        note:
-          result.leaderboard === 'unavailable'
-            ? 'Публичная таблица Playgama недоступна; личный рейтинг обновлён.'
-            : null,
+        note: result.leaderboard === 'unavailable' ? playgamaT('online.rating.note.publicUnavailable') : null,
       };
     case 'leaderboard-failed':
       return {
@@ -448,7 +447,7 @@ function playgamaRatingView(
         ratingBefore: result.newRating - result.delta,
         ratingAfter: result.newRating,
         tierName: null,
-        note: 'Личный рейтинг обновлён, но публикация в таблицу Playgama не удалась.',
+        note: playgamaT('online.rating.note.leaderboardFailed'),
       };
     case 'duplicate':
       return {
@@ -457,7 +456,7 @@ function playgamaRatingView(
         ratingBefore: null,
         ratingAfter: result.snapshot.rating,
         tierName: null,
-        note: 'Результат этого матча уже был учтён ранее.',
+        note: playgamaT('online.rating.note.duplicate'),
       };
     case 'storage-failed':
       return {
@@ -466,7 +465,7 @@ function playgamaRatingView(
         ratingBefore: result.snapshot.rating,
         ratingAfter: result.snapshot.rating,
         tierName: null,
-        note: 'Рейтинг не изменён: не удалось сохранить результат в хранилище Playgama.',
+        note: playgamaT('online.rating.note.storageFailed'),
       };
     case 'rejected':
       return {
@@ -475,7 +474,7 @@ function playgamaRatingView(
         ratingBefore: result.snapshot.rating,
         ratingAfter: result.snapshot.rating,
         tierName: null,
-        note: 'Рейтинг не изменён: предложение рейтинга отклонено проверкой.',
+        note: playgamaT('online.rating.note.rejected'),
       };
   }
 }
@@ -497,30 +496,27 @@ export function buildPlaygamaResultView(
   let title: string;
   let detail: string;
   if (outcome === 'annulled') {
-    title = 'Матч аннулирован';
-    detail = 'Результат матча аннулирован: рейтинг не изменён.';
+    title = t('online.result.title.annulled');
+    detail = playgamaT('online.result.playgama.annulled');
   } else if (outcome === 'draw') {
-    title = 'Ничья';
-    detail =
-      mode === 'duel'
-        ? 'Счёт равный — победитель не определён.'
-        : 'Осада завершилась вничью: команда не смогла прорваться к ядру.';
+    title = t('online.result.title.draw');
+    detail = mode === 'duel' ? t('online.result.detail.draw.duel') : t('online.result.detail.draw.siege');
   } else if (outcome === 'victory') {
-    title = 'Победа';
+    title = t('online.result.title.victory');
     detail =
       mode === 'siege'
-        ? 'Осада отбита: команда удержала рубеж.'
+        ? t('online.result.detail.victory.siege')
         : end.reason === 'forfeit'
-          ? 'Соперник покинул матч — победа присуждена вам.'
-          : 'Вы победили соперника.';
+          ? t('online.result.detail.victory.duelForfeit')
+          : t('online.result.detail.victory.duel');
   } else {
-    title = 'Поражение';
+    title = t('online.result.title.defeat');
     detail =
       mode === 'siege'
-        ? 'Осада провалена: враг прорвался к ядру.'
+        ? t('online.result.detail.defeat.siege')
         : end.reason === 'forfeit'
-          ? 'Матч завершён досрочно: поражение засчитано.'
-          : 'Соперник оказался сильнее.';
+          ? playgamaT('online.result.playgama.defeatForfeit')
+          : t('online.result.detail.defeat.duel');
   }
 
   const ownIndex = mode === 'duel' && ownSide === 'B' ? 1 : 0;
@@ -535,7 +531,7 @@ export function buildPlaygamaResultView(
     ownScore: end.score[ownIndex] ?? null,
     opponentScore: end.score[1 - ownIndex] ?? null,
     rating: playgamaRatingView(mode, ratingResult, context),
-    ratingLabel: PLAYGAMA_RATING_LABEL,
+    ratingLabel: playgamaT('online.notice.playgamaRatingLabel'),
   };
 }
 
@@ -792,11 +788,14 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     const ratingFailed = this.ratingNotice !== null;
     const error: OnlineNoticeView | null =
       phase === 'unavailable'
-        ? (this.portUnavailable ?? { code: 'playgama_unavailable', message: PLAYGAMA_UNAVAILABLE_MESSAGE })
+        ? (this.portUnavailable ?? {
+            code: 'playgama_unavailable',
+            message: playgamaT('online.notice.playgamaUnavailable'),
+          })
         : phase === 'error'
           ? (this.notice ?? {
               code: 'playgama_error',
-              message: 'Не удалось выполнить действие. Повторите попытку.',
+              message: t('online.notice.actionFailed'),
             })
           : phase === 'result'
             ? null
@@ -865,7 +864,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     if (record !== null && !record.terminalNotified) {
       this.emitTerminal(record, {
         kind: 'aborted',
-        notice: { code: 'match_cancelled', message: 'Матч отменён.' },
+        notice: { code: 'match_cancelled', message: t('online.notice.matchCancelled') },
       });
     }
   }
@@ -1143,7 +1142,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       this.portUnavailable =
         error instanceof PlaygamaMultiplayerError
           ? noticeFromPlaygamaError(error)
-          : { code: 'playgama_unavailable', message: PLAYGAMA_UNAVAILABLE_MESSAGE };
+          : { code: 'playgama_unavailable', message: playgamaT('online.notice.playgamaUnavailable') };
       this.phase = 'unavailable';
       this.initialized = true;
       this.notify();
@@ -1152,7 +1151,10 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     if (this.disposed) return;
     this.port = port;
     if (!port.isSupported) {
-      this.portUnavailable = { code: 'playgama_unavailable', message: PLAYGAMA_UNAVAILABLE_MESSAGE };
+      this.portUnavailable = {
+        code: 'playgama_unavailable',
+        message: playgamaT('online.notice.playgamaUnavailable'),
+      };
       this.phase = 'unavailable';
       this.initialized = true;
       this.notify();
@@ -1184,7 +1186,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       this.ratingSession = null;
       this.ratingNotice = {
         code: 'playgama_rating_unavailable',
-        message: PLAYGAMA_RATING_UNAVAILABLE_MESSAGE,
+        message: playgamaT('online.notice.playgamaRatingUnavailable'),
       };
     }
     this.initialized = true;
@@ -1220,7 +1222,11 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       return lobby.players.map((player, index) => ({
         playerId: player.playerId,
         label:
-          player.playerId === selfId ? 'Вы' : player.name.length > 0 ? player.name : 'Игрок ' + (index + 1),
+          player.playerId === selfId
+            ? t('common.you')
+            : player.name.length > 0
+              ? player.name
+              : t('common.player', { number: index + 1 }),
         ready: player.ready,
         leader: player.playerId === lobby.hostId,
         self: player.playerId === selfId,
@@ -1231,7 +1237,12 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       if (start !== null) {
         return start.seats.map((seat, index) => ({
           playerId: seat.playerId,
-          label: seat.playerId === selfId ? 'Вы' : seat.name.length > 0 ? seat.name : 'Игрок ' + (index + 1),
+          label:
+            seat.playerId === selfId
+              ? t('common.you')
+              : seat.name.length > 0
+                ? seat.name
+                : t('common.player', { number: index + 1 }),
           ready: true,
           leader: index === 0,
           self: seat.playerId === selfId,
@@ -1243,7 +1254,12 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     const players: readonly PlaygamaRoomPlayer[] = port.players;
     return players.map((player, index) => ({
       playerId: player.id,
-      label: player.id === selfId ? 'Вы' : player.name.length > 0 ? player.name : 'Игрок ' + (index + 1),
+      label:
+        player.id === selfId
+          ? t('common.you')
+          : player.name.length > 0
+            ? player.name
+            : t('common.player', { number: index + 1 }),
       ready: player.properties.ready === true,
       leader: player.isHost,
       self: player.id === selfId,
@@ -1256,7 +1272,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     let table: OnlineProfileView['leaderboard'] = null;
     if (leaderboard !== null && leaderboard.visible) {
       table = {
-        label: PLAYGAMA_LEADERBOARD_LABEL,
+        label: playgamaT('online.notice.playgamaLeaderboardLabel'),
         entries: leaderboard.entries.map((entry) => ({
           rank: entry.rank,
           name: entry.name,
@@ -1268,12 +1284,12 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     if (snapshot === null && this.ratingNotice === null) return null;
     const note =
       this.ratingNotice !== null
-        ? 'Рейтинг недоступен: дуэли идут как дружеские, без начисления рейтинга.'
+        ? playgamaT('online.rating.note.unavailable')
         : this.mode === 'siege'
-          ? 'Осада — без рейтинга.'
+          ? playgamaT('online.rating.note.siegeUnrated')
           : null;
     return {
-      label: PLAYGAMA_RATING_LABEL,
+      label: playgamaT('online.notice.playgamaRatingLabel'),
       rating: snapshot?.rating ?? null,
       matchesPlayed: snapshot?.matchesPlayed ?? null,
       note,
@@ -1289,65 +1305,67 @@ export class PlaygamaOnlineDriver implements HangarOnline {
   ): string {
     switch (phase) {
       case 'unavailable':
-        return 'Сетевое лобби Playgama недоступно';
+        return playgamaT('online.status.playgamaUnavailable');
       case 'preparing':
-        return 'Подготовка сетевого лобби…';
+        return playgamaT('online.status.playgamaPreparing');
       case 'ready':
         return this.ratingNotice !== null
-          ? 'Рейтинг недоступен · доступны дружеские дуэли'
-          : 'Готово к поиску';
+          ? playgamaT('online.status.playgamaRatingUnavailable')
+          : t('online.status.ready');
       case 'searching':
-        return 'Поиск комнаты в Playgama…';
+        return playgamaT('online.status.playgamaSearching');
       case 'waiting': {
-        if (!selfReady) return 'Вы в комнате. Нажмите «Готов», когда будете готовы.';
+        if (!selfReady) return t('online.status.selfNotReady');
         if (this.mode === 'siege' && this.session?.isHost === true) {
           return canStart
-            ? 'Вы готовы. Нажмите «Начать осаду», когда будете готовы.'
-            : 'Вы готовы. Ожидаем остальных игроков…';
+            ? playgamaT('online.status.playgamaHostReady')
+            : t('online.status.selfReadyWaiting');
         }
-        if (this.mode === 'duel') return 'Вы готовы. Ожидаем соперника…';
-        return 'Вы готовы. Ожидаем хоста…';
+        if (this.mode === 'duel') return playgamaT('online.status.playgamaWaitingOpponent');
+        return playgamaT('online.status.playgamaWaitingHost');
       }
       case 'starting':
-        return 'Все готовы. Матч запускается…';
+        return t('online.status.allReadyStarting');
       case 'syncing':
-        return lobby !== null ? 'Синхронизация боя…' : 'Синхронизация боя с хостом…';
+        return lobby !== null
+          ? playgamaT('online.status.playgamaSyncing')
+          : playgamaT('online.status.playgamaSyncingHost');
       case 'playing':
-        return 'Бой идёт через Playgama.';
+        return playgamaT('online.status.playgamaPlaying');
       case 'result':
-        return 'Матч завершён.';
+        return t('online.status.matchFinished');
       case 'error':
-        return 'Не удалось выполнить действие';
+        return t('online.status.actionFailed');
     }
   }
 
   private leadText(phase: OnlinePhase, ratingFailed: boolean): string {
     switch (phase) {
       case 'preparing':
-        return 'Проверяем доступность сетевого лобби Playgama и личного рейтинга…';
+        return playgamaT('online.lead.playgamaPreparing');
       case 'unavailable':
-        return 'Сетевое лобби Playgama недоступно в этой среде. Одиночная игра и карьера работают как обычно.';
+        return playgamaT('online.lead.playgamaUnavailable');
       case 'ready':
         return ratingFailed
-          ? 'Рейтинг Playgama недоступен. Доступны только дружеские дуэли без рейтинга и совместная осада.'
-          : 'Выберите режим и начните поиск. Дуэль 1×1 — рейтинговый поединок Playgama; совместная осада — кооператив до четырёх операторов.';
+          ? playgamaT('online.lead.playgamaRatingUnavailable')
+          : playgamaT('online.lead.playgamaReady');
       case 'searching':
-        return 'Подбираем комнату через Playgama. Поиск можно отменить в любой момент.';
+        return playgamaT('online.lead.playgamaSearching');
       case 'waiting':
-        if (this.mode === 'duel') return 'Дуэль начнётся автоматически, когда оба игрока будут готовы.';
+        if (this.mode === 'duel') return playgamaT('online.lead.playgamaWaitingDuel');
         return this.session?.isHost === true
-          ? 'Осада: отметьте готовность и нажмите «Начать осаду». Свободные места займут боты.'
-          : 'Осада: отметьте готовность. Хост начнёт бой, когда будет готов.';
+          ? playgamaT('online.lead.playgamaWaitingSiegeHost')
+          : playgamaT('online.lead.playgamaWaitingSiegeGuest');
       case 'starting':
-        return 'Хост запускает бой через Playgama…';
+        return playgamaT('online.lead.playgamaStarting');
       case 'syncing':
-        return 'Загружаем боевые ресурсы и ждём первый снимок боя от хоста.';
+        return playgamaT('online.lead.playgamaSyncing');
       case 'playing':
-        return 'Бой идёт. Ввод отправляется хосту через Playgama.';
+        return playgamaT('online.lead.playgamaPlaying');
       case 'result':
-        return 'Результат боя получен от Playgama.';
+        return playgamaT('online.lead.playgamaResult');
       case 'error':
-        return 'Матч не запущен. Можно повторить поиск; офлайн-режимы доступны как обычно.';
+        return playgamaT('online.lead.playgamaError');
     }
   }
 
@@ -1376,7 +1394,10 @@ export class PlaygamaOnlineDriver implements HangarOnline {
     const port = this.port;
     if (port === null || !port.isSupported) {
       this.phase = 'unavailable';
-      this.portUnavailable = { code: 'playgama_unavailable', message: PLAYGAMA_UNAVAILABLE_MESSAGE };
+      this.portUnavailable = {
+        code: 'playgama_unavailable',
+        message: playgamaT('online.notice.playgamaUnavailable'),
+      };
       this.notify();
       return;
     }
@@ -1495,7 +1516,10 @@ export class PlaygamaOnlineDriver implements HangarOnline {
           session.abortReason === 'room_closed' ||
           session.abortReason === 'host_migration_unsupported'
             ? abortNotice(session.abortReason)
-            : { code: 'playgama_room_closed', message: 'Комната Playgama закрыта. Начните поиск заново.' };
+            : {
+                code: 'playgama_room_closed',
+                message: playgamaT('online.notice.playgamaRoomClosedRetry'),
+              };
         this.failSession(session, notice);
         break;
       }
@@ -1534,7 +1558,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       console.error(error);
       this.failSession(session, {
         code: 'playback_failed',
-        message: 'Не удалось инициализировать бой. Повторите поиск.',
+        message: playgamaT('online.notice.playgamaPlaybackFailed'),
       });
       return;
     }
@@ -1565,7 +1589,7 @@ export class PlaygamaOnlineDriver implements HangarOnline {
       this.safeDisposePlayback(record);
       this.failSession(session, {
         code: 'match_start_failed',
-        message: 'Не удалось начать сетевой бой. Повторите поиск.',
+        message: playgamaT('online.notice.playgamaMatchStartFailed'),
       });
     }
   }
@@ -1735,28 +1759,27 @@ function noticeFromHostStart(
 ): OnlineNoticeView {
   switch (reason) {
     case 'not_host':
-      return { code: 'not_host', message: 'Начать осаду может только хост комнаты.' };
+      return { code: 'not_host', message: playgamaT('online.notice.hostNotHost') };
     case 'not_lobby':
-      return { code: 'not_lobby', message: 'Комната уже не находится в лобби.' };
+      return { code: 'not_lobby', message: playgamaT('online.notice.hostNotLobby') };
     case 'not_ready':
-      return { code: 'not_ready', message: 'Сначала подтвердите готовность.' };
+      return { code: 'not_ready', message: playgamaT('online.notice.hostNotReady') };
     case 'not_enough_players':
-      return { code: 'not_enough_players', message: 'Для старта осады нужен хотя бы один готовый игрок.' };
+      return { code: 'not_enough_players', message: playgamaT('online.notice.hostNotEnoughPlayers') };
     case 'missing_opponent_rating':
       return {
         code: 'missing_opponent_rating',
-        message: 'Соперник ещё не передал свой рейтинг. Повторите попытку.',
+        message: playgamaT('online.notice.hostMissingOpponentRating'),
       };
     case 'rating_start_failed':
       return {
         code: 'rating_start_failed',
-        message:
-          'Не удалось зафиксировать старт рейтинговой дуэли. Проверьте хранилище Playgama и повторите попытку.',
+        message: playgamaT('online.notice.hostRatingStartFailed'),
       };
     case 'invalid_configuration':
       return {
         code: 'invalid_configuration',
-        message: 'Не удалось создать матч: некорректные параметры комнаты.',
+        message: playgamaT('online.notice.hostInvalidConfiguration'),
       };
   }
 }

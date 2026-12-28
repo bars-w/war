@@ -6,6 +6,7 @@ import type {
   CommerceView,
   HangarCommerce,
 } from '../components/ui.types';
+import { t } from '../../i18n';
 
 export function escapeCommerceText(value: string): string {
   return value
@@ -38,21 +39,17 @@ function noticeMarkup(notice: CommerceNoticeView | null): string {
 
 function catalogMessage(view: CommerceView): string {
   if (view.catalog === 'loading') {
-    return '<p class="commerce-state" role="status" aria-live="polite">Загружаем витрину…</p>';
+    return (
+      '<p class="commerce-state" role="status" aria-live="polite">' + t('commerce.catalog.loading') + '</p>'
+    );
   }
   if (view.catalog === 'empty') {
     return (
-      '<p class="commerce-state" role="status" aria-live="polite">' +
-      'Товары пока не настроены. Загляните позже.' +
-      '</p>'
+      '<p class="commerce-state" role="status" aria-live="polite">' + t('commerce.catalog.empty') + '</p>'
     );
   }
   if (view.catalog === 'error') {
-    return (
-      '<p class="commerce-state error" role="alert">' +
-      'Не удалось загрузить витрину. Попробуйте открыть магазин позже.' +
-      '</p>'
-    );
+    return '<p class="commerce-state error" role="alert">' + t('commerce.catalog.error') + '</p>';
   }
   return '';
 }
@@ -61,12 +58,21 @@ function productMarkup(product: CommerceProductView): string {
   const entitlement = product.kind === 'entitlement';
   const busy = product.busy;
   const disabled = !product.canBuy || busy || product.owned;
-  const buttonLabel = busy ? 'Обработка…' : product.owned ? 'В коллекции' : 'Купить';
+  const buttonLabel = busy
+    ? t('commerce.product.busy')
+    : product.owned
+      ? t('commerce.product.owned')
+      : t('commerce.product.buy');
   const ariaLabel = product.owned
-    ? '«' + product.title + '» уже в коллекции'
+    ? t('commerce.product.ariaOwned', { title: product.title })
     : busy
-      ? '«' + product.title + '» — покупка обрабатывается'
-      : 'Купить «' + product.title + '» за ' + product.price + ' ' + product.currencyCode;
+      ? t('commerce.product.ariaBusy', { title: product.title })
+      : t('commerce.product.ariaBuy', {
+          title: product.title,
+          price: product.price,
+          currency: product.currencyCode,
+        });
+  const priceText = product.price + ' ' + product.currencyCode;
   return (
     '<article class="commerce-card ' +
     (entitlement ? 'entitlement' : 'consumable') +
@@ -74,9 +80,13 @@ function productMarkup(product: CommerceProductView): string {
     escapeCommerceText(product.id) +
     '">' +
     '<div class="commerce-card-top"><span>' +
-    (entitlement ? 'КОСМЕТИКА' : 'КРИСТАЛЛЫ') +
+    (entitlement ? t('commerce.card.cosmetics') : t('commerce.card.crystals')) +
     '</span><small>' +
-    (product.owned ? 'В КОЛЛЕКЦИИ' : entitlement ? 'НАВСЕГДА' : 'НА БАЛАНС') +
+    (product.owned
+      ? t('commerce.card.owned')
+      : entitlement
+        ? t('commerce.card.forever')
+        : t('commerce.card.toBalance')) +
     '</small></div>' +
     '<div class="commerce-gem' +
     (entitlement ? ' paint' : '') +
@@ -92,8 +102,8 @@ function productMarkup(product: CommerceProductView): string {
       ? '<p class="commerce-desc">' + escapeCommerceText(product.description) + '</p>'
       : '') +
     '</div>' +
-    '<div class="commerce-price" aria-label="Цена по каталогу: ' +
-    escapeCommerceText(product.price + ' ' + product.currencyCode) +
+    '<div class="commerce-price" aria-label="' +
+    escapeCommerceText(t('commerce.price.aria', { price: priceText })) +
     '"><b>' +
     escapeCommerceText(product.price) +
     '</b> <span>' +
@@ -123,7 +133,7 @@ function rewardButtonMarkup(rewarded: CommerceRewardedView): string {
     ' aria-busy="' +
     String(rewarded.busy) +
     '">' +
-    (rewarded.busy ? 'Показ рекламы…' : 'Смотреть рекламу +' + rewarded.amount + ' ◆') +
+    (rewarded.busy ? t('commerce.reward.showing') : t('commerce.reward.watch', { amount: rewarded.amount })) +
     '</button>'
   );
 }
@@ -133,18 +143,24 @@ function consentMarkup(consent: CommerceConsentView): string {
     consent.error !== null && consent.error.length > 0
       ? '<p class="commerce-consent-error" role="alert">' + escapeCommerceText(consent.error) + '</p>'
       : '';
-  const heading = '<h4 id="commerceConsentTitle">Реклама и аналитика</h4>';
+  const heading = '<h4 id="commerceConsentTitle">' + t('commerce.consent.title') + '</h4>';
   if (consent.state === 'prompt') {
     return (
       '<section class="commerce-consent" data-commerce-consent-block="prompt" aria-labelledby="commerceConsentTitle">' +
       heading +
-      '<p class="commerce-consent-copy">Реклама нужна для бесплатных кристаллов ◆: награда начисляется за просмотр ролика. ' +
-      'Согласие также разрешает работу аналитики. От рекламы можно отказаться — бой и остальные функции игры от этого не зависят. ' +
-      'Выбор хранится локально на устройстве, его можно изменить в любой момент.</p>' +
+      '<p class="commerce-consent-copy">' +
+      t('commerce.consent.copy') +
+      '</p>' +
       error +
-      '<div class="commerce-consent-actions" role="group" aria-label="Согласие на рекламу и аналитику">' +
-      '<button type="button" class="commerce-consent-button primary" data-commerce-consent="granted">Разрешить</button>' +
-      '<button type="button" class="commerce-consent-button" data-commerce-consent="denied">Отказаться</button>' +
+      '<div class="commerce-consent-actions" role="group" aria-label="' +
+      t('commerce.consent.actionsAria') +
+      '">' +
+      '<button type="button" class="commerce-consent-button primary" data-commerce-consent="granted">' +
+      t('commerce.consent.allow') +
+      '</button>' +
+      '<button type="button" class="commerce-consent-button" data-commerce-consent="denied">' +
+      t('commerce.consent.decline') +
+      '</button>' +
       '</div></section>'
     );
   }
@@ -152,18 +168,26 @@ function consentMarkup(consent: CommerceConsentView): string {
     return (
       '<section class="commerce-consent" data-commerce-consent-block="denied" aria-labelledby="commerceConsentTitle">' +
       heading +
-      '<p class="commerce-consent-status" role="status">Вы отказались от рекламы и аналитики. Реклама отключена, рекламные предложения скрыты.</p>' +
+      '<p class="commerce-consent-status" role="status">' +
+      t('commerce.consent.denied') +
+      '</p>' +
       error +
-      '<button type="button" class="commerce-consent-change" data-commerce-consent-change>Изменить согласие</button>' +
+      '<button type="button" class="commerce-consent-change" data-commerce-consent-change>' +
+      t('commerce.consent.change') +
+      '</button>' +
       '</section>'
     );
   }
   return (
     '<section class="commerce-consent compact" data-commerce-consent-block="granted" aria-labelledby="commerceConsentTitle">' +
     heading +
-    '<p class="commerce-consent-status" role="status">Согласие на рекламу и аналитику получено. Решение можно изменить в любой момент.</p>' +
+    '<p class="commerce-consent-status" role="status">' +
+    t('commerce.consent.granted') +
+    '</p>' +
     error +
-    '<button type="button" class="commerce-consent-change" data-commerce-consent-change>Изменить согласие</button>' +
+    '<button type="button" class="commerce-consent-change" data-commerce-consent-change>' +
+    t('commerce.consent.change') +
+    '</button>' +
     '</section>'
   );
 }
@@ -178,8 +202,12 @@ function adsOnlyMarkup(view: CommerceView, rewarded: CommerceRewardedView | null
   const consent = view.consent ? consentMarkup(view.consent) : '';
   const reward =
     rewarded !== null
-      ? '<div class="commerce-reward"><div><b>Реклама за кристаллы</b>' +
-        '<small>Смотрите ролик по желанию и получайте кристаллы на баланс.</small></div>' +
+      ? '<div class="commerce-reward"><div><b>' +
+        t('commerce.reward.titleAdsOnly') +
+        '</b>' +
+        '<small>' +
+        t('commerce.reward.subtitleAdsOnly') +
+        '</small></div>' +
         rewardButtonMarkup(rewarded) +
         '</div>'
       : '';
@@ -187,11 +215,19 @@ function adsOnlyMarkup(view: CommerceView, rewarded: CommerceRewardedView | null
     '<section class="commerce-panel commerce-panel-ads' +
     (consent ? ' has-consent' : '') +
     '" aria-labelledby="commerceTitle">' +
-    '<div class="commerce-head"><div><h3 id="commerceTitle">Бесплатные кристаллы за просмотр</h3>' +
-    '<p>Награда начисляется после подтверждённого показа рекламы. Не влияет на бой.</p></div>' +
-    '<div class="commerce-balance" title="Баланс кристаллов"><span aria-hidden="true">◆</span> <b>' +
+    '<div class="commerce-head"><div><h3 id="commerceTitle">' +
+    t('commerce.reward.title') +
+    '</h3>' +
+    '<p>' +
+    t('commerce.reward.subtitle') +
+    '</p></div>' +
+    '<div class="commerce-balance" title="' +
+    t('commerce.balance.title') +
+    '"><span aria-hidden="true">◆</span> <b>' +
     String(view.balance) +
-    '</b><small>на счету</small></div></div>' +
+    '</b><small>' +
+    t('commerce.balance.onAccount') +
+    '</small></div></div>' +
     noticeMarkup(view.notice) +
     consent +
     reward +
@@ -217,21 +253,33 @@ export function renderCommerceSection(view: CommerceView): string {
       : '';
   const rewarded = view.rewarded
     ? '<div class="commerce-reward">' +
-      '<div><b>Бесплатные кристаллы за просмотр</b><small>Награда начисляется только после полного просмотра рекламы. Не влияет на бой.</small></div>' +
+      '<div><b>' +
+      t('commerce.reward.title') +
+      '</b><small>' +
+      t('commerce.reward.subtitleFull') +
+      '</small></div>' +
       rewardButtonMarkup(view.rewarded) +
       '</div>'
     : '';
   const unavailableProducts =
     !view.purchasesAvailable && view.rewarded !== null
-      ? '<p class="commerce-state">Покупка наборов кристаллов на этой площадке недоступна.</p>'
+      ? '<p class="commerce-state">' + t('commerce.unavailable.purchases') + '</p>'
       : '';
   return (
     '<section class="commerce-panel" aria-labelledby="commerceTitle">' +
-    '<div class="commerce-head"><div><h3 id="commerceTitle">Премиум-валюта</h3>' +
-    '<p>Кристаллы и косметические окраски. Не дают преимущества в бою.</p></div>' +
-    '<div class="commerce-balance" title="Баланс кристаллов"><span aria-hidden="true">◆</span> <b>' +
+    '<div class="commerce-head"><div><h3 id="commerceTitle">' +
+    t('commerce.title') +
+    '</h3>' +
+    '<p>' +
+    t('commerce.subtitle') +
+    '</p></div>' +
+    '<div class="commerce-balance" title="' +
+    t('commerce.balance.title') +
+    '"><span aria-hidden="true">◆</span> <b>' +
     String(view.balance) +
-    '</b><small>на счету</small></div></div>' +
+    '</b><small>' +
+    t('commerce.balance.onAccount') +
+    '</small></div></div>' +
     noticeMarkup(view.notice) +
     catalogMessage(view) +
     unavailableProducts +

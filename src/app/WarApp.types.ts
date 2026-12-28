@@ -39,6 +39,12 @@ export interface WarAudio {
 export interface WarPlatform {
   init(): Promise<void>;
   ready(): void;
+  /**
+   * Optional host UI locale tag (for example `ru`, `en`, `en-US`); read by
+   * WarApp after `init()` and normalized via `src/i18n`. Missing/unsupported
+   * values keep the Russian default. Fake platforms in tests may omit it.
+   */
+  readonly locale?: string;
   /** Optional final teardown supplied by adapters that hold runtime resources. */
   dispose?(): void;
   /** Transport family allowed in this build; omitted means own-server (web/VK). */

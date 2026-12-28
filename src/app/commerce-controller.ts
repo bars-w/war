@@ -9,7 +9,6 @@ import type {
   StoreProduct,
 } from '../platform/contracts/commerce';
 import type { CareerStore } from '../features/career/career.store';
-import { paint } from '../features/career/career';
 import type { ProductDefinition } from '../features/monetization/entitlements';
 import { productFromGrantSpec } from '../features/monetization/commerce-config';
 import type { CommerceGrantMap, CommerceRewardConfig } from '../features/monetization/commerce-config';
@@ -21,6 +20,7 @@ import type {
   CommerceView,
   HangarCommerce,
 } from '../ui/components/ui.types';
+import { t, type MessageKey } from '../i18n';
 
 /** Default minimum interval between dispatched interstitial attempts. */
 export const DEFAULT_INTERSTITIAL_COOLDOWN_MS = 180_000;
@@ -79,6 +79,19 @@ const NO_AD_CAPABILITIES: AdCapabilities = Object.freeze({
 });
 
 const EMPTY_GRANT_MAP: CommerceGrantMap = Object.freeze({});
+
+/** Display names for the configured cosmetic entitlements (ids/SKUs are untouched). */
+const PAINT_NAME_KEYS: Readonly<Record<string, MessageKey>> = Object.freeze({
+  'paint:polar_night': 'commerce.paint.polarNight',
+  'paint:magma': 'commerce.paint.magma',
+  'paint:quartz': 'commerce.paint.quartz',
+  'paint:brass': 'commerce.paint.brass',
+});
+
+function paintNameKey(entitlementId: string): MessageKey | null {
+  if (!Object.prototype.hasOwnProperty.call(PAINT_NAME_KEYS, entitlementId)) return null;
+  return PAINT_NAME_KEYS[entitlementId] ?? null;
+}
 
 function defaultRequestId(): string {
   const cryptoRef = globalThis.crypto;
@@ -276,7 +289,7 @@ export class CommerceController implements HangarCommerce {
     }
     this.paymentBusy = true;
     this.busyProductId = productId;
-    this.notice = { tone: 'busy', message: 'Покупка обрабатывается…' };
+    this.notice = { tone: 'busy', message: t('commerce.notice.processing') };
     this.emit();
     void (async () => {
       let outcome: PurchaseOutcome;
@@ -290,7 +303,7 @@ export class CommerceController implements HangarCommerce {
         await this.handlePurchaseOutcome(productId, outcome);
       } catch {
         if (!this.disposed) {
-          this.notice = { tone: 'error', message: 'Покупка не подтверждена. Баланс не изменён.' };
+          this.notice = { tone: 'error', message: t('commerce.notice.purchaseUnconfirmed') };
         }
       } finally {
         if (!this.disposed) {
@@ -321,13 +334,13 @@ export class CommerceController implements HangarCommerce {
       requestId.length > 160 ||
       hasControlCharacters(requestId)
     ) {
-      this.notice = { tone: 'error', message: 'Не удалось начать показ рекламы. Награда не начислена.' };
+      this.notice = { tone: 'error', message: t('commerce.notice.adStartFailed') };
       this.emit();
       return;
     }
     this.adBusy = true;
     this.beginAdActivity();
-    this.notice = { tone: 'busy', message: 'Показ рекламы…' };
+    this.notice = { tone: 'busy', message: t('commerce.notice.adShowing') };
     this.emit();
     void (async () => {
       let outcome: AdOutcome;
@@ -341,7 +354,7 @@ export class CommerceController implements HangarCommerce {
         this.handleRewardedOutcome(requestId, outcome, product);
       } catch {
         if (!this.disposed) {
-          this.notice = { tone: 'error', message: 'Не удалось начислить награду. Баланс не изменён.' };
+          this.notice = { tone: 'error', message: t('commerce.notice.grantFailed') };
         }
       } finally {
         if (!this.disposed) this.finishAd();
@@ -460,7 +473,7 @@ export class CommerceController implements HangarCommerce {
 
   private handleRewardedOutcome(requestId: string, outcome: AdOutcome, product: ProductDefinition): void {
     if (outcome.requestId !== requestId) {
-      this.notice = { tone: 'error', message: 'Не удалось подтвердить показ рекламы. Награда не начислена.' };
+      this.notice = { tone: 'error', message: t('commerce.notice.adNotConfirmed') };
       return;
     }
     if (outcome.status === 'completed') {
@@ -468,32 +481,29 @@ export class CommerceController implements HangarCommerce {
       const result = this.career.applyCommerceGrant(product, 'reward:' + requestId);
       if (result.applied) {
         this.notice = result.persisted
-          ? { tone: 'success', message: 'Награда +' + amount + ' ◆ начислена.' }
+          ? { tone: 'success', message: t('commerce.notice.rewardGranted', { amount }) }
           : {
               tone: 'error',
-              message:
-                'Награда +' +
-                amount +
-                ' ◆ начислена, но сохранить прогресс не удалось. Скачайте профиль в настройках.',
+              message: t('commerce.notice.rewardGrantedNotSaved', { amount }),
             };
       } else if (result.reason === 'duplicate_transaction') {
-        this.notice = { tone: 'info', message: 'Награда за этот запрос уже начислена.' };
+        this.notice = { tone: 'info', message: t('commerce.notice.rewardAlreadyGranted') };
       } else if (result.reason === 'storage_unavailable') {
         this.notice = {
           tone: 'error',
-          message: 'Не удалось сохранить награду. Решите проблему с сохранением и попробуйте снова.',
+          message: t('commerce.notice.rewardNotSaved'),
         };
       } else {
-        this.notice = { tone: 'error', message: 'Не удалось начислить награду. Баланс не изменён.' };
+        this.notice = { tone: 'error', message: t('commerce.notice.grantFailed') };
       }
       return;
     }
     if (outcome.status === 'dismissed') {
-      this.notice = { tone: 'info', message: 'Реклама закрыта досрочно. Награда не начислена.' };
+      this.notice = { tone: 'info', message: t('commerce.notice.adDismissed') };
     } else if (outcome.status === 'unavailable') {
-      this.notice = { tone: 'info', message: 'Реклама сейчас недоступна. Награда не начислена.' };
+      this.notice = { tone: 'info', message: t('commerce.notice.adUnavailable') };
     } else {
-      this.notice = { tone: 'error', message: 'Не удалось показать рекламу. Награда не начислена.' };
+      this.notice = { tone: 'error', message: t('commerce.notice.adFailed') };
     }
   }
 
@@ -504,7 +514,7 @@ export class CommerceController implements HangarCommerce {
       if (!grant || spec === null || grant.productId !== productId) {
         this.notice = {
           tone: 'error',
-          message: 'Не удалось подтвердить состав покупки. Начисление не выполнено.',
+          message: t('commerce.notice.grantMismatch'),
         };
         return;
       }
@@ -512,7 +522,7 @@ export class CommerceController implements HangarCommerce {
       if (result === null) {
         this.notice = {
           tone: 'error',
-          message: 'Не удалось подтвердить состав покупки. Начисление не выполнено.',
+          message: t('commerce.notice.grantMismatch'),
         };
         return;
       }
@@ -520,66 +530,59 @@ export class CommerceController implements HangarCommerce {
         if (spec.kind === 'consumable') {
           const amount = spec.amount;
           this.notice = result.persisted
-            ? { tone: 'success', message: 'Начислено +' + amount + ' ◆.' }
+            ? { tone: 'success', message: t('commerce.notice.credited', { amount }) }
             : {
                 tone: 'error',
-                message:
-                  'Начислено +' +
-                  amount +
-                  ' ◆, но сохранить прогресс не удалось. Скачайте профиль в настройках.',
+                message: t('commerce.notice.creditedNotSaved', { amount }),
               };
         } else {
-          const paintId = resolveCosmeticPaint(spec.entitlementId);
-          const name = paintId !== null ? paint(paintId)?.name : undefined;
-          const added = name
-            ? 'Окраска «' + name + '» добавлена в коллекцию.'
-            : 'Окраска добавлена в коллекцию.';
+          const nameKey = paintNameKey(spec.entitlementId);
+          const added =
+            nameKey !== null
+              ? t('commerce.notice.paintAddedNamed', { name: t(nameKey) })
+              : t('commerce.notice.paintAdded');
           this.notice = result.persisted
             ? { tone: 'success', message: added }
             : {
                 tone: 'error',
-                message:
-                  'Окраска добавлена в коллекцию, но сохранить прогресс не удалось. Скачайте профиль в настройках.',
+                message: t('commerce.notice.paintAddedNotSaved'),
               };
         }
       } else if (result.reason === 'duplicate_transaction') {
-        this.notice = { tone: 'info', message: 'Покупка уже учтена. Повторного начисления нет.' };
+        this.notice = { tone: 'info', message: t('commerce.notice.purchaseAlreadyCounted') };
       } else if (result.reason === 'already_owned') {
-        this.notice = { tone: 'info', message: 'Этот товар уже есть в профиле.' };
+        this.notice = { tone: 'info', message: t('commerce.notice.alreadyOwned') };
       } else if (result.reason === 'storage_unavailable') {
         this.notice = {
           tone: 'error',
-          message:
-            'Покупка подтверждена платформой, но профиль сейчас нельзя сохранить. Покупка восстановится после решения проблемы с сохранением.',
+          message: t('commerce.notice.saveUnavailable'),
         };
       } else {
-        this.notice = { tone: 'error', message: 'Покупка не может быть начислена. Баланс не изменён.' };
+        this.notice = { tone: 'error', message: t('commerce.notice.cannotCredit') };
       }
       return;
     }
     if (outcome.status === 'pending') {
       this.notice = {
         tone: 'info',
-        message:
-          'Оплата ещё обрабатывается. Если покупка завершится, она восстановится при следующем открытии магазина.',
+        message: t('commerce.notice.pending'),
       };
     } else if (outcome.status === 'cancelled') {
-      this.notice = { tone: 'info', message: 'Покупка отменена. Кристаллы не начислены.' };
+      this.notice = { tone: 'info', message: t('commerce.notice.cancelled') };
     } else if (outcome.status === 'unavailable') {
-      this.notice = { tone: 'info', message: 'Покупки сейчас недоступны. Баланс не изменён.' };
+      this.notice = { tone: 'info', message: t('commerce.notice.purchasesUnavailable') };
     } else if (outcome.errorCode === 'missing_transaction_id') {
       this.notice = {
         tone: 'error',
-        message:
-          'Платформа не вернула идентификатор покупки. Начисление не выполнено — обратитесь в поддержку.',
+        message: t('commerce.notice.missingTransactionId'),
       };
     } else if (outcome.errorCode === 'busy') {
       this.notice = {
         tone: 'error',
-        message: 'Предыдущая операция ещё завершается. Повторите через несколько секунд.',
+        message: t('commerce.notice.busyPrevious'),
       };
     } else {
-      this.notice = { tone: 'error', message: 'Покупка не подтверждена. Баланс не изменён.' };
+      this.notice = { tone: 'error', message: t('commerce.notice.purchaseUnconfirmed') };
     }
   }
 
@@ -670,7 +673,7 @@ export class CommerceController implements HangarCommerce {
         }
         if (this.disposed) return;
         if (credited > 0) {
-          this.notice = { tone: 'success', message: 'Восстановлено покупок: ' + credited + '.' };
+          this.notice = { tone: 'success', message: t('commerce.notice.restored', { count: credited }) };
           this.lastRestoreFailed = false;
         } else if (this.lastRestoreFailed) {
           this.lastRestoreFailed = false;
@@ -681,7 +684,7 @@ export class CommerceController implements HangarCommerce {
         this.lastRestoreFailed = true;
         this.notice = {
           tone: 'error',
-          message: 'Не удалось проверить ранее оформленные покупки. Попробуйте открыть магазин ещё раз.',
+          message: t('commerce.notice.restoreFailed'),
         };
       } finally {
         if (!this.disposed) {
@@ -724,13 +727,13 @@ export class CommerceController implements HangarCommerce {
     caps: PurchaseCapabilities,
   ): CommerceProductView {
     const paintId = spec.kind === 'entitlement' ? resolveCosmeticPaint(spec.entitlementId) : null;
-    const paintName = paintId !== null ? paint(paintId)?.name : undefined;
     const owned = paintId !== null && this.career.view.owned.includes(paintId);
+    const nameKey = spec.kind === 'entitlement' ? paintNameKey(spec.entitlementId) : null;
     const benefit =
       spec.kind === 'entitlement'
-        ? paintName
-          ? 'Окраска «' + paintName + '»'
-          : 'Косметическая окраска'
+        ? nameKey !== null
+          ? t('commerce.benefit.paintNamed', { name: t(nameKey) })
+          : t('commerce.benefit.paintGeneric')
         : '+' + spec.amount + ' ◆';
     const canBuy =
       caps.purchase &&

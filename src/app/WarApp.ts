@@ -24,6 +24,7 @@ import type { OnlineMatchConnectionNotice } from './online-connection';
 import type { OnlineMatchSession, OnlineMatchTerminal, WarOnlineDriver } from './online-types';
 import type { WarCommerce } from './commerce-types';
 import { loadKeybinds } from '../input/keybinds';
+import { DEFAULT_LOCALE, setLocale, t, type Locale } from '../i18n';
 
 /**
  * Application runtime: owns the phase/token state, hangar and battle lifetimes,
@@ -58,6 +59,7 @@ export class WarApp {
   private onlineMatch: OnlineMatchSession | undefined;
   private onlinePending: OnlineMatchSession | undefined;
   private onlineConnectionNotice: OnlineMatchConnectionNotice | null = null;
+  private locale: Locale = DEFAULT_LOCALE;
 
   constructor(deps: WarAppDeps) {
     this.deps = deps;
@@ -204,6 +206,9 @@ export class WarApp {
     try {
       await this.deps.platform.init();
       if (this.disposed) return;
+      // The host language is available only after init; normalize it once
+      // before any UI/controller is composed, so every child reads the same locale.
+      this.locale = setLocale(this.deps.platform.locale);
       // Platform storage is ready only after init: preload the player's key layout before the hangar.
       loadKeybinds(this.deps.platform.storage);
       this.attachHostAudioState();
@@ -478,7 +483,7 @@ export class WarApp {
     const mission = kind === 'campaign' ? requireCampaignMission(campaignMissionId) : undefined;
     audio.enable();
     const token = this.state.beginMatchLoad();
-    loading.show('Подготовка боя');
+    loading.show(t('app.loading.combat'));
     dom.setGoDisabled(true);
     let next: BattleSystem | undefined;
     try {
@@ -569,7 +574,7 @@ export class WarApp {
       this.onlineConnectionNotice !== null;
     const text =
       active && this.onlineConnectionNotice !== null
-        ? formatOnlineConnectionNotice(this.onlineConnectionNotice)
+        ? formatOnlineConnectionNotice(this.onlineConnectionNotice, this.locale)
         : null;
     this.deps.dom.setNetworkNotice?.(text);
   }
@@ -587,7 +592,7 @@ export class WarApp {
     ) {
       this.online?.failMatch(session, {
         code: 'match_start_failed',
-        message: 'Не удалось запустить онлайн-бой: ангар ещё не готов. Повторите поиск.',
+        message: t('online.notice.hangarNotReady'),
       });
       return;
     }
@@ -596,7 +601,7 @@ export class WarApp {
     const token = this.state.beginMatchLoad();
     this.setBossMusic(false);
     this.deps.audio.enable();
-    loading.show('Подготовка сетевого боя');
+    loading.show(t('app.loading.onlineCombat'));
     dom.setGoDisabled(true);
     try {
       const combat = await this.deps.loadCombat();
@@ -608,14 +613,14 @@ export class WarApp {
         if (live === 'timeout') {
           this.failOnlineLoad(session, {
             code: 'snapshot_timeout',
-            message: 'Сервер не прислал состояние боя. Матч отменён, попробуйте найти игру снова.',
+            message: t('online.notice.snapshotTimeout'),
           });
         } else {
           // The session ended or was abandoned while loading. If no terminal
           // callback cleaned up yet, fail safely instead of hanging in loading.
           this.failOnlineLoad(session, {
             code: 'match_interrupted',
-            message: 'Матч был прерван до начала боя. Попробуйте найти игру снова.',
+            message: t('online.notice.matchInterrupted'),
           });
         }
         return;
@@ -650,7 +655,7 @@ export class WarApp {
       console.error(error);
       this.failOnlineLoad(session, {
         code: 'combat_load_failed',
-        message: 'Не удалось загрузить боевые ресурсы. Проверьте соединение и повторите попытку.',
+        message: t('online.notice.combatAssetsFailed'),
       });
     }
   }
@@ -785,7 +790,7 @@ export class WarApp {
     const { loading } = this.deps;
     this.deps.dom.setGoDisabled(true);
     this.deps.dom.setBodyLoading(true);
-    if (!this.render) loading.show('Подготовка ангара');
+    if (!this.render) loading.show(t('app.loading.hangar'));
     try {
       await this.deps.resources.loadGroup('preview', ids, (progress) => {
         loading.update(progress);
@@ -797,7 +802,7 @@ export class WarApp {
         } catch (error: unknown) {
           console.error(error);
           loading.hide();
-          this.deps.dom.showTip('Для игры нужен WebGL 2. Проверьте аппаратное ускорение браузера.');
+          this.deps.dom.showTip(t('app.tip.webglRequired'));
           return;
         }
         this.start();
@@ -822,7 +827,7 @@ export class WarApp {
     this.lost = true;
     this.leave();
     this.deps.dom.setGoDisabled(true);
-    this.deps.dom.showTip('Графический контекст потерян. Ожидание восстановления…');
+    this.deps.dom.showTip(t('app.tip.contextLost'));
   }
 
   private contextRestored(): void {
@@ -909,7 +914,7 @@ export class WarApp {
     if (this.disposed) return;
     console.error(error);
     this.leave();
-    this.deps.dom.showTip('Ошибка графики. Сохраните профиль в настройках и перезагрузите страницу.');
+    this.deps.dom.showTip(t('app.tip.graphicsError'));
     this.deps.dom.setGoDisabled(true);
   };
 }
