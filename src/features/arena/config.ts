@@ -1,4 +1,5 @@
 // Collision heights increase downwards. The sixth field selects the cladding.
+import { t } from '../../i18n';
 export type FloorKind = string;
 export type Floor = readonly [x: number, y: number, u: number, v: number, depth: number, kind: FloorKind];
 export type SpawnPoint = readonly [x: number, y: number];
@@ -34,13 +35,18 @@ const solid = (x: number, u: number, y: number, d: number, kind: FloorKind): Flo
 const width = 4680;
 const ridge: LevelConfig = {
   id: 'ridge',
-  name: 'Небесный рубеж',
+  get name(): string {
+    return t('arena.ridge.name');
+  },
   code: '14',
   color: '#ffb457',
   width,
-  route:
-    'A — метеостанция, B — турбинный зал, C — грузовой терминал. Перепрыгните шахту и идите по лестницам.',
-  team: 'По крышам можно зайти сверху. В тоннеле под вентиляцией пригнитесь (S или C).',
+  get route(): string {
+    return t('arena.ridge.route');
+  },
+  get team(): string {
+    return t('arena.ridge.team');
+  },
   spawns: [
     [166, 820],
     [422, 820],
@@ -101,13 +107,18 @@ const foundryWidth = 5040;
 // optional crane lofts and two charging balconies reward vertical play.
 const foundry: LevelConfig = {
   id: 'foundry',
-  name: 'Литейный двор',
+  get name(): string {
+    return t('arena.foundry.name');
+  },
   code: '27',
   color: '#ff7448',
   width: foundryWidth,
-  route:
-    'A — левая вагранка, B — литейный мост, C — правая вагранка. Трапы ведут через литейный двор к чаше подачи, крановые фермы дают обзор сверху.',
-  team: 'Под литейным мостом проложены дымовые короба: пригнитесь (S или C). Трамплин на старте забрасывает на угольный балкон, а с террас можно запрыгнуть на верхние крановые фермы.',
+  get route(): string {
+    return t('arena.foundry.route');
+  },
+  get team(): string {
+    return t('arena.foundry.team');
+  },
   spawns: [
     [166, 820],
     [430, 820],
@@ -169,13 +180,18 @@ const reactorWidth = 4480;
 // four launch pads for the high rings and pockets.
 const reactor: LevelConfig = {
   id: 'reactor',
-  name: 'Реакторный контур',
+  get name(): string {
+    return t('arena.reactor.name');
+  },
   code: '31',
   color: '#4fe3ff',
   width: reactorWidth,
-  route:
-    'A — левый реакторный бокс, B — центральная корона, C — правый бокс. Трапы поднимаются от стартов к короне, а под ней контур простреливается насквозь.',
-  team: 'Трамплины на старте забрасывают в боковые карманы, а с боксов — на верхние кольца. Под вентиляцией у трапов пригнитесь (S или C).',
+  get route(): string {
+    return t('arena.reactor.route');
+  },
+  get team(): string {
+    return t('arena.reactor.team');
+  },
   spawns: [
     [166, 840],
     [430, 840],

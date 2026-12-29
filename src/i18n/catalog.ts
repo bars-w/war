@@ -1063,6 +1063,22 @@ export const RU_MESSAGES = {
   'boss.titan.seismic': 'БРОНЯ · ПРЫГАЙТЕ ЧЕРЕЗ СЕЙСМИЧЕСКУЮ ВОЛНУ',
   'boss.titan.rail': 'БРОНЯ · УХОДИТЕ С ЛИНИИ РЕЛЬСОТРОНА',
 
+  // --- localized arena metadata ---
+  'arena.ridge.name': 'Небесный рубеж',
+  'arena.ridge.route':
+    'A — метеостанция, B — турбинный зал, C — грузовой терминал. Перепрыгните шахту и идите по лестницам.',
+  'arena.ridge.team': 'По крышам можно зайти сверху. В тоннеле под вентиляцией пригнитесь (S или C).',
+  'arena.foundry.name': 'Литейный двор',
+  'arena.foundry.route':
+    'A — левая вагранка, B — литейный мост, C — правая вагранка. Трапы ведут через литейный двор к чаше подачи, крановые фермы дают обзор сверху.',
+  'arena.foundry.team':
+    'Под литейным мостом проложены дымовые короба: пригнитесь (S или C). Трамплин на старте забрасывает на угольный балкон, а с террас можно запрыгнуть на верхние крановые фермы.',
+  'arena.reactor.name': 'Реакторный контур',
+  'arena.reactor.route':
+    'A — левый реакторный бокс, B — центральная корона, C — правый бокс. Трапы поднимаются от стартов к короне, а под ней контур простреливается насквозь.',
+  'arena.reactor.team':
+    'Трамплины на старте забрасывают в боковые карманы, а с боксов — на верхние кольца. Под вентиляцией у трапов пригнитесь (S или C).',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2105,6 +2121,23 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'boss.titan.overheated': 'OVERHEATED {seconds}s · VULNERABLE WINDOW',
   'boss.titan.seismic': 'ARMORED · JUMP OVER THE SEISMIC WAVE',
   'boss.titan.rail': 'ARMORED · CLEAR THE RAILGUN LINE',
+
+  // --- localized arena metadata ---
+  'arena.ridge.name': 'Skyline Ridge',
+  'arena.ridge.route':
+    'A — weather station, B — turbine hall, C — cargo terminal. Leap the shaft and take the stairs.',
+  'arena.ridge.team':
+    'You can enter from above across the roofs. Crouch under the ventilation duct (S or C).',
+  'arena.foundry.name': 'Foundry',
+  'arena.foundry.route':
+    'A — left cupola, B — casting bridge, C — right cupola. Stairs lead through the foundry yard to the pouring basin; crane gantries give a view from above.',
+  'arena.foundry.team':
+    'Flue ducts run beneath the casting bridge: crouch (S or C). The starting launch pad throws you onto the coal balcony, and from the terraces you can jump up to the upper crane gantries.',
+  'arena.reactor.name': 'Reactor Ring',
+  'arena.reactor.route':
+    'A — left reactor bay, B — central crown, C — right bay. Stairs rise from the start decks to the crown, and the lane beneath it can be shot straight through.',
+  'arena.reactor.team':
+    'Launch pads at the start throw you into the side pockets, and pads on the bays reach the upper rings. Crouch under the ventilation ducts by the stairs (S or C).',
 
 };
 
