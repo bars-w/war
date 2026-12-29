@@ -968,3 +968,90 @@ describe('AuthoritativeMatch: reconnect input suspension and replay checkpoint',
     expect(match.suspendSeat('guest-a')).toBe(false);
   });
 });
+
+describe('AuthoritativeMatch: prediction metadata contract', () => {
+  it('exposes the actual normalized kernel config used by the match', () => {
+    const duel = new AuthoritativeMatch(
+      baseOptions({
+        seed: 0x1_0000_0007,
+        kernelMatchId: 77,
+        hero: 2,
+        levelId: 'ridge',
+        modifiers: { seconds: 5, limit: 2 },
+      }),
+    );
+    expect(duel.simulationConfig).toEqual({
+      seed: 7,
+      matchId: 77,
+      hero: 2,
+      mode: 'duel',
+      levelId: 'ridge',
+      humans: [{ index: 0 }, { index: 1 }],
+      modifiers: { seconds: 5, limit: 2 },
+    });
+    const siege = new AuthoritativeMatch(
+      baseOptions({
+        mode: 'siege',
+        humanPlayerIds: ['guest-a', 'guest-b', 'guest-c'],
+        seed: 9,
+        kernelMatchId: 43,
+        hero: 1,
+      }),
+    );
+    expect(siege.simulationConfig).toMatchObject({
+      seed: 9,
+      matchId: 43,
+      hero: 1,
+      mode: 'survival',
+      levelId: 'ridge',
+      humans: [{ index: 0 }, { index: 1 }, { index: 2 }],
+    });
+    const fake = fakeKernel({ finishAtTick: 100 });
+    const fakeMatch = new AuthoritativeMatch(
+      baseOptions({ kernelFactory: fake.factory, modifiers: { seconds: 2 } }),
+    );
+    expect(fakeMatch.simulationConfig).toEqual(fake.configs[0]);
+    expect(fakeMatch.simulationConfig).toMatchObject({ seed: 7, modifiers: { seconds: 2 } });
+  });
+
+  it('tracks only accepted positive input seq per seat across snapshots, rejection, suspend and resume', () => {
+    const match = new AuthoritativeMatch(baseOptions({ modifiers: { seconds: 5 } }));
+    expect(match.ackedInputSeq).toEqual({});
+    const first = match.advance(STEP_MS * 12);
+    expect(first.snapshots).toHaveLength(1);
+    expect(first.snapshots[0]?.ackedInputSeq).toEqual({});
+    expect(first.snapshots[0]?.ackedInputSeq).not.toBe(match.ackedInputSeq);
+    expect(Object.isFrozen(match.ackedInputSeq)).toBe(true);
+
+    expect(match.acceptInput('guest-a', 5, { move: 1 }, 0)).toMatchObject({ ok: true, seat: 0, seq: 5 });
+    expect(match.ackedInputSeq).toEqual({ '0': 5 });
+    expect(match.acceptInput('guest-b', 2, { move: -1 }, 0)).toMatchObject({ ok: true, seat: 1, seq: 2 });
+    expect(match.ackedInputSeq).toEqual({ '0': 5, '1': 2 });
+
+    expect(match.acceptInput('guest-a', 4, { move: -1 }, 0)).toEqual({ ok: false, reason: 'stale_seq' });
+    expect(match.acceptInput('guest-a', 6, { move: 5 }, 0)).toEqual({ ok: false, reason: 'invalid_input' });
+    expect(match.ackedInputSeq).toEqual({ '0': 5, '1': 2 });
+    expect(match.advance(STEP_MS).snapshots).toEqual([]);
+    const secondBatch = match.advance(STEP_MS * 11);
+    expect(secondBatch.snapshots).toHaveLength(1);
+    expect(secondBatch.snapshots[0]?.ackedInputSeq).toEqual({ '0': 5, '1': 2 });
+
+    expect(match.acceptInput('guest-a', 6, { move: 0.5 }, 10)).toMatchObject({ ok: true, seq: 6 });
+    expect(match.ackedInputSeq).toEqual({ '0': 6, '1': 2 });
+    expect(match.suspendSeat('guest-a')).toBe(true);
+    expect(match.ackedInputSeq).toEqual({ '0': 6, '1': 2 });
+
+    expect(match.resumeSeat('guest-a')).toBe(1);
+    expect(match.ackedInputSeq).toEqual({ '1': 2 });
+    const afterResume = match.advance(STEP_MS * 12);
+    expect(afterResume.snapshots.at(-1)?.ackedInputSeq).toEqual({ '1': 2 });
+    expect(match.acceptInput('guest-a', 0, { move: 1 }, 20)).toEqual({ ok: false, reason: 'stale_seq' });
+    expect(match.ackedInputSeq).toEqual({ '1': 2 });
+    expect(match.acceptInput('guest-a', 1, { move: 1 }, 20)).toMatchObject({ ok: true, seq: 1 });
+    expect(match.ackedInputSeq).toEqual({ '0': 1, '1': 2 });
+    expect(match.acceptInput('guest-a', 1, { move: -1 }, 20)).toEqual({ ok: false, reason: 'stale_seq' });
+    expect(match.ackedInputSeq).toEqual({ '0': 1, '1': 2 });
+    const afterFirstNewInput = match.advance(STEP_MS * 12);
+    expect(afterFirstNewInput.snapshots.at(-1)?.ackedInputSeq).toEqual({ '0': 1, '1': 2 });
+  });
+});

@@ -1726,3 +1726,111 @@ describe('OnlineMatchClient: compact snapshot_delta reconstruction', () => {
     expect(harness.client.state.matchEnd?.finalSnapshot).toMatchObject({ tick: 180, finished: true });
   });
 });
+
+describe('OnlineMatchClient: prediction metadata contract', () => {
+  async function openToMatchWithStart(
+    harness: Harness,
+    start: Record<string, unknown>,
+  ): Promise<FakeTransport> {
+    const { transport } = await openToRoom(harness);
+    expect(harness.client.setReady(true).sent).toBe(true);
+    transport.receiveJson(allReadyRoom());
+    transport.receiveJson(matchReady());
+    transport.receiveJson(start);
+    expect(harness.client.state.status).toBe('in-match');
+    return transport;
+  }
+
+  it('exposes a frozen simulation config and updates ack metadata from full and delta frames', async () => {
+    const harness = makeHarness();
+    const simulation = {
+      seed: 0x12345678,
+      matchId: 1,
+      hero: 1,
+      mode: 'duel',
+      levelId: 'ridge',
+      humans: [{ index: 0 }, { index: 1 }],
+      modifiers: { seconds: 60, surge: { interval: 3, warning: 1, damage: 4, push: 40 } },
+    };
+    const transport = await openToMatchWithStart(harness, matchStart({ simulation }));
+    const client = harness.client;
+    expect(client.simulationConfig).toEqual(simulation);
+    expect(client.simulationConfig).not.toBe(simulation);
+    expect(client.state.match?.simulation).toBe(client.simulationConfig);
+    expect(Object.isFrozen(client.simulationConfig)).toBe(true);
+    expect(Object.isFrozen(client.simulationConfig?.humans)).toBe(true);
+    expect(Object.isFrozen(client.simulationConfig?.humans?.[0])).toBe(true);
+    expect(Object.isFrozen(client.simulationConfig?.modifiers)).toBe(true);
+    expect(Object.isFrozen(client.simulationConfig?.modifiers?.surge)).toBe(true);
+    expect(client.ackedInputSeq).toEqual({});
+    expect(Object.isFrozen(client.ackedInputSeq)).toBe(true);
+
+    const first = fullKernel(12, { score: [0, 0] });
+    const second = fullKernel(24, { score: [1, 0] });
+    const third = fullKernel(36, { score: [2, 0] });
+    transport.receiveJson(snapshotMessage(1, 12, { snapshot: first, ackedInputSeq: { '0': 3, '1': 2 } }));
+    expect(client.state.snapshot?.snapshot).toEqual(first);
+    expect(client.ackedInputSeq).toEqual({ '0': 3, '1': 2 });
+    expect(Object.isFrozen(client.ackedInputSeq)).toBe(true);
+    expect(client.state.snapshot?.ackedInputSeq).toBe(client.ackedInputSeq);
+
+    transport.receiveJson(
+      snapshotDeltaMessage(first, second, 1, 2, 24, { ackedInputSeq: { '0': 4, '1': 2 } }),
+    );
+    expect(client.state.snapshot).toMatchObject({ seq: 2, tick: 24 });
+    expect(client.state.snapshot?.snapshot).toEqual(second);
+    expect(client.ackedInputSeq).toEqual({ '0': 4, '1': 2 });
+    expect(Object.isFrozen(client.ackedInputSeq)).toBe(true);
+    expect(client.state.snapshot?.ackedInputSeq).toBe(client.ackedInputSeq);
+
+    // Malformed ack metadata makes the delta recoverably invalid and cannot advance ack.
+    transport.receiveJson(snapshotDeltaMessage(second, third, 2, 3, 36, { ackedInputSeq: { '01': 9 } }));
+    expect(client.state.status).toBe('in-match');
+    expect(client.state.lastError).toBeNull();
+    expect(client.state.snapshot).toMatchObject({ seq: 2, tick: 24 });
+    expect(client.ackedInputSeq).toEqual({ '0': 4, '1': 2 });
+
+    // Legacy full frames without ack neither erase the last known ack nor simulation.
+    transport.receiveJson(snapshotMessage(3, 36, { snapshot: third }));
+    expect(client.state.snapshot).toMatchObject({ seq: 3, tick: 36 });
+    expect(client.state.snapshot?.snapshot).toEqual(third);
+    expect(client.ackedInputSeq).toEqual({ '0': 4, '1': 2 });
+    expect(client.state.snapshot?.ackedInputSeq).toBeUndefined();
+    expect(client.simulationConfig).toEqual(simulation);
+  });
+
+  it('handles legacy servers without metadata and resets ack/config on new match or room leave', async () => {
+    const harness = makeHarness();
+    const { transport } = await openToMatch(harness);
+    const client = harness.client;
+    expect(client.simulationConfig).toBeNull();
+    expect(client.ackedInputSeq).toEqual({});
+
+    transport.receiveJson(snapshotMessage(1, 12, { ackedInputSeq: { '0': 1 } }));
+    expect(client.ackedInputSeq).toEqual({ '0': 1 });
+
+    const nextSimulation = {
+      seed: 99,
+      matchId: 1,
+      mode: 'duel',
+      levelId: 'ridge',
+      hero: 0,
+      humans: [{ index: 0 }, { index: 1 }],
+    };
+    transport.receiveJson(matchStart({ matchId: 'match-2', simulation: nextSimulation }));
+    expect(client.state.status).toBe('in-match');
+    expect(client.state.snapshot).toBeNull();
+    expect(client.simulationConfig).toEqual(nextSimulation);
+    expect(client.ackedInputSeq).toEqual({});
+
+    transport.receiveJson(snapshotMessage(1, 12, { matchId: 'match-2' }));
+    expect(client.simulationConfig).toEqual(nextSimulation);
+    expect(client.ackedInputSeq).toEqual({});
+
+    expect(client.leaveRoom()).toEqual({ sent: true });
+    transport.receiveJson({ type: 'room_left', roomId: ROOM_ID });
+    expect(client.state.status).toBe('lobby');
+    expect(client.simulationConfig).toBeNull();
+    expect(client.ackedInputSeq).toEqual({});
+  });
+});

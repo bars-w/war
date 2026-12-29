@@ -166,6 +166,19 @@ describe('OnlineMatchClient delta path against the real WebSocket gateway', () =
       ]);
       expect(alice.sendInput({ move: 1, aimX: 0, aimY: 0, fire: true }).sent).toBe(true);
       expect(bob.sendInput({ move: -1, fire: true }).sent).toBe(true);
+      expect(alice.simulationConfig).toEqual({
+        seed: 7,
+        matchId: 1,
+        hero: 0,
+        mode: 'duel',
+        levelId: 'ridge',
+        humans: [{ index: 0 }, { index: 1 }],
+        modifiers: { seconds: 2 },
+      });
+      expect(bob.simulationConfig).toEqual(alice.simulationConfig);
+      expect(Object.isFrozen(alice.simulationConfig)).toBe(true);
+      expect(alice.ackedInputSeq).toEqual({});
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
 
       await gateway.advanceMatches(70);
       const first = await waitForState(
@@ -174,6 +187,8 @@ describe('OnlineMatchClient delta path against the real WebSocket gateway', () =
         'alice first full snapshot',
       );
       expect(first.snapshot).toMatchObject({ seq: 1, tick: 12 });
+      expect(alice.ackedInputSeq).toEqual({ '0': 1, '1': 1 });
+      expect(first.snapshot?.ackedInputSeq).toBe(alice.ackedInputSeq);
       for (let index = 0; index < 5; index += 1) await gateway.advanceMatches(70);
       const partial = await waitForState(
         alice,
@@ -206,6 +221,8 @@ describe('OnlineMatchClient delta path against the real WebSocket gateway', () =
       expect(endedB.snapshot?.snapshot).toEqual(end.finalSnapshot);
       expect(receivedTypes.filter((type) => type === 'snapshot_delta').length).toBeGreaterThan(10);
       expect(receivedTypes.filter((type) => type === 'snapshot').length).toBeGreaterThan(0);
+      expect(alice.ackedInputSeq).toEqual({ '0': 1, '1': 1 });
+      expect(endedA.snapshot?.ackedInputSeq).toBe(alice.ackedInputSeq);
       expect(await ratings.getMatch(end.matchId)).not.toBeNull();
     } finally {
       for (const client of clients) client.dispose();

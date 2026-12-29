@@ -6,7 +6,11 @@
  * values are rejected; input-specific rejections are typed and do not kill the
  * socket.
  */
-import type { KernelSnapshot, SeatInput } from '../../../src/features/battle/kernel/match-kernel';
+import type {
+  KernelSnapshot,
+  MatchKernelConfig,
+  SeatInput,
+} from '../../../src/features/battle/kernel/match-kernel';
 import type { SnapshotDelta } from '../../../src/features/online/snapshot-delta';
 import {
   isInputClass,
@@ -84,6 +88,9 @@ export interface MatchSeat {
   readonly seat: number;
 }
 
+/** Last accepted input sequence per human seat (decimal seat index -> seq). */
+export type AckedInputSeq = Readonly<Record<string, number>>;
+
 /** Wire protocol version for match_start/snapshot/match_end; rulesetVersion is versioned separately. */
 export const MATCH_PROTOCOL_VERSION = 1 as const;
 
@@ -119,6 +126,8 @@ export interface MatchStartMessage {
   /** Human participant -> kernel roster seat. Seeds and bot seats are not exposed. */
   readonly seats: readonly MatchSeat[];
   readonly participants: readonly RoomParticipant[];
+  /** Deterministic config actually used to construct the authoritative kernel. */
+  readonly simulation?: MatchKernelConfig;
 }
 
 export interface SnapshotMessage {
@@ -132,6 +141,8 @@ export interface SnapshotMessage {
   /** Logical server match time derived from tick (monotonic). */
   readonly serverTimeMs: number;
   readonly snapshot: KernelSnapshot;
+  /** Last accepted input seq per human seat; absent seats have no accepted positive seq. */
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 export interface SnapshotDeltaMessage {
@@ -144,6 +155,8 @@ export interface SnapshotDeltaMessage {
   readonly tick: number;
   readonly serverTimeMs: number;
   readonly patch: SnapshotDelta;
+  /** Present on every delta from this server so input progress is never skipped. */
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 export interface MatchEndRating {
@@ -207,6 +220,7 @@ export interface MatchResumedMessage {
   readonly nextSeq: number;
   readonly snapshot: KernelSnapshot;
   readonly snapshotDelta?: true;
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 export interface MatchAbortedMessage {

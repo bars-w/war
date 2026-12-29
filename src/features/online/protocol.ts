@@ -8,7 +8,7 @@
  * extra fields are ignored/stripped. Outgoing frames are rebuilt from the
  * exact server-side key set so callers cannot smuggle `seat` or `playerId`.
  */
-import type { KernelSnapshot, SeatInput } from '../battle/kernel/match-kernel';
+import type { KernelSnapshot, MatchKernelConfig, SeatInput } from '../battle/kernel/match-kernel';
 import { validateSnapshotDelta, type SnapshotDelta } from './snapshot-delta';
 
 export const MATCH_RULESET_VERSION = '1' as const;
@@ -44,6 +44,9 @@ export function isMatchRatingStatus(value: unknown): value is MatchRatingStatus 
 export function isRoomId(value: unknown): value is string {
   return typeof value === 'string' && ROOM_ID_PATTERN.test(value);
 }
+
+/** Last accepted input sequence per human seat (decimal seat index -> seq). */
+export type AckedInputSeq = Readonly<Record<string, number>>;
 
 export interface AuthClientMessage {
   readonly type: 'auth';
@@ -154,6 +157,11 @@ export interface MatchStartMessage {
   readonly tickRate: typeof MATCH_TICK_RATE;
   readonly seats: readonly MatchSeat[];
   readonly participants: readonly RoomParticipant[];
+  /**
+   * Deterministic kernel config actually used by the server match. Optional
+   * for compatibility with older servers; absent means prediction stays off.
+   */
+  readonly simulation?: MatchKernelConfig;
 }
 
 export interface SnapshotMessage {
@@ -167,6 +175,8 @@ export interface SnapshotMessage {
   /** Logical server match time derived from tick. */
   readonly serverTimeMs: number;
   readonly snapshot: KernelSnapshot;
+  /** Optional additive acknowledgement map; absent seats have no accepted positive seq yet. */
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 /**
@@ -184,6 +194,8 @@ export interface SnapshotDeltaMessage {
   readonly tick: number;
   readonly serverTimeMs: number;
   readonly patch: SnapshotDelta;
+  /** Same acknowledgement metadata as a full snapshot; present on every delta from new servers. */
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 /** Sent to other connected participants when a seat enters server-side disconnect grace. */
@@ -224,6 +236,8 @@ export interface MatchResumedMessage {
   readonly snapshot: KernelSnapshot;
   /** Server supports opt-in compact `snapshot_delta` after this full resume keyframe. */
   readonly snapshotDelta?: true;
+  /** Current per-seat accepted input sequences after resume (resumed seat is reset). */
+  readonly ackedInputSeq?: AckedInputSeq;
 }
 
 export interface MatchRatingDelta {
@@ -377,6 +391,149 @@ function isNonEmptyString(value: unknown, maxLength: number): value is string {
 
 function isNullableRecord(value: unknown): value is Record<string, unknown> | null {
   return value === null || isRecord(value);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+const INVALID_SIMULATION_VALUE: unique symbol = Symbol('invalid-simulation-value');
+const SIMULATION_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  'seed',
+  'matchId',
+  'hero',
+  'mode',
+  'levelId',
+  'kit',
+  'bonus',
+  'course',
+  'modifiers',
+  'humans',
+]);
+const SIMULATION_FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_SIMULATION_DEPTH = 12;
+const MAX_SIMULATION_NODES = 2_048;
+const MAX_SIMULATION_COLLECTION = 256;
+const MAX_SIMULATION_HUMANS = 16;
+const ACK_SEAT_KEY_PATTERN = /^(0|[1-9][0-9]*)$/;
+
+interface SimulationCloneState {
+  nodes: number;
+}
+
+function cloneSimulationValue(value: unknown, depth: number, state: SimulationCloneState): unknown {
+  if (depth > MAX_SIMULATION_DEPTH) return INVALID_SIMULATION_VALUE;
+  state.nodes += 1;
+  if (state.nodes > MAX_SIMULATION_NODES) return INVALID_SIMULATION_VALUE;
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : INVALID_SIMULATION_VALUE;
+  if (Array.isArray(value)) {
+    if (value.length > MAX_SIMULATION_COLLECTION) return INVALID_SIMULATION_VALUE;
+    const result: unknown[] = [];
+    for (const entry of value) {
+      const cloned = cloneSimulationValue(entry, depth + 1, state);
+      if (cloned === INVALID_SIMULATION_VALUE) return INVALID_SIMULATION_VALUE;
+      result.push(cloned);
+    }
+    return result;
+  }
+  if (!isPlainRecord(value)) return INVALID_SIMULATION_VALUE;
+  const keys = Object.keys(value);
+  if (keys.length > MAX_SIMULATION_COLLECTION) return INVALID_SIMULATION_VALUE;
+  const result: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (SIMULATION_FORBIDDEN_KEYS.has(key)) return INVALID_SIMULATION_VALUE;
+    const cloned = cloneSimulationValue(value[key], depth + 1, state);
+    if (cloned === INVALID_SIMULATION_VALUE) return INVALID_SIMULATION_VALUE;
+    result[key] = cloned;
+  }
+  return result;
+}
+
+/**
+ * Validates and detaches the optional deterministic `MatchKernelConfig`.
+ * Mirrors the kernel's seed normalization (`>>> 0`) without creating a kernel.
+ */
+function readMatchSimulation(raw: unknown): MatchKernelConfig | null {
+  if (!isPlainRecord(raw)) return null;
+  const keys = Object.keys(raw);
+  for (const key of keys) {
+    if (!SIMULATION_ALLOWED_KEYS.has(key)) return null;
+  }
+  if (!Object.hasOwn(raw, 'seed') || !isFiniteNumber(raw.seed)) return null;
+  const result: Record<string, unknown> = { seed: raw.seed >>> 0 };
+  if (Object.hasOwn(raw, 'matchId')) {
+    if (!isNonNegativeSafeInteger(raw.matchId)) return null;
+    result.matchId = raw.matchId;
+  }
+  if (Object.hasOwn(raw, 'hero')) {
+    if (!isIntegerInRange(raw.hero, 0, 3)) return null;
+    result.hero = raw.hero;
+  }
+  if (Object.hasOwn(raw, 'mode')) {
+    if (!isNonEmptyString(raw.mode, 64)) return null;
+    result.mode = raw.mode;
+  }
+  if (Object.hasOwn(raw, 'levelId')) {
+    if (!isNonEmptyString(raw.levelId, 128)) return null;
+    result.levelId = raw.levelId;
+  }
+  const cloneState: SimulationCloneState = { nodes: 0 };
+  for (const key of ['kit', 'bonus', 'modifiers'] as const) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const cloned = cloneSimulationValue(raw[key], 1, cloneState);
+    if (cloned === INVALID_SIMULATION_VALUE || !isPlainRecord(cloned)) return null;
+    result[key] = cloned;
+  }
+  if (Object.hasOwn(raw, 'course')) {
+    if (raw.course === null) {
+      result.course = null;
+    } else {
+      const cloned = cloneSimulationValue(raw.course, 1, cloneState);
+      if (cloned === INVALID_SIMULATION_VALUE || !isPlainRecord(cloned)) return null;
+      result.course = cloned;
+    }
+  }
+  if (Object.hasOwn(raw, 'humans')) {
+    if (!Array.isArray(raw.humans) || raw.humans.length > MAX_SIMULATION_HUMANS) return null;
+    const humans: Array<{ index: number; callsign?: string }> = [];
+    const seen = new Set<number>();
+    for (const entry of raw.humans) {
+      if (!isPlainRecord(entry)) return null;
+      for (const key of Object.keys(entry)) {
+        if (key !== 'index' && key !== 'callsign') return null;
+      }
+      if (!Object.hasOwn(entry, 'index') || !isNonNegativeSafeInteger(entry.index)) return null;
+      if (seen.has(entry.index)) return null;
+      seen.add(entry.index);
+      if (Object.hasOwn(entry, 'callsign')) {
+        if (typeof entry.callsign !== 'string' || entry.callsign.length > 128) return null;
+        humans.push({ index: entry.index, callsign: entry.callsign });
+      } else {
+        humans.push({ index: entry.index });
+      }
+    }
+    result.humans = humans;
+  }
+  return result as unknown as MatchKernelConfig;
+}
+
+function readAckedInputSeq(raw: unknown): AckedInputSeq | null {
+  if (!isPlainRecord(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length > MAX_PLAYERS_BY_MODE.siege) return null;
+  const result: Record<string, number> = {};
+  for (const key of keys) {
+    if (!ACK_SEAT_KEY_PATTERN.test(key)) return null;
+    const seat = Number(key);
+    if (!Number.isSafeInteger(seat) || seat < 0 || seat >= MAX_PLAYERS_BY_MODE.siege) return null;
+    const seq = raw[key];
+    if (!isNonNegativeSafeInteger(seq)) return null;
+    result[key] = seq;
+  }
+  return result;
 }
 
 /**
@@ -728,6 +885,12 @@ function decodeMatchStart(record: Readonly<Record<string, unknown>>): ServerMess
   for (const participant of participants) {
     if (!seatPlayers.has(participant.playerId)) return null;
   }
+  let simulation: MatchKernelConfig | undefined;
+  if (Object.hasOwn(record, 'simulation')) {
+    const parsed = readMatchSimulation(record.simulation);
+    if (parsed === null) return null;
+    simulation = parsed;
+  }
   return {
     type: 'match_start',
     protocolVersion: MATCH_PROTOCOL_VERSION,
@@ -739,6 +902,7 @@ function decodeMatchStart(record: Readonly<Record<string, unknown>>): ServerMess
     tickRate: MATCH_TICK_RATE,
     seats,
     participants,
+    ...(simulation !== undefined ? { simulation } : {}),
   };
 }
 
@@ -754,6 +918,12 @@ function decodeSnapshot(record: Readonly<Record<string, unknown>>): ServerMessag
   if (!isFiniteNumber(serverTimeMs) || serverTimeMs < 0) return null;
   const snapshot = readKernelSnapshot(record.snapshot);
   if (snapshot === null) return null;
+  let ackedInputSeq: AckedInputSeq | undefined;
+  if (Object.hasOwn(record, 'ackedInputSeq')) {
+    const parsed = readAckedInputSeq(record.ackedInputSeq);
+    if (parsed === null) return null;
+    ackedInputSeq = parsed;
+  }
   return {
     type: 'snapshot',
     protocolVersion: MATCH_PROTOCOL_VERSION,
@@ -763,6 +933,7 @@ function decodeSnapshot(record: Readonly<Record<string, unknown>>): ServerMessag
     tick,
     serverTimeMs,
     snapshot,
+    ...(ackedInputSeq !== undefined ? { ackedInputSeq } : {}),
   };
 }
 
@@ -781,6 +952,12 @@ function decodeSnapshotDelta(record: Readonly<Record<string, unknown>>): ServerM
   if (!isFiniteNumber(serverTimeMs) || serverTimeMs < 0) return null;
   const patch = validateSnapshotDelta(record.patch);
   if (patch === null) return null;
+  let ackedInputSeq: AckedInputSeq | undefined;
+  if (Object.hasOwn(record, 'ackedInputSeq')) {
+    const parsed = readAckedInputSeq(record.ackedInputSeq);
+    if (parsed === null) return null;
+    ackedInputSeq = parsed;
+  }
   return {
     type: 'snapshot_delta',
     protocolVersion: MATCH_PROTOCOL_VERSION,
@@ -791,6 +968,7 @@ function decodeSnapshotDelta(record: Readonly<Record<string, unknown>>): ServerM
     tick,
     serverTimeMs,
     patch,
+    ...(ackedInputSeq !== undefined ? { ackedInputSeq } : {}),
   };
 }
 
@@ -842,6 +1020,12 @@ function decodeMatchResumed(record: Readonly<Record<string, unknown>>): ServerMe
   if (record.reconnected !== true || !isPositiveSafeInteger(nextSeq)) return null;
   const snapshot = readKernelSnapshot(record.snapshot);
   if (snapshot === null) return null;
+  let ackedInputSeq: AckedInputSeq | undefined;
+  if (Object.hasOwn(record, 'ackedInputSeq')) {
+    const parsed = readAckedInputSeq(record.ackedInputSeq);
+    if (parsed === null) return null;
+    ackedInputSeq = parsed;
+  }
   return {
     type: 'match_resumed',
     protocolVersion: MATCH_PROTOCOL_VERSION,
@@ -857,6 +1041,7 @@ function decodeMatchResumed(record: Readonly<Record<string, unknown>>): ServerMe
     nextSeq,
     snapshot,
     ...(record.snapshotDelta === true ? { snapshotDelta: true as const } : {}),
+    ...(ackedInputSeq !== undefined ? { ackedInputSeq } : {}),
   };
 }
 

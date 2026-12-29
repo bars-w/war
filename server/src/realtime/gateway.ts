@@ -399,6 +399,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
     tick: snapshot.tick,
     serverTimeMs: snapshot.serverTimeMs,
     snapshot: snapshot.snapshot,
+    ackedInputSeq: snapshot.ackedInputSeq,
   });
 
   const sendSnapshotToMember = (
@@ -427,6 +428,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
           tick: snapshot.tick,
           serverTimeMs: snapshot.serverTimeMs,
           patch: delta,
+          ackedInputSeq: snapshot.ackedInputSeq,
         };
         sendJson(state.socket, message);
         state.snapshotBaselineSeq = snapshot.seq;
@@ -621,6 +623,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       tickRate: MATCH_TICK_RATE,
       seats,
       participants: participantsOf(room),
+      simulation: match.simulationConfig,
     };
     broadcast(room, message);
   };
@@ -886,6 +889,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       { type: 'participant_reconnected', playerId: ticket.playerId, seat: seat.seat },
       state.connectionId,
     );
+    const resumedSnapshot = active.runtime.match.snapshot();
+    const resumedAck = active.runtime.match.ackedInputSeq;
     const resumed: MatchResumedMessage = {
       type: 'match_resumed',
       protocolVersion: MATCH_PROTOCOL_VERSION,
@@ -899,7 +904,8 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions): Realtime
       seats,
       reconnected: true,
       nextSeq,
-      snapshot: active.runtime.match.snapshot(),
+      snapshot: resumedSnapshot,
+      ackedInputSeq: resumedAck,
       ...(snapshotDelta ? { snapshotDelta: true as const } : {}),
     };
     sendJson(state.socket, resumed);

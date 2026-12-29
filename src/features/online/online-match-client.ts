@@ -14,7 +14,7 @@
  * kept only in private instance memory for the lifetime of the session and is
  * never exposed in state, listeners, errors or logs.
  */
-import type { SeatInput } from '../battle/kernel/match-kernel';
+import type { MatchKernelConfig, SeatInput } from '../battle/kernel/match-kernel';
 import {
   MATCH_RULESET_VERSION,
   MATCH_TICK_RATE,
@@ -25,6 +25,7 @@ import {
   isRoomId,
   normalizeSeatInput,
   readKernelSnapshot,
+  type AckedInputSeq,
   type ErrorMessage,
   type InputClass,
   type JoinClientMessage,
@@ -264,6 +265,7 @@ function createErrorInfo(
 
 const NO_DISCONNECTED_PLAYERS: readonly string[] = Object.freeze([]);
 const NO_PARTICIPANT_CONNECTIONS: readonly ParticipantConnection[] = Object.freeze([]);
+const NO_ACKED_INPUT_SEQ: AckedInputSeq = Object.freeze({});
 
 function makeInitialState(
   status: OnlineMatchStatus = 'idle',
@@ -292,6 +294,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function freezeDeep(value: unknown): void {
+  if (Array.isArray(value)) {
+    if (Object.isFrozen(value)) return;
+    for (const entry of value) freezeDeep(entry);
+    Object.freeze(value);
+    return;
+  }
+  if (!isRecord(value) || Object.isFrozen(value)) return;
+  for (const key of Object.keys(value)) freezeDeep(value[key]);
+  Object.freeze(value);
+}
+
+function freezeAckedInputSeq(acked: AckedInputSeq): AckedInputSeq {
+  return Object.freeze({ ...acked });
+}
+
 function freezeParticipants(participants: readonly RoomParticipant[]): readonly RoomParticipant[] {
   return Object.freeze(participants.map((participant) => Object.freeze({ ...participant })));
 }
@@ -313,6 +331,7 @@ function freezeRoom(message: RoomStateMessage): RoomStateMessage {
 }
 
 function freezeMatchStart(message: MatchStartMessage): MatchStartMessage {
+  if (message.simulation !== undefined) freezeDeep(message.simulation);
   return Object.freeze({
     ...message,
     seats: Object.freeze(message.seats.map((seat) => Object.freeze({ ...seat }))),
@@ -321,8 +340,11 @@ function freezeMatchStart(message: MatchStartMessage): MatchStartMessage {
 }
 
 function freezeSnapshot(message: SnapshotMessage): SnapshotMessage {
+  const ackedInputSeq =
+    message.ackedInputSeq !== undefined ? freezeAckedInputSeq(message.ackedInputSeq) : undefined;
   return Object.freeze({
     ...message,
+    ...(ackedInputSeq !== undefined ? { ackedInputSeq } : {}),
     snapshot: Object.freeze({ ...message.snapshot }),
   });
 }
@@ -523,6 +545,7 @@ export class OnlineMatchClient {
   private readonly listeners = new Set<OnlineStateListener>();
   private session: ClientSession | null = null;
   private currentState: OnlineMatchState = makeInitialState();
+  private lastAckedInputSeq: AckedInputSeq = NO_ACKED_INPUT_SEQ;
 
   constructor(options: OnlineMatchClientOptions) {
     const inputIntervalMs = options.inputIntervalMs ?? DEFAULT_INPUT_INTERVAL_MS;
@@ -586,6 +609,19 @@ export class OnlineMatchClient {
     return this.currentState.status;
   }
 
+  /**
+   * Deterministic server simulation config from `match_start.simulation`, or
+   * null for legacy servers. Purely metadata: no local kernel/prediction runs.
+   */
+  get simulationConfig(): Readonly<MatchKernelConfig> | null {
+    return this.currentState.match?.simulation ?? null;
+  }
+
+  /** Last server-acknowledged input sequence per decimal seat index (empty when none/legacy). */
+  get ackedInputSeq(): Readonly<Record<string, number>> {
+    return this.lastAckedInputSeq;
+  }
+
   /** Subscribe to state changes; returns an idempotent unsubscribe function. */
   subscribe(listener: OnlineStateListener): () => void {
     this.listeners.add(listener);
@@ -610,6 +646,7 @@ export class OnlineMatchClient {
         return Promise.reject(new OnlineClientError(info));
       }
     }
+    this.lastAckedInputSeq = NO_ACKED_INPUT_SEQ;
     const invalid = validateConnectOptions(options);
     if (invalid !== null) {
       this.currentState = makeInitialState('failed', invalid);
@@ -1179,6 +1216,7 @@ export class OnlineMatchClient {
     const wasEnded = status === 'ended' && existing === null;
     session.joinPending = false;
     const room = freezeRoom(message);
+    if (wasEnded) this.lastAckedInputSeq = NO_ACKED_INPUT_SEQ;
     this.updateState({
       status: isRoomStarting(room) ? 'starting' : 'lobby',
       room,
@@ -1251,6 +1289,7 @@ export class OnlineMatchClient {
     session.activeMatch = true;
     session.deltaBaselineReady = false;
     session.leaveRequested = false;
+    this.lastAckedInputSeq = NO_ACKED_INPUT_SEQ;
     this.cancelResumeCycle(session);
     session.seq = 0;
     session.lastInputSentAtMs = null;
@@ -1290,7 +1329,9 @@ export class OnlineMatchClient {
       return;
     }
     session.deltaBaselineReady = true;
-    this.updateState({ snapshot: freezeSnapshot(message) });
+    const frozen = freezeSnapshot(message);
+    if (frozen.ackedInputSeq !== undefined) this.lastAckedInputSeq = frozen.ackedInputSeq;
+    this.updateState({ snapshot: frozen });
   }
 
   private handleSnapshotDelta(session: ClientSession, message: SnapshotDeltaMessage): void {
@@ -1333,8 +1374,11 @@ export class OnlineMatchClient {
       tick: message.tick,
       serverTimeMs: message.serverTimeMs,
       snapshot: validated,
+      ...(message.ackedInputSeq !== undefined ? { ackedInputSeq: message.ackedInputSeq } : {}),
     };
-    this.updateState({ snapshot: freezeSnapshot(rebuilt) });
+    const frozen = freezeSnapshot(rebuilt);
+    if (frozen.ackedInputSeq !== undefined) this.lastAckedInputSeq = frozen.ackedInputSeq;
+    this.updateState({ snapshot: frozen });
   }
 
   private enableSnapshotDelta(link: TransportLink): void {
@@ -1414,6 +1458,7 @@ export class OnlineMatchClient {
     session.activeMatch = false;
     session.deltaBaselineReady = false;
     session.joinPending = false;
+    this.lastAckedInputSeq = NO_ACKED_INPUT_SEQ;
     this.cancelResumeCycle(session);
     this.updateState({
       status: 'lobby',
@@ -1543,8 +1588,10 @@ export class OnlineMatchClient {
       tickRate: message.tickRate,
       seats: message.seats,
       participants: currentMatch.participants,
+      ...(currentMatch.simulation !== undefined ? { simulation: currentMatch.simulation } : {}),
     });
     const previousSnapshot = state.snapshot;
+    const resumedAck = message.ackedInputSeq ?? previousSnapshot?.ackedInputSeq;
     // `match_resumed` has no global snapshot seq/serverTimeMs; keep the last known
     // positive snapshot seq so the next regular snapshot (whose global seq keeps
     // increasing across resume) still passes the monotonic check.
@@ -1557,7 +1604,11 @@ export class OnlineMatchClient {
       tick: message.snapshot.tick,
       serverTimeMs: Math.round((message.snapshot.tick * 1000) / MATCH_TICK_RATE),
       snapshot: message.snapshot,
+      ...(resumedAck !== undefined ? { ackedInputSeq: resumedAck } : {}),
     });
+    if (resumedSnapshot.ackedInputSeq !== undefined) {
+      this.lastAckedInputSeq = resumedSnapshot.ackedInputSeq;
+    }
     link.resumed = true;
     session.authenticated = true;
     session.activeMatch = true;
@@ -1984,6 +2035,7 @@ export class OnlineMatchClient {
     this.cleanupSession(session);
     const preserveTerminal = this.currentState.status === 'ended' || this.currentState.status === 'failed';
     if (!preserveTerminal) {
+      this.lastAckedInputSeq = NO_ACKED_INPUT_SEQ;
       this.currentState = makeInitialState('idle');
       this.notify();
     }

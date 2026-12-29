@@ -1283,3 +1283,93 @@ describe('OnlineMatchClient: snapshot_delta baseline across resume', () => {
     expect(harness.client.state.snapshot?.snapshot).toEqual(later);
   });
 });
+
+describe('OnlineMatchClient: prediction metadata across resume', () => {
+  it('preserves the frozen simulation config and applies server ack metadata from match_resumed', async () => {
+    const harness = makeHarness();
+    const { transport: first } = await openToLobby(harness);
+    const client = harness.client;
+    const simulation = {
+      seed: 0x51a7,
+      matchId: 1,
+      mode: 'duel',
+      levelId: 'ridge',
+      hero: 0,
+      humans: [{ index: 0 }, { index: 1 }],
+      modifiers: { seconds: 5 },
+    };
+    expect(client.join({ mode: 'duel', inputClass: 'keyboard_mouse' }).sent).toBe(true);
+    first.receiveJson(roomState());
+    expect(client.setReady(true).sent).toBe(true);
+    first.receiveJson(allReadyRoom());
+    first.receiveJson(matchReady());
+    first.receiveJson(matchStart({ simulation }));
+    expect(client.state.status).toBe('in-match');
+    const simulationBefore = client.simulationConfig;
+    expect(simulationBefore).toEqual(simulation);
+    expect(Object.isFrozen(simulationBefore)).toBe(true);
+
+    first.receiveJson(
+      snapshotMessage(3, 12, {
+        snapshot: kernelSnapshot(12),
+        ackedInputSeq: { '0': 5, '1': 2 },
+      }),
+    );
+    expect(client.ackedInputSeq).toEqual({ '0': 5, '1': 2 });
+
+    first.remoteClose();
+    await flushMicrotasks();
+    expect(client.state.reconnecting).toBe(true);
+    expect(client.ackedInputSeq).toEqual({ '0': 5, '1': 2 });
+    const second = transportAt(harness, 1);
+    second.openSocket();
+    second.receiveJson(
+      matchResumed({
+        snapshot: kernelSnapshot(40),
+        ackedInputSeq: { '0': 5 },
+      }),
+    );
+    expect(client.state.reconnecting).toBe(false);
+    expect(client.status).toBe('in-match');
+    // The resumed seat was reset server-side; absence means no accepted seq yet.
+    expect(client.ackedInputSeq).toEqual({ '0': 5 });
+    expect(Object.isFrozen(client.ackedInputSeq)).toBe(true);
+    expect(client.state.snapshot?.ackedInputSeq).toEqual({ '0': 5 });
+    expect(client.simulationConfig).toEqual(simulation);
+    expect(client.simulationConfig).toBe(simulationBefore);
+    expect(Object.isFrozen(client.simulationConfig)).toBe(true);
+
+    second.receiveJson(
+      snapshotMessage(7, 52, {
+        snapshot: kernelSnapshot(52),
+        ackedInputSeq: { '0': 5, '1': 1 },
+      }),
+    );
+    expect(client.ackedInputSeq).toEqual({ '0': 5, '1': 1 });
+    expect(client.state.snapshot?.ackedInputSeq).toBe(client.ackedInputSeq);
+    expect(client.simulationConfig).toBe(simulationBefore);
+  });
+
+  it('keeps last known ack metadata when a legacy match_resumed omits ack and simulation', async () => {
+    const harness = makeHarness();
+    const { transport: first } = await openToMatch(harness);
+    const client = harness.client;
+    expect(client.simulationConfig).toBeNull();
+    first.receiveJson(
+      snapshotMessage(2, 12, {
+        snapshot: kernelSnapshot(12),
+        ackedInputSeq: { '0': 4, '1': 3 },
+      }),
+    );
+    expect(client.ackedInputSeq).toEqual({ '0': 4, '1': 3 });
+    first.remoteClose();
+    await flushMicrotasks();
+    const second = transportAt(harness, 1);
+    second.openSocket();
+    second.receiveJson(matchResumed({ snapshot: kernelSnapshot(40) }));
+    expect(client.status).toBe('in-match');
+    expect(client.simulationConfig).toBeNull();
+    expect(client.ackedInputSeq).toEqual({ '0': 4, '1': 3 });
+    expect(client.state.snapshot?.ackedInputSeq).toEqual({ '0': 4, '1': 3 });
+  });
+});

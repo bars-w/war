@@ -68,6 +68,8 @@ export interface AuthoritativeSnapshot {
   readonly serverTimeMs: number;
   /** Fresh plain JSON-compatible kernel snapshot. */
   readonly snapshot: KernelSnapshot;
+  /** Last accepted positive input seq per human seat at snapshot time. */
+  readonly ackedInputSeq: Readonly<Record<string, number>>;
 }
 
 export interface AuthoritativeMatchResult {
@@ -228,6 +230,21 @@ export class AuthoritativeMatch {
   /** Fresh plain kernel snapshot for diagnostics/tests (not broadcast by itself). */
   snapshot(): KernelSnapshot {
     return this.kernel.snapshot();
+  }
+
+  /** Deterministic kernel config actually used by this match. */
+  get simulationConfig(): MatchKernelConfig {
+    return this.kernel.config;
+  }
+
+  /** Last accepted positive input sequence per human seat, keyed by decimal seat index. */
+  get ackedInputSeq(): Readonly<Record<string, number>> {
+    const acked: Record<string, number> = {};
+    for (const seat of this.seats) {
+      const seq = this.lastSeqBySeat.get(seat.seat);
+      if (seq !== undefined && seq > 0) acked[String(seat.seat)] = seq;
+    }
+    return Object.freeze(acked);
   }
 
   exportReplay(): MatchReplay {
@@ -439,6 +456,7 @@ export class AuthoritativeMatch {
       tick: snapshot.tick,
       serverTimeMs: Math.round((snapshot.tick * 1000) / MATCH_TICK_RATE),
       snapshot,
+      ackedInputSeq: this.ackedInputSeq,
     };
   }
 

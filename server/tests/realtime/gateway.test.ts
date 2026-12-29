@@ -2360,3 +2360,190 @@ describe('WebSocket gateway: opt-in compact snapshot deltas', () => {
     );
   });
 });
+
+describe('WebSocket gateway: prediction metadata contract', () => {
+  it('emits the actual simulation config and ack maps on full and delta snapshots', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, aliceStart, bobStart } = await startTwoPlayerDuel(app, guestA, guestB);
+        const expectedSimulation = {
+          seed: 0x12345678,
+          matchId: 1,
+          hero: 0,
+          mode: 'duel',
+          levelId: 'ridge',
+          humans: [{ index: 0 }, { index: 1 }],
+          modifiers: { seconds: 3 },
+        };
+        expect(aliceStart.simulation).toEqual(expectedSimulation);
+        expect(bobStart.simulation).toEqual(expectedSimulation);
+        expect(aliceStart).not.toHaveProperty('seed');
+        await enableSnapshotDelta(alice);
+
+        alice.sendJson({ type: 'input', seq: 1, input: { move: 1 } });
+        bob.sendJson({ type: 'input', seq: 1, input: { move: -1 } });
+        alice.sendJson({ type: 'ping' });
+        bob.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await bob.nextType('pong');
+        await app.advanceMatches(70);
+        const a1 = await alice.next((message) => message.seq === 1 && isSnapshotLike(message));
+        const b1 = await bob.next((message) => message.seq === 1 && isSnapshotLike(message));
+        expect(a1).toMatchObject({ type: 'snapshot', ackedInputSeq: { '0': 1, '1': 1 } });
+        expect(b1).toMatchObject({ type: 'snapshot', ackedInputSeq: { '0': 1, '1': 1 } });
+
+        // Repeated/invalid frames produce errors but never advance the ack map.
+        alice.sendJson({ type: 'input', seq: 1, input: { move: -1 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'stale_input_seq' });
+        alice.sendJson({ type: 'input', seq: 2, input: { move: 5 } });
+        expect(await alice.nextType('error')).toEqual({ type: 'error', code: 'invalid_input' });
+        alice.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await app.advanceMatches(70);
+        const a2 = await alice.next((message) => message.seq === 2 && isSnapshotLike(message));
+        const b2 = await bob.next((message) => message.seq === 2 && isSnapshotLike(message));
+        expect(a2).toMatchObject({
+          type: 'snapshot_delta',
+          baseSeq: 1,
+          seq: 2,
+          ackedInputSeq: { '0': 1, '1': 1 },
+        });
+        expect(b2).toMatchObject({ type: 'snapshot', seq: 2, ackedInputSeq: { '0': 1, '1': 1 } });
+        const seq2 = applySnapshotDelta(b1.snapshot as KernelSnapshot, a2.patch as SnapshotDelta);
+        expect(seq2).toEqual(b2.snapshot);
+
+        alice.sendJson({ type: 'input', seq: 2, input: { move: 0.5 } });
+        alice.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await app.advanceMatches(70);
+        const a3 = await alice.next((message) => message.seq === 3 && isSnapshotLike(message));
+        const b3 = await bob.next((message) => message.seq === 3 && isSnapshotLike(message));
+        expect(a3).toMatchObject({
+          type: 'snapshot_delta',
+          baseSeq: 2,
+          seq: 3,
+          ackedInputSeq: { '0': 2, '1': 1 },
+        });
+        expect(b3).toMatchObject({ type: 'snapshot', seq: 3, ackedInputSeq: { '0': 2, '1': 1 } });
+        if (seq2 === null) throw new Error('seq2 reconstruction failed');
+        expect(applySnapshotDelta(seq2, a3.patch as SnapshotDelta)).toEqual(b3.snapshot);
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          matchModifiers: { seconds: 3 },
+          seedFactory: () => 0x12345678,
+          snapshotDelta: true,
+        },
+      },
+    );
+  });
+
+  it('carries authoritative ack state through resume full baseline and following deltas', async () => {
+    await withRealtimeApp(
+      async (app) => {
+        const guestA = await app.createGuest();
+        const guestB = await app.createGuest();
+        const { alice, bob, roomId, matchId } = await startTwoPlayerDuel(app, guestA, guestB);
+        await enableSnapshotDelta(alice);
+        await enableSnapshotDelta(bob);
+
+        alice.sendJson({ type: 'input', seq: 5, input: { move: 1 } });
+        bob.sendJson({ type: 'input', seq: 2, input: { move: -1 } });
+        alice.sendJson({ type: 'ping' });
+        bob.sendJson({ type: 'ping' });
+        await alice.nextType('pong');
+        await bob.nextType('pong');
+        await app.advanceMatches(70);
+        const a1 = await alice.next((message) => message.seq === 1 && isSnapshotLike(message));
+        const b1 = await bob.next((message) => message.seq === 1 && isSnapshotLike(message));
+        expect(a1).toMatchObject({ type: 'snapshot', ackedInputSeq: { '0': 5, '1': 2 } });
+        expect(b1).toMatchObject({ type: 'snapshot', ackedInputSeq: { '0': 5, '1': 2 } });
+
+        alice.terminate();
+        expect(await bob.nextType('participant_disconnected', 1500)).toMatchObject({
+          type: 'participant_disconnected',
+          playerId: guestA.playerId,
+          seat: 0,
+          graceMs: 500,
+        });
+        await app.advanceMatches(70);
+        const b2 = await bob.next((message) => message.seq === 2 && isSnapshotLike(message));
+        expect(b2).toMatchObject({
+          type: 'snapshot_delta',
+          baseSeq: 1,
+          seq: 2,
+          ackedInputSeq: { '0': 5, '1': 2 },
+        });
+        const seq2 = applySnapshotDelta(b1.snapshot as KernelSnapshot, b2.patch as SnapshotDelta);
+        if (seq2 === null) throw new Error('seq2 reconstruction failed');
+
+        const issued = await postResumeTicket(app, guestA.token);
+        expect(issued.status).toBe(201);
+        const ticket = stringField(issued.body, 'ticket');
+        const { client: resumed, resumed: resumedMessage } = await openResumeSocket(app, ticket);
+        expect(resumedMessage).toMatchObject({
+          type: 'match_resumed',
+          matchId,
+          roomId,
+          seat: 0,
+          nextSeq: 1,
+          snapshotDelta: true,
+          // Resumed seat 0 was reset to nextSeq=1: absent means no accepted seq yet.
+          ackedInputSeq: { '1': 2 },
+        });
+        expect(resumedMessage.ackedInputSeq).not.toHaveProperty('0');
+        await enableSnapshotDelta(resumed);
+
+        // seq=0 is stale after resume and must not alter the ack map.
+        resumed.sendJson({ type: 'input', seq: 0, input: { move: 1 } });
+        expect(await resumed.nextType('error')).toEqual({ type: 'error', code: 'stale_input_seq' });
+        resumed.sendJson({ type: 'ping' });
+        await resumed.nextType('pong');
+        await app.advanceMatches(70);
+        const r3 = await resumed.next((message) => message.seq === 3 && isSnapshotLike(message));
+        const b3 = await bob.next((message) => message.seq === 3 && isSnapshotLike(message));
+        expect(r3).toMatchObject({
+          type: 'snapshot',
+          seq: 3,
+          ackedInputSeq: { '1': 2 },
+        });
+        expect(r3.ackedInputSeq).not.toHaveProperty('0');
+        expect(b3).toMatchObject({
+          type: 'snapshot_delta',
+          baseSeq: 2,
+          seq: 3,
+          ackedInputSeq: { '1': 2 },
+        });
+        expect(applySnapshotDelta(seq2, b3.patch as SnapshotDelta)).toEqual(r3.snapshot);
+
+        resumed.sendJson({ type: 'input', seq: 1, input: { move: 1 } });
+        resumed.sendJson({ type: 'ping' });
+        await resumed.nextType('pong');
+        await app.advanceMatches(70);
+        const r4 = await resumed.next((message) => message.seq === 4 && isSnapshotLike(message));
+        const b4 = await bob.next((message) => message.seq === 4 && isSnapshotLike(message));
+        expect(r4).toMatchObject({
+          type: 'snapshot_delta',
+          baseSeq: 3,
+          seq: 4,
+          ackedInputSeq: { '0': 1, '1': 2 },
+        });
+        expect(b4).toEqual(r4);
+        if (r3.snapshot === undefined) throw new Error('missing resumed snapshot');
+        expect(applySnapshotDelta(r3.snapshot as KernelSnapshot, r4.patch as SnapshotDelta)).not.toBeNull();
+      },
+      {
+        gateway: {
+          autoAdvanceMatches: false,
+          reconnectGraceMs: 500,
+          matchModifiers: { seconds: 3 },
+          seedFactory: () => 7,
+          snapshotDelta: true,
+        },
+      },
+    );
+  });
+});
