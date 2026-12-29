@@ -489,6 +489,11 @@
     "size": 107929,
     "hash": "311f1c13c25835a994617569baba26602588516d1f42ca68a63dc2493833bf65"
   },
+  "maps/map-reactor": {
+    "path": "assets/maps/map-reactor.jpg",
+    "size": 120159,
+    "hash": "2f0b0993fe0bcf685f1803139d5ec610927e3c85dff1bc9449e2e5f9b50f1865"
+  },
   "maps/map-ridge": {
     "path": "assets/maps/map-ridge.jpg",
     "size": 301470,

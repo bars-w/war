@@ -11,6 +11,7 @@ import { gallery } from './gallery';
 import { garden } from './garden';
 import { ironwork } from './ironwork';
 import { skyline, turbine } from './observatory';
+import { reactor } from './reactor';
 import { rooftops } from './rooftops';
 import { launchers, signals } from './signals';
 import { instruments } from './station';
@@ -18,9 +19,10 @@ import { instruments } from './station';
 type ArenaBuilder = (scene: T.Object3D, level: LevelConfig) => (t: number, state: View) => void;
 type ArenaTurn = (t: number, state: View) => void;
 
-const builders: Readonly<Record<string, ArenaBuilder>> = { ridge: observatory, foundry };
+const builders: Readonly<Record<string, ArenaBuilder>> = { ridge: observatory, foundry, reactor };
 const RIDGE_FOG = 0xa699ab;
 const FOUNDRY_FOG = 0x27171a;
+const REACTOR_FOG = 0x0c1a33;
 
 interface ArenaEntry {
   readonly group: T.Group;
@@ -63,7 +65,7 @@ export function arena(scene: T.Scene): (t: number, menu: boolean, level: LevelCo
         entry = {
           group,
           turn: build(group, level),
-          fog: level.id === 'foundry' ? FOUNDRY_FOG : RIDGE_FOG,
+          fog: level.id === 'foundry' ? FOUNDRY_FOG : level.id === 'reactor' ? REACTOR_FOG : RIDGE_FOG,
         };
         entries.set(level.id, entry);
       }

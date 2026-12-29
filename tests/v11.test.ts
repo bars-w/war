@@ -39,10 +39,10 @@ function jump(p: Fighter, dir: number): number {
   }
   assert.fail('No landing');
 }
-test('Ridge and Foundry replace retired arenas and place objectives on real surfaces', () => {
+test('Ridge, Foundry and Reactor replace retired arenas and place objectives on real surfaces', () => {
   assert.deepEqual(
     levels.map((l) => l.id),
-    ['ridge', 'foundry'],
+    ['ridge', 'foundry', 'reactor'],
   );
   const points = must(state('ridge').control).points;
   assert.deepEqual(
@@ -62,6 +62,30 @@ test('Ridge and Foundry replace retired arenas and place objectives on real surf
   for (const point of foundry) {
     assert.ok(
       getLevel('foundry').floors.some(
+        (floor) =>
+          floor[0] <= point.x - point.radius &&
+          floor[2] >= point.x + point.radius &&
+          Math.abs(floorY(floor, point.x) - point.y) < 1e-9,
+      ),
+      point.id,
+    );
+  }
+  // Reactor inverts the profile: side boxes at 706 flank the highest objective
+  // on the central crown (594), and every point sits on an unbroken floor band.
+  const reactor = must(state('reactor').control).points;
+  assert.deepEqual(
+    reactor.map((p) => p.id),
+    ['A', 'B', 'C'],
+  );
+  assert.equal(at(reactor, 0).y, at(reactor, 2).y);
+  assert.ok(at(reactor, 1).y < at(reactor, 0).y);
+  assert.deepEqual(
+    reactor.map((p) => p.x),
+    [1750, 2240, 2730],
+  );
+  for (const point of reactor) {
+    assert.ok(
+      getLevel('reactor').floors.some(
         (floor) =>
           floor[0] <= point.x - point.radius &&
           floor[2] >= point.x + point.radius &&

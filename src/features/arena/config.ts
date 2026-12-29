@@ -162,6 +162,75 @@ const foundry: LevelConfig = {
   ],
 };
 
-export const levels: readonly LevelConfig[] = [ridge, foundry];
+const reactorWidth = 4480;
+// The third arena is a compact reactor containment: a convex crown rises
+// above two side boxes while ring galleries and outer pockets hang off the
+// main route. Bots keep to the continuous crown walkway, players can use the
+// four launch pads for the high rings and pockets.
+const reactor: LevelConfig = {
+  id: 'reactor',
+  name: 'Реакторный контур',
+  code: '31',
+  color: '#4fe3ff',
+  width: reactorWidth,
+  route:
+    'A — левый реакторный бокс, B — центральная корона, C — правый бокс. Трапы поднимаются от стартов к короне, а под ней контур простреливается насквозь.',
+  team: 'Трамплины на старте забрасывают в боковые карманы, а с боксов — на верхние кольца. Под вентиляцией у трапов пригнитесь (S или C).',
+  spawns: [
+    [166, 840],
+    [430, 840],
+    [300, 989],
+  ],
+  shafts: [
+    [760, 970],
+    [3510, 3720],
+  ],
+  sites: [
+    [1750, 9, 88, 1],
+    [2240, 13, 100, 2],
+    [2730, 10, 88, 1],
+  ],
+  pads: [
+    [620, 840, true],
+    [3860, 840, true],
+    [1884, 706, true],
+    [2596, 706, true],
+  ],
+  floors: [
+    solid(0, reactorWidth, 989, 160, 'base'),
+    deck(0, 760, 840),
+    deck(3720, reactorWidth, 840),
+    deck(120, 400, 704, 704, 42, 'pocket'),
+    deck(4080, 4360, 704, 704, 42, 'pocket'),
+    deck(970, 1320, 840),
+    deck(3160, 3510, 840),
+    deck(1320, 1580, 840, 706),
+    deck(2900, 3160, 706, 840),
+    deck(1580, 1940, 706),
+    deck(2540, 2900, 706),
+    deck(1940, 2060, 706, 594),
+    deck(2420, 2540, 594, 706),
+    deck(2060, 2420, 594),
+    deck(1580, 1840, 470, 470, 42, 'ring'),
+    deck(2640, 2900, 470, 470, 42, 'ring'),
+    solid(1130, 1200, 782, 58, 'cargo'),
+    solid(3280, 3350, 782, 58, 'cargo'),
+    solid(1592, 1648, 664, 42, 'cargo'),
+    solid(2832, 2888, 664, 42, 'cargo'),
+    solid(2076, 2122, 546, 48, 'cargo'),
+    solid(2358, 2404, 546, 48, 'cargo'),
+    solid(1596, 1654, 428, 42, 'cargo'),
+    solid(2826, 2884, 428, 42, 'cargo'),
+    solid(60, 130, 915, 74, 'cargo'),
+    solid(4350, 4420, 915, 74, 'cargo'),
+    solid(1210, 1280, 882, 57, 'vent'),
+    solid(3200, 3270, 882, 57, 'vent'),
+    solid(-90, 7, 34, 955, 'wall'),
+    solid(reactorWidth - 7, reactorWidth + 90, 34, 955, 'wall'),
+    solid(-90, reactorWidth + 90, -86, 120, 'roof'),
+  ],
+};
+
+export const levels: readonly LevelConfig[] = [ridge, foundry, reactor];
 export const centerSpawn = (level: Pick<LevelConfig, 'width'>): [number, number] => [level.width / 2, 989];
 export const getLevel = (id: unknown): LevelConfig => levels.find((level) => level.id === id) ?? ridge;
