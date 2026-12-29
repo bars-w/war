@@ -27,10 +27,25 @@ class Memory implements CareerStorage {
 }
 
 describe('campaign progression', () => {
-  it('defines four ordered authored missions with explicit rules and presentation', () => {
-    expect(CAMPAIGN_MISSIONS.map((m) => m.id)).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
-    expect(CAMPAIGN_MISSIONS.map((m) => m.index)).toEqual([1, 2, 3, 4]);
-    expect(CAMPAIGN_MISSIONS.map((m) => m.mode)).toEqual(['domination', 'artifact', 'survival', 'crystal']);
+  it('defines six ordered authored missions across two acts with explicit rules and presentation', () => {
+    expect(CAMPAIGN_MISSIONS.map((m) => m.id)).toEqual([
+      'first-watch',
+      'breach',
+      'colossus',
+      'quiet-hour',
+      'iron-tide',
+      'broken-signal',
+    ]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.act)).toEqual([1, 1, 1, 1, 2, 2]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.mode)).toEqual([
+      'domination',
+      'artifact',
+      'survival',
+      'crystal',
+      'artifact',
+      'survival',
+    ]);
     for (const mission of CAMPAIGN_MISSIONS) {
       expect(mission.levelId).toBe('ridge');
       expect(mission.opening.length).toBeGreaterThanOrEqual(2);
@@ -42,12 +57,24 @@ describe('campaign progression', () => {
     expect(CAMPAIGN_MISSIONS[0]?.rules.limit).toBe(300);
     expect(CAMPAIGN_MISSIONS[1]?.rules.limit).toBe(40);
     expect(CAMPAIGN_MISSIONS[3]?.rules.limit).toBe(60);
+    expect(CAMPAIGN_MISSIONS[4]?.rules).toEqual({
+      seconds: 360,
+      limit: 45,
+      surge: { interval: 12, warning: 2, damage: 34, push: 300 },
+    });
+    expect(CAMPAIGN_MISSIONS[4]?.difficulty).toBe(1);
+    expect(CAMPAIGN_MISSIONS[5]?.rules).toEqual({ seconds: 420 });
+    expect(CAMPAIGN_MISSIONS[5]?.difficulty).toBe(1);
+    expect(CAMPAIGN_MISSIONS[4]?.lessons.length).toBe(4);
+    expect(CAMPAIGN_MISSIONS[5]?.lessons.length).toBe(5);
+    expect(CAMPAIGN_MISSIONS[4]?.radio.length).toBe(4);
+    expect(CAMPAIGN_MISSIONS[5]?.radio.length).toBe(4);
   });
 
   it('completes only the next mission, exactly once and in order', () => {
     let p = emptyCampaignProgress();
     expect(nextCampaignMission(p)?.id).toBe('first-watch');
-    expect(campaignProgressLabel(p)).toBe('СМЕНА 01 / 04');
+    expect(campaignProgressLabel(p)).toBe('Акт I · Смена 01 / 06');
     expect(completeCampaignMission(p, 'breach')).toBeNull();
     const next = completeCampaignMission(p, 'first-watch');
     expect(next?.completed).toEqual(['first-watch']);
@@ -59,10 +86,20 @@ describe('campaign progression', () => {
     expect(campaignComplete(p)).toBe(false);
     expect(nextCampaignMission(p)?.id).toBe('quiet-hour');
     p = completeCampaignMission(p, 'quiet-hour') ?? p;
+    expect(campaignComplete(p)).toBe(false);
+    expect(nextCampaignMission(p)?.id).toBe('iron-tide');
+    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 05 / 06');
+    p = completeCampaignMission(p, 'broken-signal') ?? p;
+    expect(campaignComplete(p)).toBe(false);
+    p = completeCampaignMission(p, 'iron-tide') ?? p;
+    expect(nextCampaignMission(p)?.id).toBe('broken-signal');
+    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 06 / 06');
+    p = completeCampaignMission(p, 'broken-signal') ?? p;
     expect(campaignComplete(p)).toBe(true);
     expect(nextCampaignMission(p)).toBeNull();
     expect(campaignProgressLabel(p)).toBe('ВСЕ СМЕНЫ ПРОЙДЕНЫ');
     expect(completeCampaignMission(p, 'quiet-hour')).toBeNull();
+    expect(completeCampaignMission(p, 'broken-signal')).toBeNull();
   });
 
   it('sanitizes untrusted progress: sequential prefix only, known seen scenes only', () => {
@@ -79,6 +116,21 @@ describe('campaign progression', () => {
       seen: ['first-watch:intro', 'breach:intro'],
     });
     expect(sanitizeCampaign({ completed: ['first-watch', 'colossus'] }).completed).toEqual(['first-watch']);
+    expect(
+      sanitizeCampaign({
+        completed: ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal'],
+        seen: ['iron-tide:intro', 'broken-signal:intro', 'unknown:intro'],
+      }),
+    ).toEqual({
+      version: 1,
+      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal'],
+      seen: ['iron-tide:intro', 'broken-signal:intro'],
+    });
+    const legacy = sanitizeCampaign({
+      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'],
+    });
+    expect(legacy.completed).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
+    expect(nextCampaignMission(legacy)?.id).toBe('iron-tide');
     expect(getCampaignMission('unknown')).toBeUndefined();
   });
 
@@ -93,6 +145,11 @@ describe('campaign progression', () => {
     const withEntry = markCampaignScene(emptyCampaignProgress(), CAMPAIGN_ENTRY_SCENE);
     expect(withEntry?.seen).toEqual(['sector07:entry']);
     expect(withEntry && markCampaignScene(withEntry, CAMPAIGN_ENTRY_SCENE)).toBeNull();
+    const actTwoMission = CAMPAIGN_MISSIONS[4];
+    if (!actTwoMission) throw new Error('missing act II mission');
+    const actTwoScene = campaignIntroScene(actTwoMission);
+    expect(actTwoScene).toBe('iron-tide:intro');
+    expect(markCampaignScene(emptyCampaignProgress(), actTwoScene)?.seen).toEqual(['iron-tide:intro']);
   });
 });
 
@@ -114,6 +171,16 @@ describe('campaign profile persistence', () => {
     const restored = restore(raw, Date.now());
     expect(restored.campaign.completed).toEqual(['first-watch']);
     expect(restored.campaign.seen).toEqual(['first-watch:intro']);
+
+    raw.campaign = {
+      version: 1,
+      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'],
+      seen: ['iron-tide:intro', 'broken-signal:intro'],
+    };
+    const continued = restore(raw, Date.now());
+    expect(continued.campaign.completed).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
+    expect(continued.campaign.seen).toEqual(['iron-tide:intro', 'broken-signal:intro']);
+    expect(nextCampaignMission(continued.campaign)?.id).toBe('iron-tide');
   });
 
   it('store commands persist progress, update the frozen view, and survive reload', () => {

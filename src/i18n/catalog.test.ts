@@ -279,6 +279,19 @@ describe('i18n catalog integrity', () => {
       'campaign.mission.breach.debrief.victoryText',
       'campaign.mission.colossus.radio.last-wave.text',
       'campaign.mission.quiet-hour.lesson.data.body',
+      'campaign.act.label',
+      'campaign.mission.iron-tide.title',
+      'campaign.mission.iron-tide.goal',
+      'campaign.mission.iron-tide.opening.2.text',
+      'campaign.mission.iron-tide.lesson.hold.body',
+      'campaign.mission.iron-tide.radio.tide.text',
+      'campaign.mission.iron-tide.debrief.victoryText',
+      'campaign.mission.broken-signal.title',
+      'campaign.mission.broken-signal.premise',
+      'campaign.mission.broken-signal.opening.0.kicker',
+      'campaign.mission.broken-signal.lesson.core.title',
+      'campaign.mission.broken-signal.radio.second-wave.speaker',
+      'campaign.mission.broken-signal.debrief.defeatTitle',
       'campaign.archive.title',
       'meta.tab.armory',
       'meta.store.tryOn',
@@ -297,6 +310,9 @@ describe('i18n catalog integrity', () => {
     expect(ALL_EN['commerce.consent.allow']).toBe('Allow');
     expect(ALL_EN['commerce.consent.decline']).toBe('Decline');
     expect(ALL_EN['campaign.mode.domination']).toBe('Capture');
+    expect(ALL_EN['campaign.act.label']).toBe('ACT {roman}');
+    expect(ALL_EN['campaign.mission.iron-tide.title']).toBe('Iron Tide');
+    expect(ALL_EN['campaign.mission.broken-signal.title']).toBe('Broken Signal');
     expect(ALL_EN['meta.tab.armory']).toBe('Armory');
     expect(ALL_EN['reports.outcome.victory']).toBe('Victory');
     expect(ALL_EN['loading.failed']).toBe('Loading failed. Check your connection.');

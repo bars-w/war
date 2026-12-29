@@ -1,7 +1,11 @@
 import type { GameMode, MatchModifiers } from '../battle/match/model';
 
 /** Stable mission identifiers used in profiles and DOM ids. */
-export type CampaignMissionId = 'first-watch' | 'breach' | 'colossus' | 'quiet-hour';
+export type CampaignMissionId =
+  'first-watch' | 'breach' | 'colossus' | 'quiet-hour' | 'iron-tide' | 'broken-signal';
+
+/** Story acts: Act I is the original four shifts, Act II is the follow-up pair. */
+export type CampaignAct = 1 | 2;
 
 export interface CampaignProgress {
   readonly version: 1;
@@ -57,6 +61,7 @@ export interface CampaignDebrief {
 export interface CampaignMission {
   readonly id: CampaignMissionId;
   readonly index: number;
+  readonly act: CampaignAct;
   readonly title: string;
   readonly mode: GameMode;
   readonly levelId: string;

@@ -113,7 +113,7 @@ function sampleReport(): MatchReport {
 }
 
 function completeAll(career: CareerStore): void {
-  for (const id of ['first-watch', 'breach', 'colossus', 'quiet-hour']) {
+  for (const id of ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal']) {
     expect(career.completeCampaignMission(id)).toBe(true);
   }
 }
@@ -129,15 +129,18 @@ describe('campaign UI localization', () => {
     const h = harness();
     h.view.drawLauncher();
     const host = h.dom.staticButtons.get('campaignStart') ?? new FakeButton();
-    expect(host.innerHTML).toContain('СМЕНА 01 / 04');
+    expect(host.innerHTML).toContain('Акт I · Смена 01 / 06');
     expect(host.innerHTML).toContain('НАЧАТЬ СМЕНУ');
     expect(host.innerHTML).toContain('Первая смена');
-    expect(host.setAttribute).toHaveBeenCalledWith('aria-label', 'Смена 1: Первая смена. Открыть брифинг');
+    expect(host.setAttribute).toHaveBeenCalledWith(
+      'aria-label',
+      'Акт I, смена 1: Первая смена. Открыть брифинг',
+    );
 
     h.view.open();
     let last = h.popCalls.at(-1);
     expect(last?.type).toBe('campaignScene');
-    expect(last?.title).toBe('Смена 01 / 04 · Первая смена');
+    expect(last?.title).toBe('Акт I · Смена 01 / 06 · Первая смена');
     expect(last?.html).toContain('СЕКТОР 07 · НЕБЕСНЫЙ РУБЕЖ · 05:40');
     expect(last?.html).toContain('Первая смена');
     expect(last?.html).toContain('Высотная обсерватория просыпается в тумане.');
@@ -155,9 +158,9 @@ describe('campaign UI localization', () => {
 
     last = h.popCalls.at(-1);
     expect(last?.type).toBe('campaignBriefing');
-    expect(last?.title).toBe('Смена 01 / 04');
+    expect(last?.title).toBe('Акт I · Смена 01 / 06');
     for (const label of [
-      'ОПЕРАЦИЯ «ВАХТА» · НЕБЕСНЫЙ РУБЕЖ',
+      'ОПЕРАЦИЯ «ВАХТА» · Акт I · НЕБЕСНЫЙ РУБЕЖ',
       'Первая смена',
       'Захватите и удерживайте узлы, пока счёт отряда не достигнет 300 очков.',
       'ЗАДАЧА',
@@ -177,7 +180,7 @@ describe('campaign UI localization', () => {
     victory.view.debrief('first-watch', sampleReport(), true);
     last = victory.popCalls.at(-1);
     expect(last?.type).toBe('campaignVictory');
-    expect(last?.title).toBe('Смена 01 / 04 · Первая смена');
+    expect(last?.title).toBe('Акт I · Смена 01 / 06 · Первая смена');
     for (const label of [
       'ОТЧЁТ ПРИНЯТ',
       'СМЕНА ПРИНЯТА',
@@ -203,7 +206,7 @@ describe('campaign UI localization', () => {
     const archive = harness();
     completeAll(archive.career);
     archive.view.drawLauncher();
-    expect(archive.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('СЮЖЕТНАЯ АРКА · 04 / 04');
+    expect(archive.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('СЮЖЕТНАЯ АРКА · 06 / 06');
     expect(archive.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('СМЕНЫ ПРОЙДЕНЫ');
     expect(archive.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('Архив операций');
     expect(archive.dom.staticButtons.get('campaignStart')?.setAttribute).toHaveBeenLastCalledWith(
@@ -215,10 +218,12 @@ describe('campaign UI localization', () => {
     expect(last?.type).toBe('campaignArchive');
     expect(last?.title).toBe('Архив операций');
     for (const label of [
-      'ОПЕРАЦИЯ «ВАХТА» · ИТОГИ',
+      'ОПЕРАЦИЯ «ВАХТА» · АКТЫ I–II · ИТОГИ',
       'Сектор 07',
-      'Все смены первого акта пройдены.',
-      'СМЕНА 01 · Захват',
+      'Все смены первого и второго актов пройдены.',
+      'Акт I · СМЕНА 01 · Захват',
+      'Акт II · СМЕНА 05 · Артефакт',
+      'Акт II · СМЕНА 06 · Осада',
       'ПРОЙДЕНО',
       'Брифинг и повтор',
     ]) {
@@ -230,21 +235,24 @@ describe('campaign UI localization', () => {
   it('renders every campaign screen in English without Cyrillic and follows locale changes before render', () => {
     const h = harness();
     h.view.drawLauncher();
-    expect(h.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('СМЕНА 01 / 04');
+    expect(h.dom.staticButtons.get('campaignStart')?.innerHTML).toContain('Акт I · Смена 01 / 06');
 
     setLocale('en-US');
     h.view.drawLauncher();
     let host = h.dom.staticButtons.get('campaignStart');
-    expect(host?.innerHTML).toContain('SHIFT 01 / 04');
+    expect(host?.innerHTML).toContain('ACT I · Shift 01 / 06');
     expect(host?.innerHTML).toContain('START SHIFT');
     expect(host?.innerHTML).toContain('First Shift');
     expect(CYRILLIC.test(host?.innerHTML ?? '')).toBe(false);
-    expect(host?.setAttribute).toHaveBeenLastCalledWith('aria-label', 'Shift 1: First Shift. Open briefing');
+    expect(host?.setAttribute).toHaveBeenLastCalledWith(
+      'aria-label',
+      'ACT I, shift 1: First Shift. Open briefing',
+    );
 
     h.view.open();
     let last = h.popCalls.at(-1);
     expect(last?.type).toBe('campaignScene');
-    expect(last?.title).toBe('Shift 01 / 04 · First Shift');
+    expect(last?.title).toBe('ACT I · Shift 01 / 06 · First Shift');
     expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
     for (const label of [
       'SECTOR 07 · SKYLINE · 05:40',
@@ -267,10 +275,10 @@ describe('campaign UI localization', () => {
 
     last = h.popCalls.at(-1);
     expect(last?.type).toBe('campaignBriefing');
-    expect(last?.title).toBe('Shift 01 / 04');
+    expect(last?.title).toBe('ACT I · Shift 01 / 06');
     expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
     for (const label of [
-      'OPERATION WATCH · SKYLINE',
+      'OPERATION WATCH · ACT I · SKYLINE',
       'First Shift',
       "Capture and hold the nodes until the squad's score reaches 300 points.",
       'OBJECTIVE',
@@ -291,7 +299,7 @@ describe('campaign UI localization', () => {
     victory.view.debrief('first-watch', sampleReport(), true);
     last = victory.popCalls.at(-1);
     expect(last?.type).toBe('campaignVictory');
-    expect(last?.title).toBe('Shift 01 / 04 · First Shift');
+    expect(last?.title).toBe('ACT I · Shift 01 / 06 · First Shift');
     expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
     for (const label of [
       'REPORT ACCEPTED',
@@ -310,7 +318,7 @@ describe('campaign UI localization', () => {
     const defeat = harness();
     defeat.view.debrief('quiet-hour', null, false);
     last = defeat.popCalls.at(-1);
-    expect(last?.title).toBe('Shift 04 / 04 · Quiet Hour');
+    expect(last?.title).toBe('ACT I · Shift 04 / 06 · Quiet Hour');
     expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
     expect(last?.html).toContain('SIGNAL LOST');
     expect(last?.html).toContain('ROTATION STARTED');
@@ -320,7 +328,7 @@ describe('campaign UI localization', () => {
     completeAll(archive.career);
     archive.view.drawLauncher();
     host = archive.dom.staticButtons.get('campaignStart');
-    expect(host?.innerHTML).toContain('STORY ARC · 04 / 04');
+    expect(host?.innerHTML).toContain('STORY ARC · 06 / 06');
     expect(host?.innerHTML).toContain('ALL SHIFTS COMPLETE');
     expect(host?.innerHTML).toContain('Operations archive');
     expect(CYRILLIC.test(host?.innerHTML ?? '')).toBe(false);
@@ -334,10 +342,12 @@ describe('campaign UI localization', () => {
     expect(last?.title).toBe('Operations archive');
     expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
     for (const label of [
-      'OPERATION WATCH · RESULTS',
+      'OPERATION WATCH · ACTS I–II · RESULTS',
       'Sector 07',
-      'All shifts of the first act are complete.',
-      'SHIFT 01 · Capture',
+      'All shifts of the first and second acts are complete.',
+      'ACT I · SHIFT 01 · Capture',
+      'ACT II · SHIFT 05 · Artifact',
+      'ACT II · SHIFT 06 · Siege',
       'COMPLETED',
       'Briefing & replay',
     ]) {
@@ -345,5 +355,123 @@ describe('campaign UI localization', () => {
     }
     expect(archive.appended.at(-1)?.innerHTML).toBe('To hangar');
     expect(CYRILLIC.test(archive.appended.map((button) => button.innerHTML).join(' '))).toBe(false);
+  });
+
+  it('presents Act II missions in launcher, scenes, briefings and archive in both locales', () => {
+    const completeActOne = (career: CareerStore): void => {
+      for (const id of ['first-watch', 'breach', 'colossus', 'quiet-hour']) {
+        expect(career.completeCampaignMission(id)).toBe(true);
+      }
+    };
+
+    const ru = harness();
+    completeActOne(ru.career);
+    ru.view.drawLauncher();
+    let host = ru.dom.staticButtons.get('campaignStart');
+    expect(host?.innerHTML).toContain('Акт II · Смена 05 / 06');
+    expect(host?.innerHTML).toContain('ПРОДОЛЖИТЬ СМЕНУ');
+    expect(host?.innerHTML).toContain('Железный прилив');
+    expect(host?.setAttribute).toHaveBeenLastCalledWith(
+      'aria-label',
+      'Акт II, смена 5: Железный прилив. Открыть брифинг',
+    );
+    ru.view.open();
+    let last = ru.popCalls.at(-1);
+    expect(last?.type).toBe('campaignScene');
+    expect(last?.title).toBe('Акт II · Смена 05 / 06 · Железный прилив');
+    expect(last?.html).toContain('ЗАТОПЛЕННЫЙ ЯРУС · 06:45');
+    expect(last?.html).toContain('Железный прилив');
+    expect(last?.html).toContain('01 / 03');
+    ru.click('campaignSkip');
+    last = ru.popCalls.at(-1);
+    expect(last?.type).toBe('campaignBriefing');
+    expect(last?.title).toBe('Акт II · Смена 05 / 06');
+    for (const label of [
+      'ОПЕРАЦИЯ «ВАХТА» · Акт II · НЕБЕСНЫЙ РУБЕЖ',
+      '45 очков',
+      'Артефакт',
+      '6 мин',
+      'Тяжёлая',
+    ]) {
+      expect(last?.html, label).toContain(label);
+    }
+    expect(ru.career.completeCampaignMission('iron-tide')).toBe(true);
+    ru.view.open();
+    last = ru.popCalls.at(-1);
+    expect(last?.type).toBe('campaignScene');
+    expect(last?.title).toBe('Акт II · Смена 06 / 06 · Сбитый сигнал');
+    expect(last?.html).toContain('ЖИЛОЙ ЯРУС · 07:10');
+    ru.click('campaignSkip');
+    last = ru.popCalls.at(-1);
+    expect(last?.type).toBe('campaignBriefing');
+    for (const label of ['Осада', '7 мин', 'Тяжёлая', 'пять волн']) {
+      expect(last?.html, label).toContain(label);
+    }
+    expect(ru.career.completeCampaignMission('broken-signal')).toBe(true);
+    ru.view.open();
+    last = ru.popCalls.at(-1);
+    expect(last?.type).toBe('campaignArchive');
+    expect(last?.html).toContain('Акт II · СМЕНА 05 · Артефакт');
+    expect(last?.html).toContain('Акт II · СМЕНА 06 · Осада');
+    expect(last?.html).toContain('Железный прилив');
+    expect(last?.html).toContain('Сбитый сигнал');
+    expect((last?.html ?? '').match(/<article /g)).toHaveLength(6);
+    expect((last?.html ?? '').match(/data-act="2"/g)?.length).toBeGreaterThanOrEqual(2);
+
+    const en = harness();
+    completeActOne(en.career);
+    setLocale('en-US');
+    en.view.drawLauncher();
+    host = en.dom.staticButtons.get('campaignStart');
+    expect(host?.innerHTML).toContain('ACT II · Shift 05 / 06');
+    expect(host?.innerHTML).toContain('CONTINUE SHIFT');
+    expect(host?.innerHTML).toContain('Iron Tide');
+    expect(host?.setAttribute).toHaveBeenLastCalledWith(
+      'aria-label',
+      'ACT II, shift 5: Iron Tide. Open briefing',
+    );
+    en.view.open();
+    last = en.popCalls.at(-1);
+    expect(last?.type).toBe('campaignScene');
+    expect(last?.title).toBe('ACT II · Shift 05 / 06 · Iron Tide');
+    expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
+    expect(last?.html).toContain('FLOODED TIER · 06:45');
+    expect(last?.html).toContain('01 / 03');
+    en.click('campaignSkip');
+    last = en.popCalls.at(-1);
+    expect(last?.type).toBe('campaignBriefing');
+    expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
+    for (const label of ['OPERATION WATCH · ACT II · SKYLINE', '45 points', 'Artifact', '6 min', 'Hard']) {
+      expect(last?.html, label).toContain(label);
+    }
+    expect(en.career.completeCampaignMission('iron-tide')).toBe(true);
+    en.view.open();
+    last = en.popCalls.at(-1);
+    expect(last?.type).toBe('campaignScene');
+    expect(last?.title).toBe('ACT II · Shift 06 / 06 · Broken Signal');
+    expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
+    expect(last?.html).toContain('HABITATION TIER · 07:10');
+    en.click('campaignSkip');
+    last = en.popCalls.at(-1);
+    expect(last?.type).toBe('campaignBriefing');
+    expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
+    for (const label of ['Siege', '7 min', 'Hard', 'five waves']) {
+      expect(last?.html, label).toContain(label);
+    }
+    expect(en.career.completeCampaignMission('broken-signal')).toBe(true);
+    en.view.open();
+    last = en.popCalls.at(-1);
+    expect(last?.type).toBe('campaignArchive');
+    expect(CYRILLIC.test(last?.html ?? '')).toBe(false);
+    for (const label of [
+      'OPERATION WATCH · ACTS I–II · RESULTS',
+      'ACT II · SHIFT 05 · Artifact',
+      'ACT II · SHIFT 06 · Siege',
+      'Iron Tide',
+      'Broken Signal',
+    ]) {
+      expect(last?.html, label).toContain(label);
+    }
+    expect((last?.html ?? '').match(/<article /g)).toHaveLength(6);
   });
 });

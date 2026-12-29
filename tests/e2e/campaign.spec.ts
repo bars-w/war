@@ -18,7 +18,7 @@ test('campaign is the primary entry: opening scenes, briefing, mission, pause an
 
   await expect(page.locator('#campaignStart')).toBeVisible();
   await expect(page.locator('#campaignStart')).toContainText('НАЧАТЬ СМЕНУ');
-  await expect(page.locator('#campaignStart')).toContainText('СМЕНА 01 / 04');
+  await expect(page.locator('#campaignStart')).toContainText(/Акт I · Смена 01 \/ 06/i);
   await expect(page.locator('#go')).toContainText('Свободный бой');
 
   await page.locator('#campaignStart').click();
@@ -101,21 +101,29 @@ test('completed campaign exposes the operation archive with replayable briefings
     },
     {
       key: PROFILE_KEY,
-      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'],
-      seen: ['first-watch:intro', 'breach:intro', 'colossus:intro', 'quiet-hour:intro'],
+      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal'],
+      seen: [
+        'first-watch:intro',
+        'breach:intro',
+        'colossus:intro',
+        'quiet-hour:intro',
+        'iron-tide:intro',
+        'broken-signal:intro',
+      ],
     },
   );
   await reloadReady(page);
   await expect(page.locator('#campaignStart')).toContainText('СМЕНЫ ПРОЙДЕНЫ');
   await page.locator('#campaignStart').click();
   await expect(page.locator('#box')).toHaveAttribute('data-screen', 'campaignArchive');
-  await expect(page.locator('.campaign-archive article')).toHaveCount(4);
-  await expect(page.locator('.campaign-step.done')).toHaveCount(4);
+  await expect(page.locator('.campaign-archive article')).toHaveCount(6);
+  await expect(page.locator('.campaign-archive')).toContainText(/Акт II/i);
+  await expect(page.locator('.campaign-step.done')).toHaveCount(6);
   await expect(page.locator('[data-campaign-replay="first-watch"]')).toBeEnabled();
   await page.locator('[data-campaign-replay="first-watch"]').click();
   await expect(page.locator('#box')).toHaveAttribute('data-screen', 'campaignBriefing');
   await expect(page.locator('#campaignLaunch')).toHaveText('Повторить смену');
-  await expect(page.locator('.campaign-step.done')).toHaveCount(4);
+  await expect(page.locator('.campaign-step.done')).toHaveCount(6);
   expect(errors).toEqual([]);
 });
 

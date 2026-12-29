@@ -56,6 +56,10 @@ function shiftIndex(mission: Pick<CampaignMission, 'index'>): string {
   return String(mission.index).padStart(2, '0');
 }
 
+function actLabel(act: CampaignMission['act']): string {
+  return t('campaign.act.label', { roman: act === 1 ? 'I' : 'II' });
+}
+
 function modeLabel(mode: CampaignMission['mode']): string {
   const key = MODE_KEYS[mode];
   return key ? t(key) : rules[mode].name;
@@ -84,6 +88,8 @@ function missionPath(completed: readonly string[]): string {
         return (
           '<span class="campaign-step' +
           (done ? ' done' : '') +
+          '" data-act="' +
+          mission.act +
           '"><i>' +
           (done ? '✓' : '0' + mission.index) +
           '</i><b>' +
@@ -231,7 +237,14 @@ export function campaignViews(actions: CampaignActions): CampaignView {
         '</b><span>' +
         next.title +
         '</span><i aria-hidden="true">→</i>';
-      host.setAttribute('aria-label', t('campaign.launcher.aria', { index: next.index, title: next.title }));
+      host.setAttribute(
+        'aria-label',
+        t('campaign.launcher.aria', {
+          act: actLabel(next.act),
+          index: next.index,
+          title: next.title,
+        }),
+      );
     } else {
       host.innerHTML =
         '<small>' +
@@ -271,6 +284,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
       pop(
         'campaignScene',
         t('campaign.modal.shiftTitle', {
+          act: actLabel(mission.act),
           index: shiftIndex(mission),
           total: missionCount(),
           title: mission.title,
@@ -309,10 +323,14 @@ export function campaignViews(actions: CampaignActions): CampaignView {
     const secondaries = mission.opening.length > 1 ? mission.opening[1] : undefined;
     pop(
       'campaignBriefing',
-      t('campaign.modal.shift', { index: shiftIndex(mission), total: missionCount() }),
+      t('campaign.modal.shift', {
+        act: actLabel(mission.act),
+        index: shiftIndex(mission),
+        total: missionCount(),
+      }),
       '<div class="campaign-brief">' +
         '<div class="campaign-kicker">' +
-        t('campaign.briefing.kicker') +
+        t('campaign.briefing.kicker', { act: actLabel(mission.act) }) +
         '</div>' +
         '<h3>' +
         mission.title +
@@ -382,6 +400,7 @@ export function campaignViews(actions: CampaignActions): CampaignView {
     pop(
       victory ? 'campaignVictory' : 'campaignDefeat',
       t('campaign.modal.shiftTitle', {
+        act: actLabel(mission.act),
         index: shiftIndex(mission),
         total: missionCount(),
         title: mission.title,
@@ -453,8 +472,11 @@ export function campaignViews(actions: CampaignActions): CampaignView {
             return (
               '<article class="' +
               (done ? 'done' : '') +
+              '" data-act="' +
+              m.act +
               '"><div><small>' +
               t('campaign.archive.cardKicker', {
+                act: actLabel(m.act),
                 index: shiftIndex(m),
                 mode: modeLabel(m.mode),
               }) +

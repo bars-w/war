@@ -21,6 +21,8 @@ const RU_TEXT_HASHES: Readonly<Record<CampaignMissionId, string>> = {
   breach: 'a3bb5e16cfab74d7c73796b6bc984c693182374dd66c7ac38acce14a85845741',
   colossus: 'bdca2a634b3dc971d3a6c7758feb4e5c1a9bfe2ced5ce9b636e3aea3fda75322',
   'quiet-hour': 'd04d28ed21081878493effc9c423c60726157374e098190df001951c5f27a63e',
+  'iron-tide': 'e9132b83d1db9abb4f1c0d41f7d4b6894c9c6d32fed63feeab3a3bf8009931fc',
+  'broken-signal': 'add32dbc3abf4b2e99c5659f7ed8d772b130c0c7b4340616ad61eec68c0d0067',
 };
 
 function textOf(mission: CampaignMission) {
@@ -48,6 +50,7 @@ function structureOf(mission: CampaignMission) {
   return {
     id: mission.id,
     index: mission.index,
+    act: mission.act,
     mode: mission.mode,
     levelId: mission.levelId,
     rules: mission.rules,
@@ -67,8 +70,16 @@ afterEach(() => {
 
 describe('campaign localization', () => {
   it('keeps canonical CAMPAIGN_MISSIONS Russian text and structure identical to the pre-i18n snapshot', () => {
-    expect(CAMPAIGN_MISSIONS).toHaveLength(4);
-    expect(campaignOrder).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
+    expect(CAMPAIGN_MISSIONS).toHaveLength(6);
+    expect(campaignOrder).toEqual([
+      'first-watch',
+      'breach',
+      'colossus',
+      'quiet-hour',
+      'iron-tide',
+      'broken-signal',
+    ]);
+    expect(CAMPAIGN_MISSIONS.map((mission) => mission.act)).toEqual([1, 1, 1, 1, 2, 2]);
     for (const mission of CAMPAIGN_MISSIONS) {
       const hash = createHash('sha256')
         .update(JSON.stringify(textOf(mission)))
@@ -86,16 +97,22 @@ describe('campaign localization', () => {
       'almost',
     ]);
     expect(CAMPAIGN_MISSIONS[3]?.radio[0]?.speaker).toBe('Риф');
+    expect(CAMPAIGN_MISSIONS[4]?.title).toBe('Железный прилив');
+    expect(CAMPAIGN_MISSIONS[4]?.act).toBe(2);
+    expect(CAMPAIGN_MISSIONS[4]?.goal).toContain('45 очков');
+    expect(CAMPAIGN_MISSIONS[5]?.title).toBe('Сбитый сигнал');
+    expect(CAMPAIGN_MISSIONS[5]?.act).toBe(2);
+    expect(CAMPAIGN_MISSIONS[5]?.goal).toContain('пять волн');
     // The canonical export stays Russian even when another locale is active.
     setLocale('en');
     expect(CAMPAIGN_MISSIONS[0]?.title).toBe('Первая смена');
-    expect(campaignProgressLabel({ version: 1, completed: [], seen: [] })).toBe('SHIFT 01 / 04');
+    expect(campaignProgressLabel({ version: 1, completed: [], seen: [] })).toBe('ACT I · Shift 01 / 06');
   });
 
   it('exposes complete English missions with identical mechanics, ids, conditions and scene metadata', () => {
     const ru = localizedCampaignMissions('ru');
     const en = localizedCampaignMissions('en');
-    expect(en).toHaveLength(4);
+    expect(en).toHaveLength(6);
     expect(en.map((mission) => mission.id)).toEqual(ru.map((mission) => mission.id));
     for (let index = 0; index < ru.length; index += 1) {
       const ruMission = ru[index];
@@ -128,7 +145,7 @@ describe('campaign localization', () => {
         expect(CYRILLIC.test(JSON.stringify(lesson))).toBe(false);
       }
       for (const line of enMission.radio) {
-        expect(line.speaker).toBe('Reef');
+        expect(['Reef', 'Voss']).toContain(line.speaker);
         expect(line.text.length).toBeGreaterThan(0);
         expect(CYRILLIC.test(JSON.stringify(line))).toBe(false);
       }
@@ -140,6 +157,13 @@ describe('campaign localization', () => {
     expect(first?.radio[0]?.text).toContain('Shift, this is Reef.');
     expect(en[2]?.debrief.victoryTitle).toBe('SHIFT CLOSED');
     expect(en[3]?.lessons[0]?.title).toBe('DATA CORES');
+    expect(en[4]?.title).toBe('Iron Tide');
+    expect(en[4]?.debrief.victoryTitle).toBe('THE TIDE RECEDES');
+    expect(en[4]?.radio[0]?.text).toContain('The lower tier is flooded');
+    expect(en[5]?.title).toBe('Broken Signal');
+    expect(en[5]?.lessons[4]?.title).toBe('THE COLOSSUS CORE');
+    expect(en[5]?.radio[1]?.speaker).toBe('Voss');
+    expect(en[5]?.debrief.defeatTitle).toBe('SIGNAL LOST');
   });
 
   it('resolves localized missions by id and follows the active locale', () => {
@@ -147,12 +171,16 @@ describe('campaign localization', () => {
     expect(getCampaignMission('breach')?.title).toBe('Трещина');
     expect(getCampaignMission('breach', 'en')?.title).toBe('The Breach');
     expect(requireCampaignMission('colossus', 'en').title).toBe('Colossus');
+    expect(requireCampaignMission('iron-tide', 'en').title).toBe('Iron Tide');
+    expect(requireCampaignMission('broken-signal', 'ru').title).toBe('Сбитый сигнал');
     expect(getCampaignMission('unknown')).toBeUndefined();
 
     setLocale('en-US');
     expect(getLocale()).toBe('en');
     expect(getCampaignMission('first-watch')?.title).toBe('First Shift');
     expect(requireCampaignMission('quiet-hour').goal).toContain('60 points');
+    expect(requireCampaignMission('iron-tide').goal).toContain('45 points');
+    expect(requireCampaignMission('broken-signal').goal).toContain('five waves');
     expect(nextCampaignMission({ version: 1, completed: ['first-watch', 'breach'], seen: [] })?.title).toBe(
       'Colossus',
     );
@@ -165,11 +193,18 @@ describe('campaign localization', () => {
 
   it('localizes campaign progress labels, completion and next-mission accessors', () => {
     const empty = { version: 1 as const, completed: [] as CampaignMissionId[], seen: [] as string[] };
-    expect(campaignProgressLabel(empty, 'ru')).toBe('СМЕНА 01 / 04');
-    expect(campaignProgressLabel(empty, 'en')).toBe('SHIFT 01 / 04');
+    expect(campaignProgressLabel(empty, 'ru')).toBe('Акт I · Смена 01 / 06');
+    expect(campaignProgressLabel(empty, 'en')).toBe('ACT I · Shift 01 / 06');
     const done = {
       version: 1 as const,
-      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'] as CampaignMissionId[],
+      completed: [
+        'first-watch',
+        'breach',
+        'colossus',
+        'quiet-hour',
+        'iron-tide',
+        'broken-signal',
+      ] as CampaignMissionId[],
       seen: [] as string[],
     };
     expect(campaignProgressLabel(done, 'ru')).toBe('ВСЕ СМЕНЫ ПРОЙДЕНЫ');
@@ -177,6 +212,23 @@ describe('campaign localization', () => {
     expect(campaignComplete(done)).toBe(true);
     expect(nextCampaignMission(done, 'en')).toBeNull();
     expect(campaignComplete(empty)).toBe(false);
+
+    const actOneDone = {
+      version: 1 as const,
+      completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'] as CampaignMissionId[],
+      seen: [] as string[],
+    };
+    expect(campaignComplete(actOneDone)).toBe(false);
+    expect(nextCampaignMission(actOneDone, 'ru')?.id).toBe('iron-tide');
+    expect(nextCampaignMission(actOneDone, 'en')?.title).toBe('Iron Tide');
+    expect(campaignProgressLabel(actOneDone, 'ru')).toBe('Акт II · Смена 05 / 06');
+    expect(campaignProgressLabel(actOneDone, 'en')).toBe('ACT II · Shift 05 / 06');
+    const midActTwo = {
+      ...actOneDone,
+      completed: [...actOneDone.completed, 'iron-tide' as CampaignMissionId],
+    };
+    expect(nextCampaignMission(midActTwo, 'en')?.title).toBe('Broken Signal');
+    expect(campaignProgressLabel(midActTwo, 'en')).toBe('ACT II · Shift 06 / 06');
 
     setLocale('en');
     const active = {
@@ -186,7 +238,7 @@ describe('campaign localization', () => {
     };
     expect(nextCampaignMission(active)?.index).toBe(2);
     expect(nextCampaignMission(active)?.title).toBe('The Breach');
-    expect(campaignProgressLabel(active)).toBe('SHIFT 02 / 04');
+    expect(campaignProgressLabel(active)).toBe('ACT I · Shift 02 / 06');
   });
 
   it('delivers English mission title, goal, lessons and radio in CampaignDirector feedback', () => {

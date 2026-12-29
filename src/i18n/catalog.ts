@@ -8,8 +8,6 @@ import type { Locale } from './locale';
  *
  * `ru` is the source of truth for the key set. The English catalog below is
  * typed as `Record<MessageKey, string>`, so a missing or extra key fails
- * `tsc`. Values are plain text/templates: the core never interprets HTML.
- */
 export const RU_MESSAGES = {
   'common.retry': 'Повторить',
   'common.close': 'Закрыть',
@@ -411,7 +409,7 @@ export const RU_MESSAGES = {
   'campaign.mission.quiet-hour.debrief.defeatText':
     'Восс закрывает смену досрочно. Риф успевает стереть часть следов и шепчет в эфир: «Уходим вниз. Там они не станут искать».',
   'campaign.path.aria': 'Прогресс смены',
-  'campaign.progress.shift': 'СМЕНА {index} / {total}',
+  'campaign.progress.shift': 'Акт {roman} · Смена {index} / {total}',
   'campaign.progress.complete': 'ВСЕ СМЕНЫ ПРОЙДЕНЫ',
   'campaign.duration.minutes': '{minutes} мин',
   'campaign.mode.domination': 'Захват',
@@ -420,17 +418,17 @@ export const RU_MESSAGES = {
   'campaign.mode.crystal': 'Сбор ресурсов',
   'campaign.launcher.continue': 'ПРОДОЛЖИТЬ СМЕНУ',
   'campaign.launcher.start': 'НАЧАТЬ СМЕНУ',
-  'campaign.launcher.aria': 'Смена {index}: {title}. Открыть брифинг',
+  'campaign.launcher.aria': '{act}, смена {index}: {title}. Открыть брифинг',
   'campaign.launcher.completeKicker': 'СЮЖЕТНАЯ АРКА · {done} / {total}',
   'campaign.launcher.completeTitle': 'СМЕНЫ ПРОЙДЕНЫ',
   'campaign.launcher.archive': 'Архив операций',
   'campaign.launcher.completeAria': 'Все смены пройдены. Открыть архив операций',
-  'campaign.modal.shift': 'Смена {index} / {total}',
-  'campaign.modal.shiftTitle': 'Смена {index} / {total} · {title}',
+  'campaign.modal.shift': '{act} · Смена {index} / {total}',
+  'campaign.modal.shiftTitle': '{act} · Смена {index} / {total} · {title}',
   'campaign.scene.skip': 'Пропустить',
   'campaign.scene.next': 'Далее',
   'campaign.scene.toBriefing': 'К брифингу',
-  'campaign.briefing.kicker': 'ОПЕРАЦИЯ «ВАХТА» · НЕБЕСНЫЙ РУБЕЖ',
+  'campaign.briefing.kicker': 'ОПЕРАЦИЯ «ВАХТА» · {act} · НЕБЕСНЫЙ РУБЕЖ',
   'campaign.briefing.objective': 'ЗАДАЧА',
   'campaign.briefing.intel': 'ВХОДЯЩИЕ ДАННЫЕ',
   'campaign.briefing.tip': 'В бою подсказки появляются по одной. Полная справка — в паузе.',
@@ -441,11 +439,11 @@ export const RU_MESSAGES = {
   'campaign.debrief.nextShift': 'Следующая смена',
   'campaign.debrief.reward': '+{xp} XP · +{credits} К',
   'campaign.archive.title': 'Архив операций',
-  'campaign.archive.kicker': 'ОПЕРАЦИЯ «ВАХТА» · ИТОГИ',
+  'campaign.archive.kicker': 'ОПЕРАЦИЯ «ВАХТА» · АКТЫ I–II · ИТОГИ',
   'campaign.archive.heading': 'Сектор 07',
   'campaign.archive.lead':
-    'Все смены первого акта пройдены. Вы можете перечитать входящие данные и повторить любую завершённую операцию.',
-  'campaign.archive.cardKicker': 'СМЕНА {index} · {mode}',
+    'Все смены первого и второго актов пройдены. Вы можете перечитать входящие данные и повторить любую завершённую операцию.',
+  'campaign.archive.cardKicker': '{act} · СМЕНА {index} · {mode}',
   'campaign.archive.done': 'ПРОЙДЕНО',
   'campaign.archive.locked': 'ЗАКРЫТО',
   'campaign.archive.replay': 'Брифинг и повтор',
@@ -528,6 +526,109 @@ export const RU_MESSAGES = {
   'meta.paint.magma.effect': 'Графитовая отделка с оранжевой подсветкой',
   'meta.paint.quartz.effect': 'Белая керамика, фиолетовая подсветка',
   'meta.paint.brass.effect': 'Золотые пластины, тёмная ткань',
+  'campaign.act.label': 'Акт {roman}',
+  'campaign.mission.iron-tide.title': 'Железный прилив',
+  'campaign.mission.iron-tide.premise':
+    '06:45. Верхний ярус закрыт на карантин. В затопленном турбинном зале реликвия отзывается на металл «Колосса», и каждый прилив давления гонит её к шахте.',
+  'campaign.mission.iron-tide.goal':
+    'Найдите метку ◆, удерживайте реликвию и прикрывайте носителя. До закрытия смены нужно 45 очков.',
+  'campaign.mission.iron-tide.opening.0.kicker': 'ЗАТОПЛЕННЫЙ ЯРУС · 06:45',
+  'campaign.mission.iron-tide.opening.0.title': 'Железный прилив',
+  'campaign.mission.iron-tide.opening.0.text':
+    'Вода в турбинном зале стоит по колено. Реликвия больше не просто движется — она тянется к металлическому гулу под полом, а сирены давления не замолкают.',
+  'campaign.mission.iron-tide.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.iron-tide.opening.1.title': '«Держи её на весу»',
+  'campaign.mission.iron-tide.opening.1.text':
+    '«Смена, это Риф. Реликвия стала тяжелее: каждые двенадцать секунд турбины дают сброс. Сорок пять очков — и уходим наверх, пока нас не отрезало».',
+  'campaign.mission.iron-tide.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.iron-tide.opening.2.title': 'Сорок пять до закрытия',
+  'campaign.mission.iron-tide.opening.2.text':
+    'Реликвия приносит одно очко за каждые шесть секунд владения. Доступно только шесть минут, а сброс давления бьёт больнее прежнего.',
+  'campaign.mission.iron-tide.lesson.wade.title': 'ПО КОЛЕНО В ВОДЕ',
+  'campaign.mission.iron-tide.lesson.wade.keys': 'A / D',
+  'campaign.mission.iron-tide.lesson.wade.body':
+    'Пройдите вперёд по затопленному ярусу: прилив не должен застать вас на месте.',
+  'campaign.mission.iron-tide.lesson.mark.title': 'МЕТКА В ВОДЕ',
+  'campaign.mission.iron-tide.lesson.mark.keys': 'M · КАРТА',
+  'campaign.mission.iron-tide.lesson.mark.body': 'Найдите метку ◆ и подхватите реликвию.',
+  'campaign.mission.iron-tide.lesson.surge.title': 'ФОРСАЖ',
+  'campaign.mission.iron-tide.lesson.surge.keys': 'Z',
+  'campaign.mission.iron-tide.lesson.surge.body':
+    'Прилив выбивает из укрытия. Форсаж помогает выйти из-под удара и не потерять носителя.',
+  'campaign.mission.iron-tide.lesson.hold.title': 'УДЕРЖАНИЕ',
+  'campaign.mission.iron-tide.lesson.hold.keys': 'M · КАРТА',
+  'campaign.mission.iron-tide.lesson.hold.body':
+    'Донесите счёт до сорока пяти очков. Потеряете реликвию — метка сменит место.',
+  'campaign.mission.iron-tide.radio.welcome.speaker': 'Риф',
+  'campaign.mission.iron-tide.radio.welcome.text':
+    'Смена, это Риф. Внизу всё затоплено, а реликвия гудит в такт турбинам. Не задерживайся на месте.',
+  'campaign.mission.iron-tide.radio.first-pulse.speaker': 'Риф',
+  'campaign.mission.iron-tide.radio.first-pulse.text':
+    'Десять очков есть. Сбросы идут чаще, чем в прошлый раз, — следи за таймером.',
+  'campaign.mission.iron-tide.radio.pressure.speaker': 'Риф',
+  'campaign.mission.iron-tide.radio.pressure.text':
+    'Половина пути. Вода поднимается, турбины вот-вот сорвут пломбу. Держи реликвию любой ценой.',
+  'campaign.mission.iron-tide.radio.tide.speaker': 'Риф',
+  'campaign.mission.iron-tide.radio.tide.text': 'Осталось немного. Ещё один прилив — и мы уходим наверх.',
+  'campaign.mission.iron-tide.debrief.victoryTitle': 'ПРИЛИВ ОТСТУПИЛ',
+  'campaign.mission.iron-tide.debrief.victoryText':
+    'Реликвия затихает в ваших руках, и вода медленно уходит из зала. Но на внутренней стороне пломбы проступает гравировка: схема ретранслятора, спрятанного в жилом ярусе станции. Риф долго молчит, прежде чем сказать: «Это не аварийный сигнал. Это приглашение».',
+  'campaign.mission.iron-tide.debrief.defeatTitle': 'ПРИЛИВ НАКРЫЛ ЯРУС',
+  'campaign.mission.iron-tide.debrief.defeatText':
+    'Волна сбивает тебя с ног, и реликвия уходит в тёмную воду. Риф глушит канал: «Уходи от шахты. Мы потеряли её — но не потеряли шанс».',
+  'campaign.mission.broken-signal.title': 'Сбитый сигнал',
+  'campaign.mission.broken-signal.premise':
+    '07:10. Ретранслятор на жилом ярусе оживает и глушит станционную связь. Пока Восс пытается вернуть управление, наверх снова поднимается «Колосс» — быстрее и упорнее прежнего.',
+  'campaign.mission.broken-signal.goal':
+    'Удержите ретранслятор пять волн и уничтожьте «Колосс». Времени меньше, подкреплений меньше, враг сильнее.',
+  'campaign.mission.broken-signal.opening.0.kicker': 'ЖИЛОЙ ЯРУС · 07:10',
+  'campaign.mission.broken-signal.opening.0.title': 'Сбитый сигнал',
+  'campaign.mission.broken-signal.opening.0.text':
+    'Из динамиков идёт ровный низкий гул. Экран связи показывает одну строку: «СМЕНА ЗАКРЫТА. ВЫХОД ЗАПРЕЩЁН». Восс в ярости, а Риф уже заряжает оружие.',
+  'campaign.mission.broken-signal.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.broken-signal.opening.1.title': '«Он идёт снова»',
+  'campaign.mission.broken-signal.opening.1.text':
+    '«Смена, это Риф. Ретранслятор гонит помехи в систему наведения, а снизу уже поднимается „Колосс“. Пять волн. На этот раз у нас меньше времени и всего три восстановления».',
+  'campaign.mission.broken-signal.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.broken-signal.opening.2.title': 'Удержать ретранслятор',
+  'campaign.mission.broken-signal.opening.2.text':
+    'Уничтожьте «Колосс» на пятой волне. Не дайте отряду погибнуть до конца штурма: резерв пополнения ограничен.',
+  'campaign.mission.broken-signal.lesson.reposition.title': 'ПЕРЕДИСЛОКАЦИЯ',
+  'campaign.mission.broken-signal.lesson.reposition.keys': 'A / D',
+  'campaign.mission.broken-signal.lesson.reposition.body':
+    'Смените позицию до подхода первой волны: ретранслятор не должен застать вас на месте.',
+  'campaign.mission.broken-signal.lesson.suppress.title': 'ПОДАВЛЕНИЕ',
+  'campaign.mission.broken-signal.lesson.suppress.keys': 'ЛКМ',
+  'campaign.mission.broken-signal.lesson.suppress.body': 'Встретьте первую волну огнём.',
+  'campaign.mission.broken-signal.lesson.overdrive.title': 'ФОРСАЖ',
+  'campaign.mission.broken-signal.lesson.overdrive.keys': 'Z',
+  'campaign.mission.broken-signal.lesson.overdrive.body':
+    'Используйте классовый импульс, когда «Колосс» прижимает к краю яруса.',
+  'campaign.mission.broken-signal.lesson.third-wave.title': 'ТРЕТЬЯ ВОЛНА',
+  'campaign.mission.broken-signal.lesson.third-wave.keys': 'ПРОБЕЛ · S',
+  'campaign.mission.broken-signal.lesson.third-wave.body':
+    'Не тратьте восстановления зря и продержитесь до третьей волны.',
+  'campaign.mission.broken-signal.lesson.core.title': 'ЯДРО «КОЛОССА»',
+  'campaign.mission.broken-signal.lesson.core.keys': 'ЛКМ · Z',
+  'campaign.mission.broken-signal.lesson.core.body': 'На пятой волне пробейте корпус и уничтожьте «Колосс».',
+  'campaign.mission.broken-signal.radio.welcome.speaker': 'Риф',
+  'campaign.mission.broken-signal.radio.welcome.text':
+    'Смена, это Риф. Ретранслятор глушит нашу связь, но «Колосс» слышит его громче всех. Держи строй.',
+  'campaign.mission.broken-signal.radio.second-wave.speaker': 'Восс',
+  'campaign.mission.broken-signal.radio.second-wave.text':
+    'Восс на связи: «Я отключу ретранслятор, как только найду код. Продержитесь до третьей волны».',
+  'campaign.mission.broken-signal.radio.third-wave.speaker': 'Риф',
+  'campaign.mission.broken-signal.radio.third-wave.text':
+    'Третья волна. Помехи слабеют — значит, Восс добрался до кода. Не расслабляйся.',
+  'campaign.mission.broken-signal.radio.last-wave.speaker': 'Риф',
+  'campaign.mission.broken-signal.radio.last-wave.text':
+    'Он вышел! «Колосс» идёт на ретранслятор. Целься в корпус и не дай ему добраться до ядра!',
+  'campaign.mission.broken-signal.debrief.victoryTitle': 'СИГНАЛ ОБОРВАН',
+  'campaign.mission.broken-signal.debrief.victoryText':
+    '«Колосс» рушится на пол, и помехи стихают. Восс наконец получает доступ к ретранслятору, но на экране вспыхивают координаты: под станцией, глубже шахты, работает второй передатчик. Риф смотрит на тебя: «Наша вахта закончилась. Это уже война».',
+  'campaign.mission.broken-signal.debrief.defeatTitle': 'СИГНАЛ ПОДАВЛЕН',
+  'campaign.mission.broken-signal.debrief.defeatText':
+    'Ретранслятор захлёбывается помехами, и «Колосс» уходит в шахту. Восс закрывает канал: «Смена, отходите. Мы ещё вернёмся за ним — но сначала нужно понять, кто говорит с нами из-под станции».',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -938,7 +1039,7 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mission.quiet-hour.debrief.defeatText':
     'Voss closes the shift early. Reef manages to erase some of the traces and whispers over the air: “We’re going down. They won’t look for us there.”',
   'campaign.path.aria': 'Shift progress',
-  'campaign.progress.shift': 'SHIFT {index} / {total}',
+  'campaign.progress.shift': 'ACT {roman} · Shift {index} / {total}',
   'campaign.progress.complete': 'ALL SHIFTS COMPLETE',
   'campaign.duration.minutes': '{minutes} min',
   'campaign.mode.domination': 'Capture',
@@ -947,17 +1048,17 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mode.crystal': 'Resource Run',
   'campaign.launcher.continue': 'CONTINUE SHIFT',
   'campaign.launcher.start': 'START SHIFT',
-  'campaign.launcher.aria': 'Shift {index}: {title}. Open briefing',
+  'campaign.launcher.aria': '{act}, shift {index}: {title}. Open briefing',
   'campaign.launcher.completeKicker': 'STORY ARC · {done} / {total}',
   'campaign.launcher.completeTitle': 'ALL SHIFTS COMPLETE',
   'campaign.launcher.archive': 'Operations archive',
   'campaign.launcher.completeAria': 'All shifts complete. Open the operations archive',
-  'campaign.modal.shift': 'Shift {index} / {total}',
-  'campaign.modal.shiftTitle': 'Shift {index} / {total} · {title}',
+  'campaign.modal.shift': '{act} · Shift {index} / {total}',
+  'campaign.modal.shiftTitle': '{act} · Shift {index} / {total} · {title}',
   'campaign.scene.skip': 'Skip',
   'campaign.scene.next': 'Next',
   'campaign.scene.toBriefing': 'To briefing',
-  'campaign.briefing.kicker': 'OPERATION WATCH · SKYLINE',
+  'campaign.briefing.kicker': 'OPERATION WATCH · {act} · SKYLINE',
   'campaign.briefing.objective': 'OBJECTIVE',
   'campaign.briefing.intel': 'INCOMING DATA',
   'campaign.briefing.tip':
@@ -969,11 +1070,11 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.debrief.nextShift': 'Next shift',
   'campaign.debrief.reward': '+{xp} XP · +{credits} cr',
   'campaign.archive.title': 'Operations archive',
-  'campaign.archive.kicker': 'OPERATION WATCH · RESULTS',
+  'campaign.archive.kicker': 'OPERATION WATCH · ACTS I–II · RESULTS',
   'campaign.archive.heading': 'Sector 07',
   'campaign.archive.lead':
-    'All shifts of the first act are complete. You can reread the incoming data and replay any completed operation.',
-  'campaign.archive.cardKicker': 'SHIFT {index} · {mode}',
+    'All shifts of the first and second acts are complete. You can reread the incoming data and replay any completed operation.',
+  'campaign.archive.cardKicker': '{act} · SHIFT {index} · {mode}',
   'campaign.archive.done': 'COMPLETED',
   'campaign.archive.locked': 'LOCKED',
   'campaign.archive.replay': 'Briefing & replay',
@@ -1056,6 +1157,110 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'meta.paint.magma.effect': 'Graphite finish with orange glow',
   'meta.paint.quartz.effect': 'White ceramic, violet glow',
   'meta.paint.brass.effect': 'Gold plates, dark fabric',
+  'campaign.act.label': 'ACT {roman}',
+  'campaign.mission.iron-tide.title': 'Iron Tide',
+  'campaign.mission.iron-tide.premise':
+    "06:45. The upper tier is under quarantine. In the flooded turbine hall, the relic answers to the Colossus's metal, and every pressure surge drives it toward the shaft.",
+  'campaign.mission.iron-tide.goal':
+    'Find the ◆ marker, hold the relic and cover the carrier. You need 45 points before the shift closes.',
+  'campaign.mission.iron-tide.opening.0.kicker': 'FLOODED TIER · 06:45',
+  'campaign.mission.iron-tide.opening.0.title': 'Iron Tide',
+  'campaign.mission.iron-tide.opening.0.text':
+    'Water stands knee-deep in the turbine hall. The relic no longer merely moves — it pulls toward the metallic hum beneath the floor, and the pressure sirens never stop.',
+  'campaign.mission.iron-tide.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.iron-tide.opening.1.title': '“Keep It Above the Water”',
+  'campaign.mission.iron-tide.opening.1.text':
+    '“Shift, this is Reef. The relic has gotten heavier: every twelve seconds the turbines vent pressure. Forty-five points — then we go up before we are cut off.”',
+  'campaign.mission.iron-tide.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.iron-tide.opening.2.title': 'Forty-Five Before Lockdown',
+  'campaign.mission.iron-tide.opening.2.text':
+    'The relic yields one point for every six seconds held. Only six minutes are available, and the pressure vent hits harder than before.',
+  'campaign.mission.iron-tide.lesson.wade.title': 'KNEE-DEEP',
+  'campaign.mission.iron-tide.lesson.wade.keys': 'A / D',
+  'campaign.mission.iron-tide.lesson.wade.body':
+    'Advance through the flooded tier: the surge must not catch you standing still.',
+  'campaign.mission.iron-tide.lesson.mark.title': 'MARKER IN THE WATER',
+  'campaign.mission.iron-tide.lesson.mark.keys': 'M · MAP',
+  'campaign.mission.iron-tide.lesson.mark.body': 'Find the ◆ marker and pick up the relic.',
+  'campaign.mission.iron-tide.lesson.surge.title': 'OVERDRIVE',
+  'campaign.mission.iron-tide.lesson.surge.keys': 'Z',
+  'campaign.mission.iron-tide.lesson.surge.body':
+    'The surge drives you out of cover. Overdrive helps you dodge the blow and keep the carrier alive.',
+  'campaign.mission.iron-tide.lesson.hold.title': 'HOLD THE LINE',
+  'campaign.mission.iron-tide.lesson.hold.keys': 'M · MAP',
+  'campaign.mission.iron-tide.lesson.hold.body':
+    'Carry the score to forty-five points. If you lose the relic, the marker will move.',
+  'campaign.mission.iron-tide.radio.welcome.speaker': 'Reef',
+  'campaign.mission.iron-tide.radio.welcome.text':
+    "Shift, this is Reef. The lower tier is flooded, and the relic hums in time with the turbines. Don't stay in one spot.",
+  'campaign.mission.iron-tide.radio.first-pulse.speaker': 'Reef',
+  'campaign.mission.iron-tide.radio.first-pulse.text':
+    'Ten points are in. The vents come faster than last time — watch the timer.',
+  'campaign.mission.iron-tide.radio.pressure.speaker': 'Reef',
+  'campaign.mission.iron-tide.radio.pressure.text':
+    'Halfway there. The water is rising and the turbines are about to blow the seal. Hold the relic at any cost.',
+  'campaign.mission.iron-tide.radio.tide.speaker': 'Reef',
+  'campaign.mission.iron-tide.radio.tide.text': 'Almost there. One more surge — and we head back up.',
+  'campaign.mission.iron-tide.debrief.victoryTitle': 'THE TIDE RECEDES',
+  'campaign.mission.iron-tide.debrief.victoryText':
+    "The relic falls quiet in your hands, and the water slowly drains from the hall. But an engraving appears on the inner side of the seal: a diagram of a relay hidden in the station's habitation tier. Reef is silent for a long moment before he says: “That's not a distress signal. It's an invitation.”",
+  'campaign.mission.iron-tide.debrief.defeatTitle': 'THE TIDE TOOK THE TIER',
+  'campaign.mission.iron-tide.debrief.defeatText':
+    "The wave sweeps you off your feet, and the relic vanishes into the dark water. Reef cuts the channel: “Get away from the shaft. We lost it — but we haven't lost our chance.”",
+  'campaign.mission.broken-signal.title': 'Broken Signal',
+  'campaign.mission.broken-signal.premise':
+    '07:10. The relay in the habitation tier wakes up and jams the station comms. While Voss tries to regain control, the Colossus rises again — faster and more stubborn than before.',
+  'campaign.mission.broken-signal.goal':
+    'Hold the relay for five waves and destroy the Colossus. Less time, fewer reserves, stronger enemies.',
+  'campaign.mission.broken-signal.opening.0.kicker': 'HABITATION TIER · 07:10',
+  'campaign.mission.broken-signal.opening.0.title': 'Broken Signal',
+  'campaign.mission.broken-signal.opening.0.text':
+    'A steady low hum pours from the speakers. The comms screen shows a single line: “SHIFT CLOSED. EXIT DENIED.” Voss is furious, and Reef is already loading his weapon.',
+  'campaign.mission.broken-signal.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.broken-signal.opening.1.title': '“It’s Coming Again”',
+  'campaign.mission.broken-signal.opening.1.text':
+    '“Shift, this is Reef. The relay is flooding the targeting system with noise, and the Colossus is already climbing from below. Five waves. This time we have less time and only three revives.”',
+  'campaign.mission.broken-signal.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.broken-signal.opening.2.title': 'Hold the Relay',
+  'campaign.mission.broken-signal.opening.2.text':
+    "Destroy the Colossus on the fifth wave. Don't let the squad fall before the assault ends: reserves are limited.",
+  'campaign.mission.broken-signal.lesson.reposition.title': 'REPOSITION',
+  'campaign.mission.broken-signal.lesson.reposition.keys': 'A / D',
+  'campaign.mission.broken-signal.lesson.reposition.body':
+    'Change position before the first wave arrives: the relay must not catch you standing still.',
+  'campaign.mission.broken-signal.lesson.suppress.title': 'SUPPRESSION',
+  'campaign.mission.broken-signal.lesson.suppress.keys': 'LMB',
+  'campaign.mission.broken-signal.lesson.suppress.body': 'Meet the first wave with fire.',
+  'campaign.mission.broken-signal.lesson.overdrive.title': 'OVERDRIVE',
+  'campaign.mission.broken-signal.lesson.overdrive.keys': 'Z',
+  'campaign.mission.broken-signal.lesson.overdrive.body':
+    'Use your class impulse when the Colossus pins you to the edge of the tier.',
+  'campaign.mission.broken-signal.lesson.third-wave.title': 'THIRD WAVE',
+  'campaign.mission.broken-signal.lesson.third-wave.keys': 'SPACE · S',
+  'campaign.mission.broken-signal.lesson.third-wave.body':
+    "Don't waste your revives and hold out until the third wave.",
+  'campaign.mission.broken-signal.lesson.core.title': 'THE COLOSSUS CORE',
+  'campaign.mission.broken-signal.lesson.core.keys': 'LMB · Z',
+  'campaign.mission.broken-signal.lesson.core.body':
+    'On the fifth wave, break the hull and destroy the Colossus.',
+  'campaign.mission.broken-signal.radio.welcome.speaker': 'Reef',
+  'campaign.mission.broken-signal.radio.welcome.text':
+    'Shift, this is Reef. The relay is jamming our comms, but the Colossus hears it loudest of all. Hold formation.',
+  'campaign.mission.broken-signal.radio.second-wave.speaker': 'Voss',
+  'campaign.mission.broken-signal.radio.second-wave.text':
+    "Voss on the line: “I'll shut down the relay as soon as I find the code. Hold out until the third wave.”",
+  'campaign.mission.broken-signal.radio.third-wave.speaker': 'Reef',
+  'campaign.mission.broken-signal.radio.third-wave.text':
+    'Third wave. The jamming is weakening — which means Voss has reached the code. Stay sharp.',
+  'campaign.mission.broken-signal.radio.last-wave.speaker': 'Reef',
+  'campaign.mission.broken-signal.radio.last-wave.text':
+    "It's out! The Colossus is heading for the relay. Aim for the hull and don't let it reach the core!",
+  'campaign.mission.broken-signal.debrief.victoryTitle': 'SIGNAL CUT',
+  'campaign.mission.broken-signal.debrief.victoryText':
+    'The Colossus crashes to the floor and the interference dies. Voss finally gets access to the relay, but coordinates flash on the screen: a second transmitter is running beneath the station, deeper than the shaft. Reef looks at you: “Our watch is over. This is war now.”',
+  'campaign.mission.broken-signal.debrief.defeatTitle': 'SIGNAL LOST',
+  'campaign.mission.broken-signal.debrief.defeatText':
+    "The relay drowns in static, and the Colossus retreats into the shaft. Voss closes the channel: “Shift, fall back. We'll come back for it — but first we need to understand who is speaking to us from beneath the station.”",
 };
 
 /** Both runtime catalogs keyed by supported locale. */

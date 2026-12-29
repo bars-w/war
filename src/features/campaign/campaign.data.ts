@@ -36,6 +36,7 @@ interface CampaignDebriefSeed {
 interface CampaignMissionSeed {
   readonly id: CampaignMissionId;
   readonly index: number;
+  readonly act: 1 | 2;
   readonly title: MessageKey;
   readonly mode: CampaignMission['mode'];
   readonly levelId: string;
@@ -52,12 +53,14 @@ interface CampaignMissionSeed {
 /**
  * Structural campaign definition. Every player-facing string is a typed
  * catalog key resolved at build time by `localizedCampaignMissions(locale)`.
- * Order, ids, rules, conditions, scenes and asset paths are unchanged.
+ * Acts I (missions 1–4) keep their authored ids, rules, conditions, scenes
+ * and asset paths; Act II adds two sequential missions on the same arena.
  */
 const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
     id: 'first-watch',
     index: 1,
+    act: 1,
     title: 'campaign.mission.first-watch.title',
     mode: 'domination',
     levelId: 'ridge',
@@ -165,6 +168,7 @@ const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
     id: 'breach',
     index: 2,
+    act: 1,
     title: 'campaign.mission.breach.title',
     mode: 'artifact',
     levelId: 'ridge',
@@ -226,6 +230,7 @@ const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
     id: 'colossus',
     index: 3,
+    act: 1,
     title: 'campaign.mission.colossus.title',
     mode: 'survival',
     levelId: 'ridge',
@@ -294,6 +299,7 @@ const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
     id: 'quiet-hour',
     index: 4,
+    act: 1,
     title: 'campaign.mission.quiet-hour.title',
     mode: 'crystal',
     levelId: 'ridge',
@@ -358,12 +364,210 @@ const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
       defeatText: 'campaign.mission.quiet-hour.debrief.defeatText',
     },
   },
+  {
+    id: 'iron-tide',
+    index: 5,
+    act: 2,
+    title: 'campaign.mission.iron-tide.title',
+    mode: 'artifact',
+    levelId: 'ridge',
+    rules: { seconds: 360, limit: 45, surge: { interval: 12, warning: 2, damage: 34, push: 300 } },
+    difficulty: 1,
+    premise: 'campaign.mission.iron-tide.premise',
+    goal: 'campaign.mission.iron-tide.goal',
+    opening: [
+      {
+        kicker: 'campaign.mission.iron-tide.opening.0.kicker',
+        title: 'campaign.mission.iron-tide.opening.0.title',
+        text: 'campaign.mission.iron-tide.opening.0.text',
+        backdrop: 'rooms',
+      },
+      {
+        kicker: 'campaign.mission.iron-tide.opening.1.kicker',
+        title: 'campaign.mission.iron-tide.opening.1.title',
+        text: 'campaign.mission.iron-tide.opening.1.text',
+        backdrop: 'station',
+        hero: 2,
+      },
+      {
+        kicker: 'campaign.mission.iron-tide.opening.2.kicker',
+        title: 'campaign.mission.iron-tide.opening.2.title',
+        text: 'campaign.mission.iron-tide.opening.2.text',
+        backdrop: 'ridge',
+      },
+    ],
+    lessons: [
+      {
+        id: 'wade',
+        title: 'campaign.mission.iron-tide.lesson.wade.title',
+        keys: 'campaign.mission.iron-tide.lesson.wade.keys',
+        body: 'campaign.mission.iron-tide.lesson.wade.body',
+        done: { kind: 'moved', distance: 140 },
+      },
+      {
+        id: 'mark',
+        title: 'campaign.mission.iron-tide.lesson.mark.title',
+        keys: 'campaign.mission.iron-tide.lesson.mark.keys',
+        body: 'campaign.mission.iron-tide.lesson.mark.body',
+        done: { kind: 'score-ratio', ratio: 0.08 },
+      },
+      {
+        id: 'surge',
+        title: 'campaign.mission.iron-tide.lesson.surge.title',
+        keys: 'campaign.mission.iron-tide.lesson.surge.keys',
+        body: 'campaign.mission.iron-tide.lesson.surge.body',
+        done: { kind: 'ability' },
+      },
+      {
+        id: 'hold',
+        title: 'campaign.mission.iron-tide.lesson.hold.title',
+        keys: 'campaign.mission.iron-tide.lesson.hold.keys',
+        body: 'campaign.mission.iron-tide.lesson.hold.body',
+        done: { kind: 'score-ratio', ratio: 0.85 },
+      },
+    ],
+    radio: [
+      {
+        id: 'welcome',
+        speaker: 'campaign.mission.iron-tide.radio.welcome.speaker',
+        text: 'campaign.mission.iron-tide.radio.welcome.text',
+        when: { kind: 'elapsed', seconds: 1 },
+      },
+      {
+        id: 'first-pulse',
+        speaker: 'campaign.mission.iron-tide.radio.first-pulse.speaker',
+        text: 'campaign.mission.iron-tide.radio.first-pulse.text',
+        when: { kind: 'score-ratio', ratio: 0.22 },
+      },
+      {
+        id: 'pressure',
+        speaker: 'campaign.mission.iron-tide.radio.pressure.speaker',
+        text: 'campaign.mission.iron-tide.radio.pressure.text',
+        when: { kind: 'score-ratio', ratio: 0.55 },
+      },
+      {
+        id: 'tide',
+        speaker: 'campaign.mission.iron-tide.radio.tide.speaker',
+        text: 'campaign.mission.iron-tide.radio.tide.text',
+        when: { kind: 'score-ratio', ratio: 0.85 },
+      },
+    ],
+    debrief: {
+      victoryTitle: 'campaign.mission.iron-tide.debrief.victoryTitle',
+      victoryText: 'campaign.mission.iron-tide.debrief.victoryText',
+      defeatTitle: 'campaign.mission.iron-tide.debrief.defeatTitle',
+      defeatText: 'campaign.mission.iron-tide.debrief.defeatText',
+    },
+  },
+  {
+    id: 'broken-signal',
+    index: 6,
+    act: 2,
+    title: 'campaign.mission.broken-signal.title',
+    mode: 'survival',
+    levelId: 'ridge',
+    rules: { seconds: 420 },
+    difficulty: 1,
+    premise: 'campaign.mission.broken-signal.premise',
+    goal: 'campaign.mission.broken-signal.goal',
+    opening: [
+      {
+        kicker: 'campaign.mission.broken-signal.opening.0.kicker',
+        title: 'campaign.mission.broken-signal.opening.0.title',
+        text: 'campaign.mission.broken-signal.opening.0.text',
+        backdrop: 'station',
+      },
+      {
+        kicker: 'campaign.mission.broken-signal.opening.1.kicker',
+        title: 'campaign.mission.broken-signal.opening.1.title',
+        text: 'campaign.mission.broken-signal.opening.1.text',
+        backdrop: 'rooms',
+        hero: 3,
+      },
+      {
+        kicker: 'campaign.mission.broken-signal.opening.2.kicker',
+        title: 'campaign.mission.broken-signal.opening.2.title',
+        text: 'campaign.mission.broken-signal.opening.2.text',
+        backdrop: 'ridge',
+      },
+    ],
+    lessons: [
+      {
+        id: 'reposition',
+        title: 'campaign.mission.broken-signal.lesson.reposition.title',
+        keys: 'campaign.mission.broken-signal.lesson.reposition.keys',
+        body: 'campaign.mission.broken-signal.lesson.reposition.body',
+        done: { kind: 'moved', distance: 120 },
+      },
+      {
+        id: 'suppress',
+        title: 'campaign.mission.broken-signal.lesson.suppress.title',
+        keys: 'campaign.mission.broken-signal.lesson.suppress.keys',
+        body: 'campaign.mission.broken-signal.lesson.suppress.body',
+        done: { kind: 'shots', count: 1 },
+      },
+      {
+        id: 'overdrive',
+        title: 'campaign.mission.broken-signal.lesson.overdrive.title',
+        keys: 'campaign.mission.broken-signal.lesson.overdrive.keys',
+        body: 'campaign.mission.broken-signal.lesson.overdrive.body',
+        done: { kind: 'ability' },
+      },
+      {
+        id: 'third-wave',
+        title: 'campaign.mission.broken-signal.lesson.third-wave.title',
+        keys: 'campaign.mission.broken-signal.lesson.third-wave.keys',
+        body: 'campaign.mission.broken-signal.lesson.third-wave.body',
+        done: { kind: 'wave', index: 3 },
+      },
+      {
+        id: 'core',
+        title: 'campaign.mission.broken-signal.lesson.core.title',
+        keys: 'campaign.mission.broken-signal.lesson.core.keys',
+        body: 'campaign.mission.broken-signal.lesson.core.body',
+        done: { kind: 'boss-down' },
+      },
+    ],
+    radio: [
+      {
+        id: 'welcome',
+        speaker: 'campaign.mission.broken-signal.radio.welcome.speaker',
+        text: 'campaign.mission.broken-signal.radio.welcome.text',
+        when: { kind: 'elapsed', seconds: 1 },
+      },
+      {
+        id: 'second-wave',
+        speaker: 'campaign.mission.broken-signal.radio.second-wave.speaker',
+        text: 'campaign.mission.broken-signal.radio.second-wave.text',
+        when: { kind: 'wave', index: 2 },
+      },
+      {
+        id: 'third-wave',
+        speaker: 'campaign.mission.broken-signal.radio.third-wave.speaker',
+        text: 'campaign.mission.broken-signal.radio.third-wave.text',
+        when: { kind: 'wave', index: 3 },
+      },
+      {
+        id: 'last-wave',
+        speaker: 'campaign.mission.broken-signal.radio.last-wave.speaker',
+        text: 'campaign.mission.broken-signal.radio.last-wave.text',
+        when: { kind: 'wave', index: 5 },
+      },
+    ],
+    debrief: {
+      victoryTitle: 'campaign.mission.broken-signal.debrief.victoryTitle',
+      victoryText: 'campaign.mission.broken-signal.debrief.victoryText',
+      defeatTitle: 'campaign.mission.broken-signal.debrief.defeatTitle',
+      defeatText: 'campaign.mission.broken-signal.debrief.defeatText',
+    },
+  },
 ];
 
 function buildMission(seed: CampaignMissionSeed, locale: Locale): CampaignMission {
   return {
     id: seed.id,
     index: seed.index,
+    act: seed.act,
     title: t(seed.title, undefined, locale),
     mode: seed.mode,
     levelId: seed.levelId,
