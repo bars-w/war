@@ -1,6 +1,7 @@
 import { CLASS_WEAPONS, validWeaponRole, rangedForRole } from '../arsenal/access';
 import { loadout, mainWeapons } from '../../data/data';
 import type { Loadout, LoadoutOptions } from '../../data/data';
+import { getLocale, t, type Locale } from '../../i18n';
 
 // Class IDs follow the wrist and emplacement tables. Free builds never infer a class.
 export const FREE = -1,
@@ -53,27 +54,70 @@ export interface RepairSource extends RepairTarget {
   assistTime: number;
 }
 
-type RoleSeed = readonly [name: string, icon: string, tint: string, perk: string, schools: readonly number[]];
+type RoleSeed = readonly [icon: string, tint: string, schools: readonly number[]];
 const roleSeeds: readonly RoleSeed[] = [
-  ['Штурмовик', 'assault', '#ffc369', 'Ракета и турель для огневой поддержки', [0, 1, 2]],
-  ['Диверсант', 'aim', '#cfabff', 'Дротик отравляет, ловушка обездвиживает', [4, 0, 2]],
-  ['Разрушитель', 'blast', '#ff9373', 'Граната и мина с уроном по площади', [3, 0, 4]],
-  ['Защитник', 'shield', '#6edfff', 'Направленный щит и защитный купол', [1, 3, 4]],
-  ['Медик', 'medic', '#62f4b2', 'Граната и станция восстанавливают щиты', [2, 1, 3]],
+  ['assault', '#ffc369', [0, 1, 2]],
+  ['aim', '#cfabff', [4, 0, 2]],
+  ['blast', '#ff9373', [3, 0, 4]],
+  ['shield', '#6edfff', [1, 3, 4]],
+  ['medic', '#62f4b2', [2, 1, 3]],
 ];
-export const roles: readonly RoleWithSchools[] = roleSeeds.map(([name, icon, tint, perk, schools], id) => ({
-  name,
+
+function roleName(id: number, locale: Locale): string {
+  switch (id) {
+    case 0:
+      return t('role.assault.name', undefined, locale);
+    case 1:
+      return t('role.infiltrator.name', undefined, locale);
+    case 2:
+      return t('role.destroyer.name', undefined, locale);
+    case 3:
+      return t('role.defender.name', undefined, locale);
+    case 4:
+      return t('role.medic.name', undefined, locale);
+    default:
+      return t('role.free.name', undefined, locale);
+  }
+}
+
+function rolePerk(id: number, locale: Locale): string {
+  switch (id) {
+    case 0:
+      return t('role.assault.perk', undefined, locale);
+    case 1:
+      return t('role.infiltrator.perk', undefined, locale);
+    case 2:
+      return t('role.destroyer.perk', undefined, locale);
+    case 3:
+      return t('role.defender.perk', undefined, locale);
+    case 4:
+      return t('role.medic.perk', undefined, locale);
+    default:
+      return t('role.free.perk', undefined, locale);
+  }
+}
+
+export const roles: readonly RoleWithSchools[] = roleSeeds.map(([icon, tint, schools], id) => ({
+  get name(): string {
+    return roleName(id, getLocale());
+  },
   icon,
   tint,
-  perk,
+  get perk(): string {
+    return rolePerk(id, getLocale());
+  },
   schools,
   weapons: CLASS_WEAPONS[id] ?? [],
 }));
 export const freeBuild: RoleInfo = {
-  name: 'Без класса (архив)',
+  get name(): string {
+    return roleName(-1, getLocale());
+  },
   icon: 'slots',
   tint: '#c0d5e9',
-  perk: 'Архивный комплект старой версии',
+  get perk(): string {
+    return rolePerk(-1, getLocale());
+  },
   weapons: mainWeapons,
 };
 export const roleInfo = (id: number): RoleInfo => roles[id] ?? freeBuild;

@@ -1083,6 +1083,20 @@ export const RU_MESSAGES = {
   'commerce.notice.restoredAndRefunded': 'Восстановлено покупок: {restored}, возвратов учтено: {revoked}.',
   'commerce.notice.refundNotSaved':
     'Возврат покупок подтверждён, но профиль сейчас нельзя сохранить. Возврат применится при следующем открытии магазина.',
+  // --- localized role names and perks ---
+  'role.assault.name': 'Штурмовик',
+  'role.assault.perk': 'Ракета и турель для огневой поддержки',
+  'role.infiltrator.name': 'Диверсант',
+  'role.infiltrator.perk': 'Дротик отравляет, ловушка обездвиживает',
+  'role.destroyer.name': 'Разрушитель',
+  'role.destroyer.perk': 'Граната и мина с уроном по площади',
+  'role.defender.name': 'Защитник',
+  'role.defender.perk': 'Направленный щит и защитный купол',
+  'role.medic.name': 'Медик',
+  'role.medic.perk': 'Граната и станция восстанавливают щиты',
+  'role.free.name': 'Без класса (архив)',
+  'role.free.perk': 'Архивный комплект старой версии',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2147,6 +2161,20 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'commerce.notice.restoredAndRefunded': 'Restored purchases: {restored}; refunds applied: {revoked}.',
   'commerce.notice.refundNotSaved':
     'Refunds are confirmed, but the profile cannot be saved right now. They will be applied the next time you open the shop.',
+  // --- localized role names and perks ---
+  'role.assault.name': 'Assault',
+  'role.assault.perk': 'Rocket and turret for fire support',
+  'role.infiltrator.name': 'Infiltrator',
+  'role.infiltrator.perk': 'Dart poisons; trap immobilizes',
+  'role.destroyer.name': 'Destroyer',
+  'role.destroyer.perk': 'Grenade and mine deal area damage',
+  'role.defender.name': 'Defender',
+  'role.defender.perk': 'Directional shield and protective dome',
+  'role.medic.name': 'Medic',
+  'role.medic.perk': 'Grenade and station restore shields',
+  'role.free.name': 'No class (archive)',
+  'role.free.perk': 'Archived legacy loadout',
+
 };
 
 /** Both runtime catalogs keyed by supported locale. */
