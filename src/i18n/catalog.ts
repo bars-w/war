@@ -1134,6 +1134,27 @@ export const RU_MESSAGES = {
   'mode.duel.detail':
     'Сразитесь с одним противником за три минуты. Побеждает боец с большим числом устранений. Опыт в дуэли не начисляется.',
   'order.auto': 'Авто',
+  // --- localized hero abilities, wrist gadgets and stations ---
+  'hero.selin.title': 'Крылья',
+  'hero.selin.description': 'Удерживай прыжок для полёта. Отпусти, чтобы восстановить тягу.',
+  'hero.noel.title': 'Двойной прыжок',
+  'hero.noel.description':
+    'Нажми прыжок повторно в воздухе. Прижмись к боковой стене, чтобы зацепиться и оттолкнуться.',
+  'hero.aira.title': 'Рывок',
+  'hero.aira.description': 'Повторный прыжок в воздухе — рывок по направлению движения или прицела.',
+  'hero.ren.title': 'Антигравитация',
+  'hero.ren.description': 'Удерживай прыжок для подъёма. Зажми S во время полёта, чтобы зависнуть.',
+  'wrist.rocket': 'Ракета',
+  'wrist.dart': 'Дротик',
+  'wrist.grenade': 'Граната',
+  'wrist.shield': 'Щит',
+  'wrist.heal': 'Леч. граната',
+  'station.turret': 'Турель',
+  'station.trap': 'Ловушка',
+  'station.mine': 'Мина',
+  'station.dome': 'Купол',
+  'station.med': 'Медстанция',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2249,6 +2270,27 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'mode.duel.detail':
     'Face one opponent for three minutes. The fighter with more eliminations wins. Duel awards no experience.',
   'order.auto': 'Auto',
+  // --- localized hero abilities, wrist gadgets and stations ---
+  'hero.selin.title': 'Wings',
+  'hero.selin.description': 'Hold jump to fly. Release to recover thrust.',
+  'hero.noel.title': 'Double Jump',
+  'hero.noel.description':
+    'Press jump again in mid-air. Press against a side wall to cling and kick off.',
+  'hero.aira.title': 'Dash',
+  'hero.aira.description': 'A second jump in mid-air is a dash in the direction of movement or aim.',
+  'hero.ren.title': 'Antigravity',
+  'hero.ren.description': 'Hold jump to rise. Hold S while airborne to hover.',
+  'wrist.rocket': 'Rocket',
+  'wrist.dart': 'Dart',
+  'wrist.grenade': 'Grenade',
+  'wrist.shield': 'Shield',
+  'wrist.heal': 'Heal Grenade',
+  'station.turret': 'Turret',
+  'station.trap': 'Trap',
+  'station.mine': 'Mine',
+  'station.dome': 'Dome',
+  'station.med': 'Med Station',
+
 };
 
 /** Both runtime catalogs keyed by supported locale. */

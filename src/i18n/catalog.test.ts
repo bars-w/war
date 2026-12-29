@@ -32,6 +32,7 @@ const OWNED_LOCALIZED_MODULES = [
   'src/ui/hangar/meta-ui.ts',
   'src/ui/hangar/reports.ts',
   'src/app/loading.ts',
+  'src/i18n/game-terms.ts',
   'src/features/battle/modes/domination.ts',
   'src/features/roster/classes.ts',
   'src/features/arena/config.ts',
@@ -230,7 +231,7 @@ describe('i18n catalog integrity', () => {
 
   it('groups keys by documented namespaces and covers required online/commerce semantics', () => {
     for (const key of Object.keys(ALL_RU)) {
-      expect(key).toMatch(/^(common|app|online|commerce|campaign|meta|reports|loading|boss|arena|role|mode|order)\./);
+      expect(key).toMatch(/^(common|app|online|commerce|campaign|meta|reports|loading|boss|arena|role|mode|order|hero|wrist|station)\./);
     }
     const required: readonly string[] = [
       'common.close',

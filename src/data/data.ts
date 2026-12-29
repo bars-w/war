@@ -1,4 +1,5 @@
 import { names } from '../features/roster/cast';
+import { heroDescription, heroTitle, stationName, wristName } from '../i18n/game-terms';
 import { baseGuns, models, rack } from '../features/arsenal/arsenal';
 import { validWeaponRole } from '../features/arsenal/access';
 import { getLevel } from '../features/arena/config';
@@ -31,23 +32,44 @@ export function floorY([x, y, X, Y]: FloorLine, u: number): number {
 }
 export const guns: readonly GunSummary[] = baseGuns;
 export type HeroInfo = readonly [name: string, title: string, description: string];
+function heroInfo(name: string, hero: number): HeroInfo {
+  const base: [string, string, string] = [name, '', ''];
+  return new Proxy(base, {
+    get(target, property, receiver): unknown {
+      if (property === '1') return heroTitle(hero);
+      if (property === '2') return heroDescription(hero);
+      return Reflect.get(target, property, receiver);
+    },
+  });
+}
 export const info: readonly HeroInfo[] = [
-  [names[0] ?? '', 'Крылья', 'Удерживай прыжок для полёта. Отпусти, чтобы восстановить тягу.'],
-  [
-    names[1] ?? '',
-    'Двойной прыжок',
-    'Нажми прыжок повторно в воздухе. Прижмись к боковой стене, чтобы зацепиться и оттолкнуться.',
-  ],
-  [names[2] ?? '', 'Рывок', 'Повторный прыжок в воздухе — рывок по направлению движения или прицела.'],
-  [
-    names[3] ?? '',
-    'Антигравитация',
-    'Удерживай прыжок для подъёма. Зажми S во время полёта, чтобы зависнуть.',
-  ],
+  heroInfo(names[0] ?? '', 0),
+  heroInfo(names[1] ?? '', 1),
+  heroInfo(names[2] ?? '', 2),
+  heroInfo(names[3] ?? '', 3),
 ];
 export const mainWeapons: readonly number[] = [0, 1, 2, 3, 5, 6, 7, 8];
-export const wrists = ['Ракета', 'Дротик', 'Граната', 'Щит', 'Леч. граната'] as const;
-export const stations = ['Турель', 'Ловушка', 'Мина', 'Купол', 'Медстанция'] as const;
+function namedList(
+  size: 5,
+  label: (index: number) => string,
+): readonly [string, string, string, string, string];
+function namedList(size: number, label: (index: number) => string): readonly string[];
+function namedList(size: number, label: (index: number) => string): readonly string[] {
+  const base = Array.from({ length: size }, () => '');
+  return new Proxy(base, {
+    get(target, property, receiver): unknown {
+      if (typeof property === 'string' && /^\d+$/.test(property)) {
+        const index = Number(property);
+        if (index >= 0 && index < size) return label(index);
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+}
+/** Wrist gadget labels; entries follow the active UI locale. */
+export const wrists: readonly [string, string, string, string, string] = namedList(5, wristName);
+/** Deployed station labels; entries follow the active UI locale. */
+export const stations: readonly [string, string, string, string, string] = namedList(5, stationName);
 export const damageScale: number[] = baseStats.map(([, , power]) => power / 100);
 export interface LoadoutOptions {
   main?: number;
