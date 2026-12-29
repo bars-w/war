@@ -1,8 +1,15 @@
 # ADR 0034 — prediction и reconciliation в онлайн-клиенте: анализ и план слайсов
 
-- **Статус:** proposed / deferred; код prediction не включён, G2 не закрыт.
+- **Статус:** proposed / partially implemented; слайс A (контракт/ack, коммит `ea7a0c1`) реализован; prediction/reconciliation не включены, G2 не закрыт.
 - **Дата:** 29.12.2026.
 - **Связанные документы:** ADR 0022–0027 по ядру, протоколу и онлайну, `docs/implementation-status.md`, `src/features/online/online-playback.ts`, `src/features/online/online-match-client.ts`, `src/features/battle/kernel/match-kernel.ts`.
+
+## 0. Обновление 29.12.2026: слайс A реализован (`ea7a0c1`)
+
+- `match_start` несёт optional `simulation: MatchKernelConfig` — фактическую нормализованную конфигурацию ядра сервера (seed/matchId/hero/mode/levelId/humans/modifiers и т.д.). Клиентский декодер валидирует plain JSON, нормализует seed `>>> 0`, ограничивает глубину/размер/опасные ключи; ошибка → `invalid_message`. Старые сообщения без поля валидны.
+- `snapshot`, `snapshot_delta` и `match_resumed` несут optional `ackedInputSeq: Readonly<Record<string, number>>`: ключ — канонический индекс места `"0"`…`"3"`, значение — последний положительный seq, принятый сервером от места; отсутствие места = ещё ничего не принято после старта/resume. Сервер строит map из `lastSeqBySeat`, исключая reset-сентинел 0; снимок фиксирует ack на момент эмиссии. Ошибка ack в delta → recoverable `invalid_snapshot_delta`.
+- `OnlineMatchClient.simulationConfig` (frozen) и `OnlineMatchClient.ackedInputSeq` (frozen plain object, пустой при отсутствии данных) доступны для будущего предиктора. Ack обновляется только валидным snapshot/восстановленной delta; битый/устаревший кадр не меняет ack; кадр без поля не стирает известный ack; `match_start` нового матча/connect/room_left сбрасывают, `match_end`/aborted сохраняют для диагностики; `match_resumed` обновляет ack и сохраняет simulation. Поведение игры, throttle, интерполяция и playback не изменены.
+- **Следующие слайсы B–D остаются:** чекпоинты/restore состояния ядра, зеркальный предиктор с pending-очередью и визуальной коррекцией, метрики и сетевые E2E. Проверки слайса A: root 166 файлов/2141 тест PASS, tsc/lint/arch (364 модуля/1480 связей) PASS; server check 500 PASS, 8 внешних PostgreSQL skipped.
 
 ## 1. Что уже есть
 
