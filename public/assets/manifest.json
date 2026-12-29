@@ -484,6 +484,11 @@
     "size": 3397919,
     "hash": "940ef418ee07f186f0c064dd59c42c569dcf31f8b052a38bf7e64c30ebd9bede"
   },
+  "maps/map-foundry": {
+    "path": "assets/maps/map-foundry.jpg",
+    "size": 107929,
+    "hash": "311f1c13c25835a994617569baba26602588516d1f42ca68a63dc2493833bf65"
+  },
   "maps/map-ridge": {
     "path": "assets/maps/map-ridge.jpg",
     "size": 301470,

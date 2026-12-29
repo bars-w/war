@@ -6,6 +6,7 @@ import { rail } from '../../../render/engine/acrobatics';
 import { halo } from '../../../render/engine/finish';
 import { cladding } from './cladding';
 import { crane } from './freight';
+import { foundry } from './foundry';
 import { gallery } from './gallery';
 import { garden } from './garden';
 import { ironwork } from './ironwork';
@@ -14,17 +15,70 @@ import { rooftops } from './rooftops';
 import { launchers, signals } from './signals';
 import { instruments } from './station';
 
+type ArenaBuilder = (scene: T.Object3D, level: LevelConfig) => (t: number, state: View) => void;
+type ArenaTurn = (t: number, state: View) => void;
+
+const builders: Readonly<Record<string, ArenaBuilder>> = { ridge: observatory, foundry };
+const RIDGE_FOG = 0xa699ab;
+const FOUNDRY_FOG = 0x27171a;
+
+interface ArenaEntry {
+  readonly group: T.Group;
+  readonly turn: ArenaTurn;
+  readonly fog: number;
+}
+
 export function arena(scene: T.Scene): (t: number, menu: boolean, level: LevelConfig, state: View) => void {
-  let update: ((t: number, state: View) => void) | undefined;
+  if (!scene.fog) throw new Error('Arena requires scene fog');
+  // One cached, invisible-when-inactive group per visited level. GameView keeps
+  // this closure for the whole session and may switch matches between arenas,
+  // so rebuilding on every level change would stack halls and leak draw work.
+  // GameView.dispose() runs disposeRoom(scene), which walks every cached group
+  // and releases its owned geometries, materials and textures exactly once.
+  const entries = new Map<string, ArenaEntry>();
+  let activeId: string | undefined;
+  let active: ArenaEntry | undefined;
   return (t, _menu, level, state) => {
     if (!scene.fog) throw new Error('Arena requires scene fog');
-    scene.fog.color.set(0xa699ab);
-    update ??= observatory(scene, level);
-    update(t, state);
+    if (active && active.group.parent !== scene) {
+      // The host cleared or replaced the scene contents: forget the disposed
+      // active group so the same level is rebuilt instead of silently skipped.
+      entries.delete(activeId ?? '');
+      activeId = undefined;
+      active = undefined;
+    }
+    if (activeId !== level.id) {
+      let entry = entries.get(level.id);
+      if (entry && entry.group.parent !== scene) {
+        // The host removed the scene contents (for example after a teardown):
+        // never revive a disposed batch, build a fresh one instead.
+        entries.delete(level.id);
+        entry = undefined;
+      }
+      if (!entry) {
+        const group = new T.Group();
+        group.name = `arena:${level.id}`;
+        scene.add(group);
+        const build = builders[level.id] ?? observatory;
+        entry = {
+          group,
+          turn: build(group, level),
+          fog: level.id === 'foundry' ? FOUNDRY_FOG : RIDGE_FOG,
+        };
+        entries.set(level.id, entry);
+      }
+      if (active) active.group.visible = false;
+      active = entry;
+      active.group.visible = true;
+      activeId = level.id;
+    }
+    if (!active) throw new Error('Arena level was not selected');
+    scene.fog.color.set(active.fog);
+    active.turn(t, state);
   };
 }
 
-export function observatory(scene: T.Scene, level: LevelConfig): (t: number, state: View) => void {
+export function observatory(scene: T.Object3D, level: LevelConfig): (t: number, state: View) => void {
   const { width } = level;
   const p = ironwork(scene),
     { box, bar, glow, tube } = p;

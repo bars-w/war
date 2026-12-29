@@ -196,8 +196,11 @@ test('D-54 projectile profiles cover the 385 usable weapons', () => {
   );
   assert.equal(scatter(w) / 2, scatter({ ...w, Density: 2 * w.Density }));
 });
-test('all 9 arena-mode combinations initialize and have valid spawns', () => {
-  assert.equal(levels.length, 1);
+test('every arena-mode combination initializes and has valid spawns', () => {
+  assert.deepEqual(
+    levels.map((level) => level.id),
+    ['ridge', 'foundry'],
+  );
   assert.equal(Object.keys(rules).length, 9);
   for (const { id, sites } of levels)
     for (const [mode, rule] of Object.entries(rules)) {

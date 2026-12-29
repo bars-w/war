@@ -39,10 +39,10 @@ function jump(p: Fighter, dir: number): number {
   }
   assert.fail('No landing');
 }
-test('Ridge replaces retired arenas and distributes objectives vertically', () => {
+test('Ridge and Foundry replace retired arenas and place objectives on real surfaces', () => {
   assert.deepEqual(
     levels.map((l) => l.id),
-    ['ridge'],
+    ['ridge', 'foundry'],
   );
   const points = must(state('ridge').control).points;
   assert.deepEqual(
@@ -50,6 +50,26 @@ test('Ridge replaces retired arenas and distributes objectives vertically', () =
     ['A', 'B', 'C'],
   );
   assert.ok(at(points, 0).y < at(points, 1).y && at(points, 1).y < at(points, 2).y);
+  // Foundry keeps the same three-step order but sinks the central court below
+  // its furnace terraces, so its middle point is the lowest one.
+  const foundry = must(state('foundry').control).points;
+  assert.deepEqual(
+    foundry.map((p) => p.id),
+    ['A', 'B', 'C'],
+  );
+  assert.equal(at(foundry, 0).y, at(foundry, 2).y);
+  assert.ok(at(foundry, 1).y > at(foundry, 0).y);
+  for (const point of foundry) {
+    assert.ok(
+      getLevel('foundry').floors.some(
+        (floor) =>
+          floor[0] <= point.x - point.radius &&
+          floor[2] >= point.x + point.radius &&
+          Math.abs(floorY(floor, point.x) - point.y) < 1e-9,
+      ),
+      point.id,
+    );
+  }
   assert.equal(restore({ ...freshProfile(), levelId: 'polar' }, Date.now()).levelId, 'ridge');
 });
 for (const id of ['ridge']) {
