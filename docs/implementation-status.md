@@ -1,8 +1,18 @@
 # WAR · Сектор 07 — статус реализации плана v2
 
-**Обновлено:** 29.12.2026, тридцать седьмой раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
+**Обновлено:** 29.12.2026, тридцать восьмой раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
 **Аудит:** [готовность v2](audits/2026-12-28-war-top-indie-v2-audit.md).  
-**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `80690f0` — RU/EN названия образцов оружия через NAME_EN с нормализацией двойников и сводки семейств baseGuns/weaponFamilyName для HUD. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+**Ветка:** `architecture/gamekit-v2`. Коммиты раундов 37–38: `80690f0` — RU/EN названия оружия/сводки семейств; `29753f1` — статус; в раунде 38 код не менялся, пересобраны release-candidate APK/AAB из актуального HEAD. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+
+## Раунд 38: Android RC пересобран с полным набором RU/EN-локализации
+
+- **Код не менялся; обновлены только release-candidate артефакты и статус.** Через `node scripts/build-android-release.mjs` с прежним эфемерным TEST-ONLY keystore (gitignored `artifacts/android-release/`) собраны APK/AAB из HEAD раунда 37 (включая локализацию ролей, режимов/приказов, способностей/устройств/станций, названий образцов оружия и сводок семейств). Gradle `assembleRelease bundleRelease` — **BUILD SUCCESSFUL**, R8/ProGuard без ошибок; `apksigner verify`: v2 ✅ v3 ✅ TEST-ONLY; `jarsigner -verify` AAB — jar verified. 
+- **Новые артефакты (gitignored, test-signed, не для публикации):**
+  - `artifacts/android-build/war-release-rc.apk` — **68 828 722 Б**, SHA-256 **`a285078d5e645bd5bc59a01792e4676529169ea03027211e990321f2e4086573`**;
+  - `artifacts/android-build/war-release-rc.aab` — **71 640 413 Б**, SHA-256 **`c1ef8daf0b77a09651697c4d6d1132dd88b2959bcb570d513601bf49c6339db1`**.
+  Предыдущие артефакты раунда 32 заменены. Debug APK этим запуском не изменялся.
+- **Аудит release APK (tar-распаковка, assets/public: index.html + 9 JS):** подтверждены ключи/строки `role.assault.name` и «Rocket and turret for fire support», `mode.domination.name`/Domination, `hero.selin.title`/Antigravity, `weapon.family.assault`/Assault Rifle/Machine Gun/Flamethrower, RU/EN-ключи панели боссов (`OVERHEATED {seconds}s`), EN-названия арен Skyline Ridge, `commerce.notice.refundsApplied`. Названия конкретных образцов оружия (Basic assault rifle и т.п.) находятся не в JS-литералах, а в сжатом packed-каталоге, распаковываемом в рантайме; в APK проверены ключи семейств и сам факт успешной сборки бандла. VK-платёжный адаптер в Android отсутствует как и должно. 
+- **Ограничения:** сертификат по-прежнему эфемерный TEST-ONLY (не для магазина), устройство/эмулятор/Play не проверялись, R8 reflection/consent/Ads/MyTracker runtime, биллинг и HTTPS WSS не тестировались на устройстве; `bundletool` отсутствует. Полный тестовый прогон в этом раунде не перезапускался: последний независимый прогон раунда 37 — 162 файла/2113 тестов PASS, tsc/lint/arch PASS. Внешняя оболочка/меню/HUD/настройки/субтитры/обучение остаются частично локализованными; production-биллинг/QA/prediction/живой плейтест не закрыты.
 
 ## Раунд 37: RU/EN названия образцов оружия и сводки семейств для HUD
 
