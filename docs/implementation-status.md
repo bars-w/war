@@ -1,8 +1,18 @@
 # WAR · Сектор 07 — статус реализации плана v2
 
-**Обновлено:** 29.12.2026, тридцать первый раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
+**Обновлено:** 29.12.2026, тридцать второй раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
 **Аудит:** [готовность v2](audits/2026-12-28-war-top-indie-v2-audit.md).  
-**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `27326e6` — VK refund reconciliation (revocations snapshot → CareerStore.applyCommerceRevoke, снятие окрасок/списание кристаллов/debt, RU/EN notices). В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+**Ветка:** `architecture/gamekit-v2`. Коммиты раунда 31–32: `27326e6` — VK refund reconciliation (локальный отзыв грантов/debt); `b856b76` — статус; в раунде 32 код не менялся, пересобраны и проверены release-candidate APK/AAB из актуального дерева. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+
+## Раунд 32: пересборка release-candidate APK/AAB с актуальным JS
+
+- **Повторная release-сборка** через `scripts/build-android-release.mjs` с прежним эфемерным TEST-ONLY keystore (gitignored `artifacts/android-release/`, пароли не печатались) из текущего рабочего дерева (включая свежий JS: HUD четырёх боссов, RU/EN-панель боссов и метаданные арен, VK refund reconciliation и актуальные внешние UI-изменения). Gradle `assembleRelease bundleRelease` — **BUILD SUCCESSFUL**, R8/ProGuard без ошибок; `apksigner verify`: v2 ✅ v3 ✅, TEST-ONLY cert `CN=WAR RC TEST ONLY, OU=NOT FOR PRODUCTION` (SHA-256 `e21cb446…`); `jarsigner -verify` AAB — jar verified.
+- **Новые артефакты (gitignored, test-signed, не для магазина):**
+  - `artifacts/android-build/war-release-rc.apk` — **68 826 058 Б**, SHA-256 **`1efc08507429d2807e175cafb26c230a0bffda3078e1e94d05500d7a83393fe6`**;
+  - `artifacts/android-build/war-release-rc.aab` — **71 637 744 Б**, SHA-256 **`b7e8598f8cd298526764b9c8ba95b3d57c6ea72bdb470ba71975a3e8dd68bdae`**.
+  Предыдущие артефакты раунда 27 (68 822 234 Б / 71 633 890 Б) заменены более свежими. 
+- **Проверено содержимое release APK:** web-ассеты внутри `assets/public` (9 JS-файлов, index.html) содержат актуальные ключи/строки RU/EN панели боссов (`OVERHEATED {seconds}s`, `ПЕРЕГРЕВ {seconds}с`), EN-названия арен `Reactor Ring` и русские названия, ключ `commerce.notice.refundsApplied` (refund reconciliation). VK-платёжный адаптер в Android-сборке отсутствует как и должно (собственный сервер/Ads/consent вместо VK SDK). Проверка выполнена распаковкой APK как zip и чтением JS; устройство/эмулятор по-прежнему не запускались. Debug APK в этом раунде нашим скриптом не пересобирался (файл в artifacts обновлялся вне нашего запуска; ориентироваться на release RC и отдельный debug-прогон раунда 27).
+- **Ограничения:** тот же эфемерный тестовый сертификат (не production, истекает через 30 дней); устройство/эмулятор/adb/Play/RuStore не проверялись; R8 runtime reflection/consent/ads/MyTracker/Preferences/HTTPS и биллинг не тестировались в рантайме; `bundletool` отсутствует; store не выбран. G3/HUD (EN только наши слои), внешний UI/EN, prediction, реальный QA/billing/плейтест остаются как в предыдущих разделах.
 
 ## Раунд 31: reconciliation возвратов VK (refund → отзыв локального grant)
 
