@@ -1,6 +1,6 @@
 # ADR 0034 — prediction и reconciliation в онлайн-клиенте: анализ и план слайсов
 
-- **Статус:** proposed / partially implemented; слайс A (контракт/ack, коммит `ea7a0c1`) реализован; prediction/reconciliation не включены, G2 не закрыт.
+- **Статус:** слайс A (контракт/ack, коммит `ea7a0c1`) реализован; **слайсы B–D отложены решением владельца 29.12.2026 — см. [ADR 0036](0036-prediction-deferred-decision.md)**. Prediction/reconciliation не включены; G2 не закрыт.
 - **Дата:** 29.12.2026.
 - **Связанные документы:** ADR 0022–0027 по ядру, протоколу и онлайну, `docs/implementation-status.md`, `src/features/online/online-playback.ts`, `src/features/online/online-match-client.ts`, `src/features/battle/kernel/match-kernel.ts`.
 
