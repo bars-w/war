@@ -1,8 +1,18 @@
 # WAR · Сектор 07 — статус реализации плана v2
 
-**Обновлено:** 29.12.2026, тридцать третий раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
+**Обновлено:** 29.12.2026, тридцать четвёртый раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
 **Аудит:** [готовность v2](audits/2026-12-28-war-top-indie-v2-audit.md).  
-**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `879c120` — locale-aware сложности и локализованные имена боссов для HUD/меню/тактики. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `3253dde` — RU/EN-названия и перки ролей/классов через getters для внешних HUD/меню/отчётов. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+
+## Раунд 34: RU/EN названия и перки ролей (классов)
+
+- **Коммит `3253dde`:** `src/features/roster/classes.ts` переведён на типизированный i18n. Для 5 классов и архивного fallback добавлено **12 ключей × RU/EN** (`role.assault|infiltrator|destroyer|defender|medic|free.{name,perk}`). Объекты `roles[]` и `freeBuild` получили getters `name`/`perk`, читающие активную локаль через `t()`: 
+  - RU: «Штурмовик / Ракета и турель для огневой поддержки», «Диверсант / Дротик отравляет, ловушка обездвиживает», «Разрушитель / Граната и мина с уроном по площади», «Защитник / Направленный щит и защитный купол», «Медик / Граната и станция восстанавливают щиты», «Без класса (архив) / Архивный комплект старой версии».
+  - EN: **Assault / Infiltrator / Destroyer / Defender / Medic / No class (archive)** и переведённые перки (Rocket and turret for fire support; Dart poisons; trap immobilizes; Grenade and mine deal area damage; Directional shield and protective dome; Grenade and station restore shields; Archived legacy loadout).
+  - `icon`, `tint`, `schools`, `weapons`, ID и порядок ролей не менялись; `roleInfo(id)`/fallback на `freeBuild` работают как прежде. Внешние потребители (`overlays.ts`, `menu.ts`, `meta-ui.ts`, `reports.ts`, `training.ts`), читающие `roleInfo(...).name`, автоматически получают локализованное имя без правок их кода. `classes.ts` добавлен в OWNED_LOCALIZED_MODULES; namespace `role` разрешён в catalog.test. Кириллических литералов вне каталога в модуле не осталось.
+- **Селективный каталог:** в рабочий `catalog.ts` и блоб коммита добавлены только наши 12 ключей×2 локали = 24 строки; `catalog.test.ts` — только добавление `classes.ts` и namespace `role`. Базовый каталог в коммите **869 ключей** (857+12). Чужие внешние ключи/тесты остались в рабочем дереве вне индекса.
+- **Тесты:** новый `src/features/roster/classes.localization.test.ts` — 4 теста (RU по умолчанию для roles/roleInfo/freeBuild/fallback; EN для всех имён/перков и fallback; неизменность icon/tint/schools/weapons; немедленное переключение EN↔RU). Итоговый `npx vitest run` — **159 файлов, 2100 тестов PASS**; `npx tsc --noEmit` — PASS; `npm run lint` — PASS; `npm run arch:check` — PASS (**355 модулей, 1448 связей, 0 нарушений**); все четыре сборки PASS. APK/RC после этого JS-изменения не пересобирались.
+- **Ограничения:** локализованы роли/классы; внешние index.html, меню/ангар, HUD-оболочка, настройки, субтитры, имена героев/оружия/шлемов/семейств оружия и тексты режимов/обучения всё ещё находятся в незавершённой внешней зоне. Переключатель языка в UI, prediction/reconciliation, production-биллинг/QA и живой плейтест не закрыты.
 
 ## Раунд 33: локализация уровней сложности и доменных имён боссов
 
