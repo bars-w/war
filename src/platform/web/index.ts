@@ -1,8 +1,18 @@
 import type { WebPlatformContract } from '../contracts/web-platform';
+import { readLocalePreference } from '../../i18n/locale-preference';
 
 /** Standalone browser adapter: localStorage, visibility pause and fullscreen only. */
 class WebPlatformAdapter implements WebPlatformContract {
   async init(): Promise<void> {}
+
+  /** Explicit web override (`?lang=en` or a stored preference); otherwise the app default applies. */
+  get locale(): string | undefined {
+    try {
+      return readLocalePreference(window.localStorage, window.location.search);
+    } catch {
+      return undefined;
+    }
+  }
 
   ready(): void {}
 
