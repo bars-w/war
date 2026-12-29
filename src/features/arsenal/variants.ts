@@ -1,5 +1,6 @@
 import type { CatalogItemBase } from '../catalog/catalog.types';
 import type { ArsenalWeapon } from './arsenal.types';
+import { getLocale, type Locale } from '../../i18n';
 
 // Stable numeric IDs reserved for Sector 07's curated arsenal. No imported weapon
 // is unlocked simply because it exists in the underlying reference database.
@@ -10,7 +11,18 @@ export const variantIds: number[][] = Array.from({ length: 10 }, (_, family) =>
   ),
 );
 export const variantKinds = ['standard', 'chemical', 'energy', 'fire'] as const;
-export const variantLabels = ['Стандарт', 'Химический', 'Энергетический', 'Огненный'] as const;
+const VARIANT_LABELS_RU = ['Стандарт', 'Химический', 'Энергетический', 'Огненный'] as const;
+const VARIANT_LABELS_EN = ['Standard', 'Chemical', 'Energy', 'Fire'] as const;
+/** Crafting variant labels; numeric indices are stable across languages. */
+export const variantLabels: readonly string[] = new Proxy([...VARIANT_LABELS_RU] as string[], {
+  get(target, property, receiver): unknown {
+    if (typeof property === 'string' && /^[0-3]$/.test(property)) {
+      const index = Number(property);
+      return (getLocale() === 'en' ? VARIANT_LABELS_EN : VARIANT_LABELS_RU)[index];
+    }
+    return Reflect.get(target, property, receiver);
+  },
+});
 export const baseNames = [
   'VLR-7 Такт',
   'ORION-SR Зенит',
@@ -40,6 +52,35 @@ const melee: readonly MeleeVariant[] = [
   ['TS-5 Шокер', 'Taser_Melee', 16, 0.89, 1.12, 0.95],
   ['KAGE-X Сабля', 'Sword_Melee', 14, 1.1, 0.91, 1.1],
 ];
+const EN_BASE_NAMES = [
+  'VLR-7 Tact',
+  'ORION-SR Zenith',
+  'KSR-4 Rumble',
+  'MAR-12 Metronome',
+  'PD-9 Chance',
+  'GPM-30 Avalanche',
+  'RKT-5 Comet',
+  'FTL-6 Afterglow',
+  'OSA-9 Swift',
+  'K-1 Thorn',
+] as const;
+const EN_MELEE_NAMES = [
+  'K-1 Thorn',
+  'KAGE-9 Discharge',
+  'S-2 Tide',
+  'T-3 Rockfall',
+  'TS-5 Taser',
+  'KAGE-X Saber',
+] as const;
+/** Display name of a crafted variant in the requested language; variants never fall back to mixed script. */
+export function variantName(family: number, index: number, locale: Locale = getLocale()): string {
+  if (family === 9) {
+    return locale === 'en' ? (EN_MELEE_NAMES[index] ?? '') : (melee[index]?.[0] ?? '');
+  }
+  if (index < 0 || index > 3) return '';
+  const base = (locale === 'en' ? EN_BASE_NAMES : baseNames)[family] ?? '';
+  return base + (variantSuffix[index] ?? '');
+}
 const variantDamage = [1, 0.8, 1.25, 1.05] as const;
 const variantSpeed = [1, 1.25, 0.8, 1] as const;
 const variantTech = ['physical', 'chemical', 'energy', 'fire'] as const;
@@ -64,7 +105,8 @@ export function installVariants(
         : [5, 7].includes(family)
           ? source.Technology
           : (variantTech[i] ?? 'physical');
-      const name = m ? m[0] : (baseNames[family] ?? '') + (variantSuffix[i] ?? '');
+      const nameRu = variantName(family, i, 'ru');
+      const nameEn = variantName(family, i, 'en') || nameRu;
       const gun: ArsenalWeapon = {
         ...source,
         TypeId: id,
@@ -79,7 +121,7 @@ export function installVariants(
         Level: 1,
       };
       byId.set(id, gun);
-      itemIndex.set(id, { ID: id, NAME_RU: name, NAME_EN: name });
+      itemIndex.set(id, { ID: id, NAME_RU: nameRu, NAME_EN: nameEn });
     });
   });
 }

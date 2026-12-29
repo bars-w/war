@@ -17,10 +17,17 @@ test('?lang=en switches the live hangar to English for localized domain layers',
     'Hold jump to fly. Release to recover thrust.',
     'DOMINATION',
     'SKYLINE RIDGE',
+    'VLR-7 Tact',
+    'PD-9 Chance',
+    'K-1 Thorn',
+    'KSR-4 Rumble',
+    'OSA-9 Swift',
   ]) {
     expect(body).toContain(expected);
   }
   expect(body).not.toContain('Ракета и турель для огневой поддержки');
+  expect(body).not.toContain('VLR-7 Такт');
+  expect(body).not.toContain('PD-9 Шанс');
   expect(errors).toEqual([]);
 });
 
@@ -37,5 +44,8 @@ test('stored web language survives reload and ?lang= overrides it', async ({ pag
   expect(russian).toContain('Штурмовик');
   expect(russian).toContain('Ракета и турель для огневой поддержки');
   expect(russian).not.toContain('Rocket and turret for fire support');
+  expect(russian).toContain('VLR-7 Такт');
+  expect(russian).toContain('PD-9 Шанс');
+  expect(russian).not.toContain('VLR-7 Tact');
   expect(errors).toEqual([]);
 });
