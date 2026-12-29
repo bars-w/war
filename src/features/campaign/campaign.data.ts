@@ -36,7 +36,7 @@ interface CampaignDebriefSeed {
 interface CampaignMissionSeed {
   readonly id: CampaignMissionId;
   readonly index: number;
-  readonly act: 1 | 2;
+  readonly act: 1 | 2 | 3;
   readonly title: MessageKey;
   readonly mode: CampaignMission['mode'];
   readonly levelId: string;
@@ -54,7 +54,8 @@ interface CampaignMissionSeed {
  * Structural campaign definition. Every player-facing string is a typed
  * catalog key resolved at build time by `localizedCampaignMissions(locale)`.
  * Acts I (missions 1–4) keep their authored ids, rules, conditions, scenes
- * and asset paths; Act II adds two sequential missions on the same arena.
+ * and asset paths; Act II adds two sequential ridge missions and the foundry
+ * finale; Act III opens on the reactor loop.
  */
 const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
   {
@@ -559,6 +560,203 @@ const MISSION_SEEDS: readonly CampaignMissionSeed[] = [
       victoryText: 'campaign.mission.broken-signal.debrief.victoryText',
       defeatTitle: 'campaign.mission.broken-signal.debrief.defeatTitle',
       defeatText: 'campaign.mission.broken-signal.debrief.defeatText',
+    },
+  },
+  {
+    id: 'white-heat',
+    index: 7,
+    act: 2,
+    title: 'campaign.mission.white-heat.title',
+    mode: 'domination',
+    levelId: 'foundry',
+    rules: { seconds: 300, limit: 240, surge: { interval: 20, warning: 2.4, damage: 22, push: 200 } },
+    difficulty: 1,
+    premise: 'campaign.mission.white-heat.premise',
+    goal: 'campaign.mission.white-heat.goal',
+    opening: [
+      {
+        kicker: 'campaign.mission.white-heat.opening.0.kicker',
+        title: 'campaign.mission.white-heat.opening.0.title',
+        text: 'campaign.mission.white-heat.opening.0.text',
+        backdrop: 'rooms',
+      },
+      {
+        kicker: 'campaign.mission.white-heat.opening.1.kicker',
+        title: 'campaign.mission.white-heat.opening.1.title',
+        text: 'campaign.mission.white-heat.opening.1.text',
+        backdrop: 'station',
+        hero: 2,
+      },
+      {
+        kicker: 'campaign.mission.white-heat.opening.2.kicker',
+        title: 'campaign.mission.white-heat.opening.2.title',
+        text: 'campaign.mission.white-heat.opening.2.text',
+        backdrop: 'ridge',
+      },
+    ],
+    lessons: [
+      {
+        id: 'floor',
+        title: 'campaign.mission.white-heat.lesson.floor.title',
+        keys: 'campaign.mission.white-heat.lesson.floor.keys',
+        body: 'campaign.mission.white-heat.lesson.floor.body',
+        done: { kind: 'moved', distance: 160 },
+      },
+      {
+        id: 'zone',
+        title: 'campaign.mission.white-heat.lesson.zone.title',
+        keys: 'campaign.mission.white-heat.lesson.zone.keys',
+        body: 'campaign.mission.white-heat.lesson.zone.body',
+        done: { kind: 'captures', count: 1 },
+      },
+      {
+        id: 'hold',
+        title: 'campaign.mission.white-heat.lesson.hold.title',
+        keys: 'campaign.mission.white-heat.lesson.hold.keys',
+        body: 'campaign.mission.white-heat.lesson.hold.body',
+        done: { kind: 'in-point' },
+      },
+      {
+        id: 'heat',
+        title: 'campaign.mission.white-heat.lesson.heat.title',
+        keys: 'campaign.mission.white-heat.lesson.heat.keys',
+        body: 'campaign.mission.white-heat.lesson.heat.body',
+        done: { kind: 'ability' },
+      },
+    ],
+    radio: [
+      {
+        id: 'welcome',
+        speaker: 'campaign.mission.white-heat.radio.welcome.speaker',
+        text: 'campaign.mission.white-heat.radio.welcome.text',
+        when: { kind: 'elapsed', seconds: 1 },
+      },
+      {
+        id: 'first-point',
+        speaker: 'campaign.mission.white-heat.radio.first-point.speaker',
+        text: 'campaign.mission.white-heat.radio.first-point.text',
+        when: { kind: 'captures', count: 1 },
+      },
+      {
+        id: 'heat',
+        speaker: 'campaign.mission.white-heat.radio.heat.speaker',
+        text: 'campaign.mission.white-heat.radio.heat.text',
+        when: { kind: 'score-ratio', ratio: 0.45 },
+      },
+      {
+        id: 'final',
+        speaker: 'campaign.mission.white-heat.radio.final.speaker',
+        text: 'campaign.mission.white-heat.radio.final.text',
+        when: { kind: 'score-ratio', ratio: 0.8 },
+      },
+    ],
+    debrief: {
+      victoryTitle: 'campaign.mission.white-heat.debrief.victoryTitle',
+      victoryText: 'campaign.mission.white-heat.debrief.victoryText',
+      defeatTitle: 'campaign.mission.white-heat.debrief.defeatTitle',
+      defeatText: 'campaign.mission.white-heat.debrief.defeatText',
+    },
+  },
+  {
+    id: 'reactor-loop',
+    index: 8,
+    act: 3,
+    title: 'campaign.mission.reactor-loop.title',
+    mode: 'survival',
+    levelId: 'reactor',
+    rules: { seconds: 540, surge: { interval: 18, warning: 2.2, damage: 24, push: 240 } },
+    difficulty: 2,
+    premise: 'campaign.mission.reactor-loop.premise',
+    goal: 'campaign.mission.reactor-loop.goal',
+    opening: [
+      {
+        kicker: 'campaign.mission.reactor-loop.opening.0.kicker',
+        title: 'campaign.mission.reactor-loop.opening.0.title',
+        text: 'campaign.mission.reactor-loop.opening.0.text',
+        backdrop: 'station',
+      },
+      {
+        kicker: 'campaign.mission.reactor-loop.opening.1.kicker',
+        title: 'campaign.mission.reactor-loop.opening.1.title',
+        text: 'campaign.mission.reactor-loop.opening.1.text',
+        backdrop: 'rooms',
+        hero: 3,
+      },
+      {
+        kicker: 'campaign.mission.reactor-loop.opening.2.kicker',
+        title: 'campaign.mission.reactor-loop.opening.2.title',
+        text: 'campaign.mission.reactor-loop.opening.2.text',
+        backdrop: 'ridge',
+      },
+    ],
+    lessons: [
+      {
+        id: 'crown',
+        title: 'campaign.mission.reactor-loop.lesson.crown.title',
+        keys: 'campaign.mission.reactor-loop.lesson.crown.keys',
+        body: 'campaign.mission.reactor-loop.lesson.crown.body',
+        done: { kind: 'moved', distance: 120 },
+      },
+      {
+        id: 'suppress',
+        title: 'campaign.mission.reactor-loop.lesson.suppress.title',
+        keys: 'campaign.mission.reactor-loop.lesson.suppress.keys',
+        body: 'campaign.mission.reactor-loop.lesson.suppress.body',
+        done: { kind: 'shots', count: 1 },
+      },
+      {
+        id: 'pulse',
+        title: 'campaign.mission.reactor-loop.lesson.pulse.title',
+        keys: 'campaign.mission.reactor-loop.lesson.pulse.keys',
+        body: 'campaign.mission.reactor-loop.lesson.pulse.body',
+        done: { kind: 'ability' },
+      },
+      {
+        id: 'overload',
+        title: 'campaign.mission.reactor-loop.lesson.overload.title',
+        keys: 'campaign.mission.reactor-loop.lesson.overload.keys',
+        body: 'campaign.mission.reactor-loop.lesson.overload.body',
+        done: { kind: 'wave', index: 3 },
+      },
+      {
+        id: 'heart',
+        title: 'campaign.mission.reactor-loop.lesson.heart.title',
+        keys: 'campaign.mission.reactor-loop.lesson.heart.keys',
+        body: 'campaign.mission.reactor-loop.lesson.heart.body',
+        done: { kind: 'boss-down' },
+      },
+    ],
+    radio: [
+      {
+        id: 'welcome',
+        speaker: 'campaign.mission.reactor-loop.radio.welcome.speaker',
+        text: 'campaign.mission.reactor-loop.radio.welcome.text',
+        when: { kind: 'elapsed', seconds: 1 },
+      },
+      {
+        id: 'second-wave',
+        speaker: 'campaign.mission.reactor-loop.radio.second-wave.speaker',
+        text: 'campaign.mission.reactor-loop.radio.second-wave.text',
+        when: { kind: 'wave', index: 2 },
+      },
+      {
+        id: 'third-wave',
+        speaker: 'campaign.mission.reactor-loop.radio.third-wave.speaker',
+        text: 'campaign.mission.reactor-loop.radio.third-wave.text',
+        when: { kind: 'wave', index: 3 },
+      },
+      {
+        id: 'last-wave',
+        speaker: 'campaign.mission.reactor-loop.radio.last-wave.speaker',
+        text: 'campaign.mission.reactor-loop.radio.last-wave.text',
+        when: { kind: 'wave', index: 5 },
+      },
+    ],
+    debrief: {
+      victoryTitle: 'campaign.mission.reactor-loop.debrief.victoryTitle',
+      victoryText: 'campaign.mission.reactor-loop.debrief.victoryText',
+      defeatTitle: 'campaign.mission.reactor-loop.debrief.defeatTitle',
+      defeatText: 'campaign.mission.reactor-loop.debrief.defeatText',
     },
   },
 ];

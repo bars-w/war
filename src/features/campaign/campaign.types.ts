@@ -2,10 +2,17 @@ import type { GameMode, MatchModifiers } from '../battle/match/model';
 
 /** Stable mission identifiers used in profiles and DOM ids. */
 export type CampaignMissionId =
-  'first-watch' | 'breach' | 'colossus' | 'quiet-hour' | 'iron-tide' | 'broken-signal';
+  | 'first-watch'
+  | 'breach'
+  | 'colossus'
+  | 'quiet-hour'
+  | 'iron-tide'
+  | 'broken-signal'
+  | 'white-heat'
+  | 'reactor-loop';
 
-/** Story acts: Act I is the original four shifts, Act II is the follow-up pair. */
-export type CampaignAct = 1 | 2;
+/** Story acts: Act I is the original four shifts, Act II adds ridge/foundry, Act III opens on the reactor. */
+export type CampaignAct = 1 | 2 | 3;
 
 export interface CampaignProgress {
   readonly version: 1;

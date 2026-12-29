@@ -57,7 +57,7 @@ function shiftIndex(mission: Pick<CampaignMission, 'index'>): string {
 }
 
 function actLabel(act: CampaignMission['act']): string {
-  return t('campaign.act.label', { roman: act === 1 ? 'I' : 'II' });
+  return t('campaign.act.label', { roman: act === 1 ? 'I' : act === 2 ? 'II' : 'III' });
 }
 
 function modeLabel(mode: CampaignMission['mode']): string {

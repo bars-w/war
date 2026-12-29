@@ -27,7 +27,7 @@ class Memory implements CareerStorage {
 }
 
 describe('campaign progression', () => {
-  it('defines six ordered authored missions across two acts with explicit rules and presentation', () => {
+  it('defines eight ordered authored missions across three acts with explicit rules and presentation', () => {
     expect(CAMPAIGN_MISSIONS.map((m) => m.id)).toEqual([
       'first-watch',
       'breach',
@@ -35,9 +35,11 @@ describe('campaign progression', () => {
       'quiet-hour',
       'iron-tide',
       'broken-signal',
+      'white-heat',
+      'reactor-loop',
     ]);
-    expect(CAMPAIGN_MISSIONS.map((m) => m.index)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(CAMPAIGN_MISSIONS.map((m) => m.act)).toEqual([1, 1, 1, 1, 2, 2]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(CAMPAIGN_MISSIONS.map((m) => m.act)).toEqual([1, 1, 1, 1, 2, 2, 2, 3]);
     expect(CAMPAIGN_MISSIONS.map((m) => m.mode)).toEqual([
       'domination',
       'artifact',
@@ -45,9 +47,13 @@ describe('campaign progression', () => {
       'crystal',
       'artifact',
       'survival',
+      'domination',
+      'survival',
     ]);
     for (const mission of CAMPAIGN_MISSIONS) {
-      expect(mission.levelId).toBe('ridge');
+      expect(mission.levelId).toBe(
+        mission.id === 'white-heat' ? 'foundry' : mission.id === 'reactor-loop' ? 'reactor' : 'ridge',
+      );
       expect(mission.opening.length).toBeGreaterThanOrEqual(2);
       expect(mission.lessons.length).toBeGreaterThanOrEqual(1);
       expect(mission.radio.length).toBeGreaterThanOrEqual(3);
@@ -69,12 +75,29 @@ describe('campaign progression', () => {
     expect(CAMPAIGN_MISSIONS[5]?.lessons.length).toBe(5);
     expect(CAMPAIGN_MISSIONS[4]?.radio.length).toBe(4);
     expect(CAMPAIGN_MISSIONS[5]?.radio.length).toBe(4);
+    expect(CAMPAIGN_MISSIONS[6]?.levelId).toBe('foundry');
+    expect(CAMPAIGN_MISSIONS[6]?.rules).toEqual({
+      seconds: 300,
+      limit: 240,
+      surge: { interval: 20, warning: 2.4, damage: 22, push: 200 },
+    });
+    expect(CAMPAIGN_MISSIONS[6]?.difficulty).toBe(1);
+    expect(CAMPAIGN_MISSIONS[6]?.lessons.length).toBe(4);
+    expect(CAMPAIGN_MISSIONS[6]?.radio.length).toBe(4);
+    expect(CAMPAIGN_MISSIONS[7]?.levelId).toBe('reactor');
+    expect(CAMPAIGN_MISSIONS[7]?.rules).toEqual({
+      seconds: 540,
+      surge: { interval: 18, warning: 2.2, damage: 24, push: 240 },
+    });
+    expect(CAMPAIGN_MISSIONS[7]?.difficulty).toBe(2);
+    expect(CAMPAIGN_MISSIONS[7]?.lessons.length).toBe(5);
+    expect(CAMPAIGN_MISSIONS[7]?.radio.length).toBe(4);
   });
 
   it('completes only the next mission, exactly once and in order', () => {
     let p = emptyCampaignProgress();
     expect(nextCampaignMission(p)?.id).toBe('first-watch');
-    expect(campaignProgressLabel(p)).toBe('Акт I · Смена 01 / 06');
+    expect(campaignProgressLabel(p)).toBe('Акт I · Смена 01 / 08');
     expect(completeCampaignMission(p, 'breach')).toBeNull();
     const next = completeCampaignMission(p, 'first-watch');
     expect(next?.completed).toEqual(['first-watch']);
@@ -88,18 +111,28 @@ describe('campaign progression', () => {
     p = completeCampaignMission(p, 'quiet-hour') ?? p;
     expect(campaignComplete(p)).toBe(false);
     expect(nextCampaignMission(p)?.id).toBe('iron-tide');
-    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 05 / 06');
+    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 05 / 08');
     p = completeCampaignMission(p, 'broken-signal') ?? p;
     expect(campaignComplete(p)).toBe(false);
     p = completeCampaignMission(p, 'iron-tide') ?? p;
     expect(nextCampaignMission(p)?.id).toBe('broken-signal');
-    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 06 / 06');
+    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 06 / 08');
     p = completeCampaignMission(p, 'broken-signal') ?? p;
+    expect(campaignComplete(p)).toBe(false);
+    expect(nextCampaignMission(p)?.id).toBe('white-heat');
+    expect(campaignProgressLabel(p)).toBe('Акт II · Смена 07 / 08');
+    p = completeCampaignMission(p, 'reactor-loop') ?? p;
+    expect(campaignComplete(p)).toBe(false);
+    p = completeCampaignMission(p, 'white-heat') ?? p;
+    expect(nextCampaignMission(p)?.id).toBe('reactor-loop');
+    expect(campaignProgressLabel(p)).toBe('Акт III · Смена 08 / 08');
+    p = completeCampaignMission(p, 'reactor-loop') ?? p;
     expect(campaignComplete(p)).toBe(true);
     expect(nextCampaignMission(p)).toBeNull();
     expect(campaignProgressLabel(p)).toBe('ВСЕ СМЕНЫ ПРОЙДЕНЫ');
     expect(completeCampaignMission(p, 'quiet-hour')).toBeNull();
     expect(completeCampaignMission(p, 'broken-signal')).toBeNull();
+    expect(completeCampaignMission(p, 'reactor-loop')).toBeNull();
   });
 
   it('sanitizes untrusted progress: sequential prefix only, known seen scenes only', () => {
@@ -119,13 +152,33 @@ describe('campaign progression', () => {
     expect(
       sanitizeCampaign({
         completed: ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal'],
-        seen: ['iron-tide:intro', 'broken-signal:intro', 'unknown:intro'],
+        seen: [
+          'iron-tide:intro',
+          'broken-signal:intro',
+          'white-heat:intro',
+          'reactor-loop:intro',
+          'unknown:intro',
+        ],
       }),
     ).toEqual({
       version: 1,
       completed: ['first-watch', 'breach', 'colossus', 'quiet-hour', 'iron-tide', 'broken-signal'],
-      seen: ['iron-tide:intro', 'broken-signal:intro'],
+      seen: ['iron-tide:intro', 'broken-signal:intro', 'white-heat:intro', 'reactor-loop:intro'],
     });
+    expect(
+      sanitizeCampaign({
+        completed: [
+          'first-watch',
+          'breach',
+          'colossus',
+          'quiet-hour',
+          'iron-tide',
+          'broken-signal',
+          'white-heat',
+          'reactor-loop',
+        ],
+      }).completed,
+    ).toHaveLength(8);
     const legacy = sanitizeCampaign({
       completed: ['first-watch', 'breach', 'colossus', 'quiet-hour'],
     });
@@ -150,6 +203,11 @@ describe('campaign progression', () => {
     const actTwoScene = campaignIntroScene(actTwoMission);
     expect(actTwoScene).toBe('iron-tide:intro');
     expect(markCampaignScene(emptyCampaignProgress(), actTwoScene)?.seen).toEqual(['iron-tide:intro']);
+    const actThreeMission = CAMPAIGN_MISSIONS[7];
+    if (!actThreeMission) throw new Error('missing act III mission');
+    const actThreeScene = campaignIntroScene(actThreeMission);
+    expect(actThreeScene).toBe('reactor-loop:intro');
+    expect(markCampaignScene(emptyCampaignProgress(), actThreeScene)?.seen).toEqual(['reactor-loop:intro']);
   });
 });
 
@@ -181,6 +239,28 @@ describe('campaign profile persistence', () => {
     expect(continued.campaign.completed).toEqual(['first-watch', 'breach', 'colossus', 'quiet-hour']);
     expect(continued.campaign.seen).toEqual(['iron-tide:intro', 'broken-signal:intro']);
     expect(nextCampaignMission(continued.campaign)?.id).toBe('iron-tide');
+
+    const beforeReactor = restore(
+      {
+        ...raw,
+        campaign: {
+          version: 1,
+          completed: [
+            'first-watch',
+            'breach',
+            'colossus',
+            'quiet-hour',
+            'iron-tide',
+            'broken-signal',
+            'white-heat',
+          ],
+          seen: [],
+        },
+      },
+      Date.now(),
+    );
+    expect(beforeReactor.campaign.completed).toHaveLength(7);
+    expect(nextCampaignMission(beforeReactor.campaign)?.id).toBe('reactor-loop');
   });
 
   it('store commands persist progress, update the frozen view, and survive reload', () => {

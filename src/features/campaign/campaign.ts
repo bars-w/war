@@ -89,7 +89,7 @@ export function campaignProgressLabel(progress: CampaignProgress, locale: Locale
     return t(
       'campaign.progress.shift',
       {
-        roman: next.act === 1 ? 'I' : 'II',
+        roman: next.act === 1 ? 'I' : next.act === 2 ? 'II' : 'III',
         index: String(next.index).padStart(2, '0'),
         total: String(localizedCampaignMissions(locale).length).padStart(2, '0'),
       },

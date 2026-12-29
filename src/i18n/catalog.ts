@@ -439,10 +439,10 @@ export const RU_MESSAGES = {
   'campaign.debrief.nextShift': 'Следующая смена',
   'campaign.debrief.reward': '+{xp} XP · +{credits} К',
   'campaign.archive.title': 'Архив операций',
-  'campaign.archive.kicker': 'ОПЕРАЦИЯ «ВАХТА» · АКТЫ I–II · ИТОГИ',
+  'campaign.archive.kicker': 'ОПЕРАЦИЯ «ВАХТА» · АКТЫ I–III · ИТОГИ',
   'campaign.archive.heading': 'Сектор 07',
   'campaign.archive.lead':
-    'Все смены первого и второго актов пройдены. Вы можете перечитать входящие данные и повторить любую завершённую операцию.',
+    'Все смены первого, второго и третьего актов пройдены. Вы можете перечитать входящие данные и повторить любую завершённую операцию.',
   'campaign.archive.cardKicker': '{act} · СМЕНА {index} · {mode}',
   'campaign.archive.done': 'ПРОЙДЕНО',
   'campaign.archive.locked': 'ЗАКРЫТО',
@@ -629,6 +629,109 @@ export const RU_MESSAGES = {
   'campaign.mission.broken-signal.debrief.defeatTitle': 'СИГНАЛ ПОДАВЛЕН',
   'campaign.mission.broken-signal.debrief.defeatText':
     'Ретранслятор захлёбывается помехами, и «Колосс» уходит в шахту. Восс закрывает канал: «Смена, отходите. Мы ещё вернёмся за ним — но сначала нужно понять, кто говорит с нами из-под станции».',
+  'campaign.mission.white-heat.title': 'Белое каление',
+  'campaign.mission.white-heat.premise':
+    '07:40. Второй передатчик ведёт в литейный двор. Восс уже здесь: котлы работают на пределе, а в формы заливают броню для нового «Колосса». Чтобы остановить выплавку, нужно удержать три узла на мезанине.',
+  'campaign.mission.white-heat.goal':
+    'Захватите и удерживайте узлы A, B и C на литейном дворе, пока счёт отряда не достигнет 240 очков. Берегитесь тепловых сбросов.',
+  'campaign.mission.white-heat.opening.0.kicker': 'ЛИТЕЙНЫЙ ДВОР · 07:40',
+  'campaign.mission.white-heat.opening.0.title': 'Белое каление',
+  'campaign.mission.white-heat.opening.0.text':
+    'Жар стоит стеной. По кранам и мостовым фермам бегут искры, а внизу, под металлическим мостом, котлы гудят на пределе. Литейный двор не спит — он отливает новую броню.',
+  'campaign.mission.white-heat.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.white-heat.opening.1.title': '«Он плавит не металл»',
+  'campaign.mission.white-heat.opening.1.text':
+    '«Смена, это Риф. Восс переплавляет ядра данных в броню для „Колосса“. Три узла на мезанине питают котлы. Займи их — и выплавка встанет».',
+  'campaign.mission.white-heat.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.white-heat.opening.2.title': 'Остудить котлы',
+  'campaign.mission.white-heat.opening.2.text':
+    'Удерживайте узлы A, B и C. Чем больше точек под контролем, тем быстрее растёт счёт. Каждые двадцать секунд котлы сбрасывают жар — приседайте (S / C).',
+  'campaign.mission.white-heat.lesson.floor.title': 'ЛИТЕЙНЫЙ МОСТ',
+  'campaign.mission.white-heat.lesson.floor.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.floor.body':
+    'Пройдите на мезанин: узлы A, B и C расположены на террасах литейного двора.',
+  'campaign.mission.white-heat.lesson.zone.title': 'ЗАХВАТ',
+  'campaign.mission.white-heat.lesson.zone.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.zone.body': 'Встаньте в круг узла и дождитесь, пока он станет синим.',
+  'campaign.mission.white-heat.lesson.hold.title': 'УДЕРЖАНИЕ',
+  'campaign.mission.white-heat.lesson.hold.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.hold.body':
+    'Оставайтесь в зоне: враг рядом останавливает захват и доход.',
+  'campaign.mission.white-heat.lesson.heat.title': 'ФОРСАЖ',
+  'campaign.mission.white-heat.lesson.heat.keys': 'Z',
+  'campaign.mission.white-heat.lesson.heat.body':
+    'Тепловой сброс обжигает стоящих. Форсаж помогает выйти из-под удара и вернуться в зону.',
+  'campaign.mission.white-heat.radio.welcome.speaker': 'Риф',
+  'campaign.mission.white-heat.radio.welcome.text':
+    'Смена, это Риф. Мы на литейном дворе. Восс уже здесь — котлы раскалены добела, а на мезанине три узла питания.',
+  'campaign.mission.white-heat.radio.first-point.speaker': 'Риф',
+  'campaign.mission.white-heat.radio.first-point.text':
+    'Первый узел наш. Не стойте на месте: двор широкий, а сброс жара накрывает всю площадку.',
+  'campaign.mission.white-heat.radio.heat.speaker': 'Риф',
+  'campaign.mission.white-heat.radio.heat.text':
+    'Котлы перегреваются. Следите за таймером сброса и не отдавайте узлы.',
+  'campaign.mission.white-heat.radio.final.speaker': 'Риф',
+  'campaign.mission.white-heat.radio.final.text':
+    'Ещё немного — и выплавка встанет. Держим узлы до конца смены.',
+  'campaign.mission.white-heat.debrief.victoryTitle': 'ВЫПЛАВКА ОСТАНОВЛЕНА',
+  'campaign.mission.white-heat.debrief.victoryText':
+    'Котлы гаснут один за другим, и в литейных формах застывает незаконченная броня. Среди остывающих слитков Риф находит ядро данных с координатами реакторного контура: «Восс не строил нового „Колосса“. Он готовил ему новое сердце. Оно уже греется на реакторе».',
+  'campaign.mission.white-heat.debrief.defeatTitle': 'ЛИТЕЙНЫЙ ДВОР ЗАХВАЧЕН',
+  'campaign.mission.white-heat.debrief.defeatText':
+    'Тепловой сброс выбивает тебя из зоны, и котлы продолжают гудеть. Риф уводит канал: «Отходим к реактору. Если броня остынет без нас — мы не успеем остановить сердце».',
+  'campaign.mission.reactor-loop.title': 'Реакторный контур',
+  'campaign.mission.reactor-loop.premise':
+    '08:05. Второй передатчик находится в реакторном контуре. Восс загрузил в его ядро украденные данные и запустил обратный отсчёт: на выпуклой короне поднимается «Колосс» с новым сердцем, а контур каждые восемнадцать секунд выбрасывает перегрузку.',
+  'campaign.mission.reactor-loop.goal':
+    'Продержитесь пять волн, переживите перегрузки контура и уничтожьте «Колосс» на выпуклой короне. На этот раз у отряда только одно восстановление.',
+  'campaign.mission.reactor-loop.opening.0.kicker': 'РЕАКТОРНЫЙ КОНТУР · 08:05',
+  'campaign.mission.reactor-loop.opening.0.title': 'Реакторный контур',
+  'campaign.mission.reactor-loop.opening.0.text':
+    'Внутри реакторного контура светло как днём: плазменные кольца отражаются в выпуклой короне, а под ней гудит сердце нового «Колосса». Восс уже запустил загрузку ядра.',
+  'campaign.mission.reactor-loop.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.reactor-loop.opening.1.title': '«Он уже просыпается»',
+  'campaign.mission.reactor-loop.opening.1.text':
+    '«Смена, это Риф. Восс залил ядро в реакторный контур. Пять волн охраны, потом поднимется сам „Колосс“. Времени больше, но на этот раз у нас одно восстановление и перегрузки каждые восемнадцать секунд».',
+  'campaign.mission.reactor-loop.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.reactor-loop.opening.2.title': 'Пережить перегрузку',
+  'campaign.mission.reactor-loop.opening.2.text':
+    'Уничтожьте «Колосс» на пятой волне. Перегрузка контура бьёт по всей арене — приседайте (S / C), чтобы удержаться на ногах.',
+  'campaign.mission.reactor-loop.lesson.crown.title': 'КОРОНА',
+  'campaign.mission.reactor-loop.lesson.crown.keys': 'A / D',
+  'campaign.mission.reactor-loop.lesson.crown.body':
+    'Займите позицию на выпуклой короне до подхода первой волны.',
+  'campaign.mission.reactor-loop.lesson.suppress.title': 'ПОДАВЛЕНИЕ',
+  'campaign.mission.reactor-loop.lesson.suppress.keys': 'ЛКМ',
+  'campaign.mission.reactor-loop.lesson.suppress.body': 'Встретьте первую волну огнём.',
+  'campaign.mission.reactor-loop.lesson.pulse.title': 'ИМПУЛЬС',
+  'campaign.mission.reactor-loop.lesson.pulse.keys': 'Z',
+  'campaign.mission.reactor-loop.lesson.pulse.body':
+    'Форсаж помогает уйти из-под перегрузки и не потерять темп.',
+  'campaign.mission.reactor-loop.lesson.overload.title': 'ПЕРЕГРУЗКА',
+  'campaign.mission.reactor-loop.lesson.overload.keys': 'ПРОБЕЛ · S',
+  'campaign.mission.reactor-loop.lesson.overload.body':
+    'Продержитесь до третьей волны, не тратя восстановление зря.',
+  'campaign.mission.reactor-loop.lesson.heart.title': 'СЕРДЦЕ «КОЛОССА»',
+  'campaign.mission.reactor-loop.lesson.heart.keys': 'ЛКМ · Z',
+  'campaign.mission.reactor-loop.lesson.heart.body': 'На пятой волне пробейте корпус и уничтожьте ядро.',
+  'campaign.mission.reactor-loop.radio.welcome.speaker': 'Риф',
+  'campaign.mission.reactor-loop.radio.welcome.text':
+    'Смена, это Риф. Мы внутри реакторного контура. Восс загружает ядро, а «Колосс» уже тянется к короне.',
+  'campaign.mission.reactor-loop.radio.second-wave.speaker': 'Восс',
+  'campaign.mission.reactor-loop.radio.second-wave.text':
+    'Восс на связи: «Вы опоздали. Сердце „Колосса“ уже бьётся. Продержитесь до третьей волны — и увидите, что я создал».',
+  'campaign.mission.reactor-loop.radio.third-wave.speaker': 'Риф',
+  'campaign.mission.reactor-loop.radio.third-wave.text':
+    'Третья волна. Перегрузки идут одна за другой — береги восстановление.',
+  'campaign.mission.reactor-loop.radio.last-wave.speaker': 'Риф',
+  'campaign.mission.reactor-loop.radio.last-wave.text':
+    'Он вышел! «Колосс» на короне! Целься в корпус и не дай перегрузке сбить тебя с ног!',
+  'campaign.mission.reactor-loop.debrief.victoryTitle': 'КОНТУР ЗАГЛУШЕН',
+  'campaign.mission.reactor-loop.debrief.victoryText':
+    '«Колосс» падает на выпуклую корону, и плазменные кольца гаснут одно за другим. Ядро в его груди трескается, но не гаснет: из трещины вырывается луч и уходит вниз, сквозь станцию, к тому самому второму передатчику. Риф сжимает оружие: «Он не управлял им. Он будил то, что под станцией».',
+  'campaign.mission.reactor-loop.debrief.defeatTitle': 'ПЕРЕГРУЗКА',
+  'campaign.mission.reactor-loop.debrief.defeatText':
+    'Контур захлёбывается плазмой, и «Колосс» уходит вниз, к ядру. Восс глушит канал: «Смена, отходите. Реактор ещё не взорвался — но у вас больше нет права на ошибку».',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -1070,10 +1173,10 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.debrief.nextShift': 'Next shift',
   'campaign.debrief.reward': '+{xp} XP · +{credits} cr',
   'campaign.archive.title': 'Operations archive',
-  'campaign.archive.kicker': 'OPERATION WATCH · ACTS I–II · RESULTS',
+  'campaign.archive.kicker': 'OPERATION WATCH · ACTS I–III · RESULTS',
   'campaign.archive.heading': 'Sector 07',
   'campaign.archive.lead':
-    'All shifts of the first and second acts are complete. You can reread the incoming data and replay any completed operation.',
+    'All shifts of the first, second and third acts are complete. You can reread the incoming data and replay any completed operation.',
   'campaign.archive.cardKicker': '{act} · SHIFT {index} · {mode}',
   'campaign.archive.done': 'COMPLETED',
   'campaign.archive.locked': 'LOCKED',
@@ -1261,6 +1364,110 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mission.broken-signal.debrief.defeatTitle': 'SIGNAL LOST',
   'campaign.mission.broken-signal.debrief.defeatText':
     "The relay drowns in static, and the Colossus retreats into the shaft. Voss closes the channel: “Shift, fall back. We'll come back for it — but first we need to understand who is speaking to us from beneath the station.”",
+  'campaign.mission.white-heat.title': 'White Heat',
+  'campaign.mission.white-heat.premise':
+    '07:40. The second transmitter leads to the foundry. Voss is already here: the boilers are running at their limit, and armor for a new Colossus is being poured into the molds. To stop the casting, you must hold the three nodes on the mezzanine.',
+  'campaign.mission.white-heat.goal':
+    "Capture and hold nodes A, B and C in the foundry until the squad's score reaches 240 points. Beware of heat vents.",
+  'campaign.mission.white-heat.opening.0.kicker': 'FOUNDRY FLOOR · 07:40',
+  'campaign.mission.white-heat.opening.0.title': 'White Heat',
+  'campaign.mission.white-heat.opening.0.text':
+    'Heat stands like a wall. Sparks run along the cranes and gantry trusses, and below the metal bridge the boilers roar at their limit. The foundry is awake — it is casting new armor.',
+  'campaign.mission.white-heat.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.white-heat.opening.1.title': '“It’s Not Metal He’s Melting”',
+  'campaign.mission.white-heat.opening.1.text':
+    '“Shift, this is Reef. Voss is melting the data cores into armor for the Colossus. Three nodes on the mezzanine feed the boilers. Take them — and the casting stops.”',
+  'campaign.mission.white-heat.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.white-heat.opening.2.title': 'Cool the Boilers',
+  'campaign.mission.white-heat.opening.2.text':
+    'Hold nodes A, B and C. The more points you control, the faster the score climbs. Every twenty seconds the boilers vent heat — crouch (S / C).',
+  'campaign.mission.white-heat.lesson.floor.title': 'FOUNDRY BRIDGE',
+  'campaign.mission.white-heat.lesson.floor.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.floor.body':
+    'Move onto the mezzanine: nodes A, B and C sit on the foundry terraces.',
+  'campaign.mission.white-heat.lesson.zone.title': 'CAPTURE',
+  'campaign.mission.white-heat.lesson.zone.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.zone.body': 'Stand in the node ring and wait until it turns blue.',
+  'campaign.mission.white-heat.lesson.hold.title': 'HOLD',
+  'campaign.mission.white-heat.lesson.hold.keys': 'A / D',
+  'campaign.mission.white-heat.lesson.hold.body':
+    'Stay in the zone: an enemy nearby stops capture and income.',
+  'campaign.mission.white-heat.lesson.heat.title': 'OVERDRIVE',
+  'campaign.mission.white-heat.lesson.heat.keys': 'Z',
+  'campaign.mission.white-heat.lesson.heat.body':
+    'The heat vent scorches anyone standing. Overdrive helps you dodge the blow and get back into the zone.',
+  'campaign.mission.white-heat.radio.welcome.speaker': 'Reef',
+  'campaign.mission.white-heat.radio.welcome.text':
+    "Shift, this is Reef. We're in the foundry. Voss is already here — the boilers are white-hot, and three power nodes sit on the mezzanine.",
+  'campaign.mission.white-heat.radio.first-point.speaker': 'Reef',
+  'campaign.mission.white-heat.radio.first-point.text':
+    'First node is ours. Keep moving: the floor is wide, and the heat vent covers the whole platform.',
+  'campaign.mission.white-heat.radio.heat.speaker': 'Reef',
+  'campaign.mission.white-heat.radio.heat.text':
+    "The boilers are overheating. Watch the vent timer and don't give up the nodes.",
+  'campaign.mission.white-heat.radio.final.speaker': 'Reef',
+  'campaign.mission.white-heat.radio.final.text':
+    'A little more — and the casting will stop. Hold the nodes until the shift ends.',
+  'campaign.mission.white-heat.debrief.victoryTitle': 'CASTING STOPPED',
+  'campaign.mission.white-heat.debrief.victoryText':
+    'The boilers go out one by one, and unfinished armor hardens in the molds. Among the cooling ingots Reef finds a data core with coordinates to the reactor loop: “Voss wasn’t building a new Colossus. He was preparing a new heart for it. It’s already warming up in the reactor.”',
+  'campaign.mission.white-heat.debrief.defeatTitle': 'THE FOUNDRY IS LOST',
+  'campaign.mission.white-heat.debrief.defeatText':
+    "The heat vent knocks you out of the zone, and the boilers keep roaring. Reef pulls the channel back: “Fall back to the reactor. If the armor cools without us, we won't stop the heart in time.”",
+  'campaign.mission.reactor-loop.title': 'Reactor Loop',
+  'campaign.mission.reactor-loop.premise':
+    '08:05. The second transmitter is inside the reactor loop. Voss has loaded the stolen data into its core and started a countdown: a Colossus with a new heart is rising onto the convex crown, and the loop discharges an overload every eighteen seconds.',
+  'campaign.mission.reactor-loop.goal':
+    'Endure five waves, survive the loop overloads and destroy the Colossus on the convex crown. This time the squad has only one revive.',
+  'campaign.mission.reactor-loop.opening.0.kicker': 'REACTOR LOOP · 08:05',
+  'campaign.mission.reactor-loop.opening.0.title': 'Reactor Loop',
+  'campaign.mission.reactor-loop.opening.0.text':
+    'Inside the reactor loop it is bright as day: plasma rings reflect off the convex crown, and beneath it hums the heart of a new Colossus. Voss has already started the core load.',
+  'campaign.mission.reactor-loop.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.reactor-loop.opening.1.title': '“It’s Already Waking”',
+  'campaign.mission.reactor-loop.opening.1.text':
+    '“Shift, this is Reef. Voss has loaded the core into the reactor loop. Five waves of guards, then the Colossus rises itself. We have more time, but this time we have one revive and overloads every eighteen seconds.”',
+  'campaign.mission.reactor-loop.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.reactor-loop.opening.2.title': 'Survive the Overload',
+  'campaign.mission.reactor-loop.opening.2.text':
+    'Destroy the Colossus on the fifth wave. The loop overload hits the whole arena — crouch (S / C) to stay on your feet.',
+  'campaign.mission.reactor-loop.lesson.crown.title': 'THE CROWN',
+  'campaign.mission.reactor-loop.lesson.crown.keys': 'A / D',
+  'campaign.mission.reactor-loop.lesson.crown.body':
+    'Move along the convex crown before the first wave arrives.',
+  'campaign.mission.reactor-loop.lesson.suppress.title': 'SUPPRESSION',
+  'campaign.mission.reactor-loop.lesson.suppress.keys': 'LMB',
+  'campaign.mission.reactor-loop.lesson.suppress.body': 'Meet the first wave with fire.',
+  'campaign.mission.reactor-loop.lesson.pulse.title': 'IMPULSE',
+  'campaign.mission.reactor-loop.lesson.pulse.keys': 'Z',
+  'campaign.mission.reactor-loop.lesson.pulse.body':
+    'Overdrive helps you slip out from under an overload and keep your momentum.',
+  'campaign.mission.reactor-loop.lesson.overload.title': 'OVERLOAD',
+  'campaign.mission.reactor-loop.lesson.overload.keys': 'SPACE · S',
+  'campaign.mission.reactor-loop.lesson.overload.body':
+    "Don't waste your revive and hold out until the third wave.",
+  'campaign.mission.reactor-loop.lesson.heart.title': 'THE COLOSSUS HEART',
+  'campaign.mission.reactor-loop.lesson.heart.keys': 'LMB · Z',
+  'campaign.mission.reactor-loop.lesson.heart.body':
+    'On the fifth wave, break the hull and destroy the core.',
+  'campaign.mission.reactor-loop.radio.welcome.speaker': 'Reef',
+  'campaign.mission.reactor-loop.radio.welcome.text':
+    "Shift, this is Reef. We're inside the reactor loop. Voss is loading the core, and the Colossus is already reaching for the crown.",
+  'campaign.mission.reactor-loop.radio.second-wave.speaker': 'Voss',
+  'campaign.mission.reactor-loop.radio.second-wave.text':
+    'Voss on the line: “You’re too late. The Colossus’s heart is already beating. Hold out until the third wave — and you’ll see what I’ve made.”',
+  'campaign.mission.reactor-loop.radio.third-wave.speaker': 'Reef',
+  'campaign.mission.reactor-loop.radio.third-wave.text':
+    'Third wave. The overloads keep coming — save your revive.',
+  'campaign.mission.reactor-loop.radio.last-wave.speaker': 'Reef',
+  'campaign.mission.reactor-loop.radio.last-wave.text':
+    "It's out! The Colossus is on the crown! Aim for the hull and don't let the overload knock you down!",
+  'campaign.mission.reactor-loop.debrief.victoryTitle': 'LOOP SHUT DOWN',
+  'campaign.mission.reactor-loop.debrief.victoryText':
+    'The Colossus collapses onto the convex crown, and the plasma rings go dark one by one. The core in its chest cracks but does not die: a beam bursts from the crack and plunges down through the station to the second transmitter. Reef tightens his grip on his weapon: “He wasn’t controlling it. He was waking what’s beneath the station.”',
+  'campaign.mission.reactor-loop.debrief.defeatTitle': 'MELTDOWN',
+  'campaign.mission.reactor-loop.debrief.defeatText':
+    "The loop drowns in plasma, and the Colossus descends toward the core. Voss cuts the channel: “Shift, fall back. The reactor hasn't blown yet — but you no longer have room to fail.”",
 };
 
 /** Both runtime catalogs keyed by supported locale. */
