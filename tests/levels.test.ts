@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { levels, getLevel } from '../src/features/arena/config';
 import { block, bodyHeight, collide } from '../src/features/battle/physics/solids';
 import { move, hitHeight, lineOfFire } from '../src/features/battle/physics/physics';
-import { navigate } from '../src/features/battle/ai/routes';
+import { navigate, routeGraph } from '../src/features/battle/ai/routes';
 import { createMatch } from '../src/features/battle/match/match';
 import { inside, DOMINATION } from '../src/features/battle/modes/domination';
 import { floorY } from '../src/data/data';
@@ -185,3 +185,62 @@ test('an upward impulse while running uphill cannot put the boots inside a ramp'
       assert.ok(a.y <= floorY(f, a.x) + 1e-6);
     }
 });
+
+for (const level of levels) {
+  test(level.id + ' / generated platform graph connects every run for light and heavy navigators', () => {
+    for (const speedClass of ['light', 'heavy'] as const) {
+      const graph = routeGraph(level, speedClass);
+      assert.ok(graph.runs.length >= 8);
+      const edges = new Map<number, Set<number>>();
+      for (const run of graph.runs) edges.set(run.id, new Set());
+      for (const portal of graph.portals) edges.get(portal.from)?.add(portal.to);
+      // Light bots reach every platform run (including optional galleries).
+      // Heavy cargo bots only have to connect the fighting/start/site surfaces;
+      // some upper showpieces (e.g. foundry crane) are deliberately light-only.
+      const trunk = new Set<number>();
+      for (const run of graph.runs) {
+        if (run.base || level.sites.some(([, segment]) => run.floors.includes(segment))) trunk.add(run.id);
+        for (const [sx, sy] of level.spawns) {
+          if (sx < run.x0 || sx > run.x1) continue;
+          const onRun = run.floors.some((index) => {
+            const floor = at(level.floors, index);
+            const fx = Math.max(floor[0], Math.min(floor[2], sx));
+            const fy = floor[1] + ((floor[3] - floor[1]) * (fx - floor[0])) / (floor[2] - floor[0]);
+            return Math.abs(fy - sy) <= 2;
+          });
+          if (onRun) trunk.add(run.id);
+        }
+      }
+      const targets = speedClass === 'light' ? graph.runs.map((run) => run.id) : [...trunk];
+      for (const start of graph.runs) {
+        if (speedClass === 'heavy' && !trunk.has(start.id)) continue;
+        const seen = new Set<number>([start.id]);
+        const queue = [start.id];
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const current = queue[cursor];
+          if (current === undefined) continue;
+          for (const next of edges.get(current) ?? []) {
+            if (seen.has(next)) continue;
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+        for (const target of targets) {
+          assert.ok(seen.has(target), `${level.id} ${speedClass} from run ${start.id} to ${target}`);
+        }
+      }
+      // Every playable objective coordinate must belong to one of the derived runs.
+      for (const [x, segment, radius] of level.sites) {
+        const floor = at(level.floors, segment);
+        const y = floor[1] + ((floor[3] - floor[1]) * (x - floor[0])) / (floor[2] - floor[0]);
+        assert.ok(
+          graph.runs.some(
+            (run) =>
+              x - radius >= run.x0 - 0.01 && x + radius <= run.x1 + 0.01 && run.floors.includes(segment),
+          ),
+          `${level.id} site at ${x},${y}`,
+        );
+      }
+    }
+  });
+}
