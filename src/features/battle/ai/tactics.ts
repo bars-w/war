@@ -1,6 +1,7 @@
 import type { LootItem, Positioned, PositionedLoot, WaypointTarget, WaypointPlayer } from '../match/model';
 import type { LevelConfig, SpawnPoint } from '../../arena/config';
 import type { DominationControl, Fighter, Objective, RoundState } from '../match/model';
+import { bossDisplayName, isBossRobot } from '../modes/rounds';
 
 export interface WidthSource {
   readonly width?: number | null;
@@ -82,8 +83,12 @@ export function waypoint({ p, P, objective: o, control: c, round: r }: WaypointQ
   }
   if (r?.siege) {
     const players = P ?? [];
-    const boss = players.find((a) => !a.dead && a.robot === 'boss');
-    if (boss) return { target: boss, label: 'КОЛОСС' };
+    const boss = players.find((a) => !a.dead && isBossRobot(a.robot));
+    if (boss) {
+      const kind =
+        boss.robot === 'warden' || boss.robot === 'hydra' || boss.robot === 'titan' ? boss.robot : 'boss';
+      return { target: boss, label: bossDisplayName(kind) };
+    }
     const drone = closest(players.filter((a) => a.r && !a.dead));
     if (drone) return { target: drone, label: 'ДРОИДЫ' };
   }
