@@ -13,7 +13,21 @@ export type GameMode =
   | 'team3'
   | 'crystal3';
 
-export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss';
+export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss' | 'warden';
+/** Heavy siege bosses that can lead the fifth survival wave. `'boss'` is the Colossus. */
+export type BossKind = 'boss' | 'warden';
+/** Active plasma sweep of the Warden boss; null while idle or telegraphing. */
+export interface WardenState {
+  /** Volleys still to release in the current sweep. */
+  burst: number;
+  /** Volleys already released in this sweep. */
+  shot: number;
+  /** Seconds until the next volley. */
+  delay: number;
+  /** World-space aim point locked when the sweep began. */
+  aimX: number;
+  aimY: number;
+}
 export type DamageElement = 'physical' | 'energy' | 'chemical' | 'biological';
 export type StatusEffect =
   | 'defense'
@@ -171,8 +185,14 @@ export interface RoundState {
   revives: number;
   bomb: Bomb | null;
   alarm: number;
-  /** Colossus escalation stage: 1 full shield, 2 damaged, 3 exposed core. */
+  /** Boss escalation stage: 1 full pool (Warden aegis up), 2 damaged, 3 exposed core. */
   bossPhase?: number;
+  /** Siege boss archetype for wave five; absent means the Colossus. */
+  bossKind?: BossKind;
+  /** Warden energy aegis integrity in [0, 1]; 0 once broken or in later phases. */
+  wardenAegis?: number;
+  /** Active Warden plasma sweep, or null while idle/telegraphing. */
+  warden?: WardenState | null;
 }
 
 export interface TrialRun {

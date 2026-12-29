@@ -1,4 +1,5 @@
 import type {
+  BossKind,
   Fighter,
   GameMode,
   MatchState,
@@ -122,6 +123,14 @@ export interface KernelBombSnapshot {
   readonly time: number;
 }
 
+export interface KernelWardenSnapshot {
+  readonly burst: number;
+  readonly shot: number;
+  readonly delay: number;
+  readonly aimX: number;
+  readonly aimY: number;
+}
+
 export interface KernelRoundSnapshot {
   readonly siege: boolean;
   readonly index: number;
@@ -132,6 +141,12 @@ export interface KernelRoundSnapshot {
   readonly bomb: KernelBombSnapshot | null;
   readonly alarm: number;
   readonly bossPhase: number;
+  /** Siege boss archetype; absent in snapshots produced before the Warden existed. */
+  readonly bossKind?: BossKind;
+  /** Warden energy aegis integrity in [0, 1]; 0 when down or not a Warden wave. */
+  readonly wardenAegis?: number;
+  /** Active Warden plasma sweep, or null while idle or telegraphing. */
+  readonly warden?: KernelWardenSnapshot | null;
 }
 
 export interface KernelTrialSnapshot {
@@ -294,6 +309,17 @@ function projectRound(round: RoundState | null): KernelRoundSnapshot | null {
     bomb: round.bomb ? { x: round.bomb.x, y: round.bomb.y, time: round.bomb.time } : null,
     alarm: round.alarm,
     bossPhase: round.bossPhase ?? 1,
+    bossKind: round.bossKind ?? 'boss',
+    wardenAegis: round.wardenAegis ?? 0,
+    warden: round.warden
+      ? {
+          burst: round.warden.burst,
+          shot: round.warden.shot,
+          delay: round.warden.delay,
+          aimX: round.warden.aimX,
+          aimY: round.warden.aimY,
+        }
+      : null,
   };
 }
 

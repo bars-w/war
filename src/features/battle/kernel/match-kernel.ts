@@ -22,6 +22,7 @@ export type {
   KernelSnapshot,
   KernelStatusSnapshot,
   KernelTrialSnapshot,
+  KernelWardenSnapshot,
 } from './projection';
 
 /** A roster slot driven by a human. Every other roster slot is a bot. */

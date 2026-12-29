@@ -4,7 +4,8 @@ import { advanceProjectiles } from '../combat/projectiles';
 import { createRoster } from '../match/roster';
 import { newTrial, checkpoint } from '../modes/trial';
 import { grenadeStun } from '../combat/status';
-import { rounds, roundStep, configureRobot } from '../modes/rounds';
+import { rounds, roundStep, configureRobot, bossKindFor } from '../modes/rounds';
+import type { WardenVolley } from '../modes/rounds';
 import { strikeCrate } from '../modes/objectives';
 import { rack, model, unit, replenish } from '../../arsenal/arsenal';
 import { ballistics, scatter } from '../combat/ballistics';
@@ -179,6 +180,28 @@ const RELOAD_CUES: readonly (readonly [number, string])[] = [
   [0.67, 'insert'],
   [0.85, 'rack'],
 ];
+interface WardenFan {
+  /** Plasma bolts in one aimed fan. */
+  readonly bolts: number;
+  /** Half-angle of the fan in radians. */
+  readonly half: number;
+  /** Yaw step between the volleys of one sweep in radians. */
+  readonly sweep: number;
+  readonly speed: number;
+  readonly damage: number;
+  readonly life: number;
+}
+/**
+ * Warden plasma patterns per boss phase. Phase I is one narrow aimed fan,
+ * phase II sweeps three fans across the locked point, phase III sweeps five
+ * faster fans. Bolts are finite, physical projectiles: cover and movement dodge them.
+ */
+const WARDEN_FANS: Readonly<Record<1 | 2 | 3, WardenFan>> = {
+  1: { bolts: 5, half: 0.22, sweep: 0, speed: 560, damage: 30, life: 1.5 },
+  2: { bolts: 5, half: 0.19, sweep: 0.26, speed: 580, damage: 26, life: 1.45 },
+  3: { bolts: 5, half: 0.17, sweep: 0.19, speed: 600, damage: 24, life: 1.4 },
+};
+const WARDEN_NOVA = { speed: 470, damage: 22, life: 1.15 } as const;
 
 export function createMatchSimulation(options: SimulationOptions): MatchSimulation {
   const {
@@ -203,7 +226,11 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
   const control: DominationControl | null = modeType === DOMINATION ? createControl(level) : null;
   const trial: TrialRun | null = course ? newTrial(required(control, 'control'), course.best) : null;
   const objective: Objective | null = createObjective(modeType, level, rand);
-  const round: RoundState | null = rounds(modeType, bonus?.difficulty);
+  const round: RoundState | null = rounds(
+    modeType,
+    bonus?.difficulty,
+    bossKindFor(level.id, bonus?.difficulty ?? 0),
+  );
   const teams = rules[modeType].teams ?? 2;
   const seconds = Math.max(1, modifiers?.seconds ?? rules[modeType].seconds);
   const scoreLimit = modifiers?.limit ?? rules[modeType].limit;
@@ -375,7 +402,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       a.reload = 0;
       if (!ally) {
         if (!control && !objective && !round) score[b.r] = (score[b.r] ?? 0) + 1;
-        if (a.robot === 'boss') b.bosses = (b.bosses ?? 0) + 1;
+        if (a.robot === 'boss' || a.robot === 'warden') b.bosses = (b.bosses ?? 0) + 1;
         const streak = (b.streak ?? 0) + 1;
         b.streak = streak;
         const chain =
@@ -567,6 +594,56 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
     }
   }
 
+  function wardenBolt(boss: Fighter, angle: number, speed: number, damage: number, life: number): void {
+    B.push({
+      a: boss,
+      x: boss.x,
+      y: boss.y - lineOfFire(boss),
+      age: 0,
+      u: cos(angle) * speed,
+      v: sin(angle) * speed,
+      l: life,
+      n: damage,
+      weapon: 0,
+      tech: 'plasma',
+      device: true,
+    });
+  }
+  function wardenVolley(volley: WardenVolley): void {
+    const { boss, phase } = volley;
+    const muzzleX = boss.x,
+      muzzleY = boss.y - lineOfFire(boss);
+    if (volley.pattern === 'nova') {
+      const angle = (Math.PI * 2 * volley.shot) / Math.max(1, volley.shots) - Math.PI / 2;
+      wardenBolt(boss, angle, WARDEN_NOVA.speed, WARDEN_NOVA.damage, WARDEN_NOVA.life);
+      if (volley.shot === 0) {
+        events.push({ type: 'pulse', x: muzzleX, y: muzzleY, age: 0, team: 1, tint: '#62f4de' });
+        snd('overdrive', { dx: boss.x - p.x, dy: boss.y - p.y, remote: true, gain: 0.9 });
+      }
+      return;
+    }
+    const fan = WARDEN_FANS[phase === 2 ? 2 : phase === 3 ? 3 : 1];
+    const base = atan2(volley.y - muzzleY, volley.x - muzzleX);
+    const yaw = fan.sweep * (volley.shot - (volley.shots - 1) / 2);
+    for (let i = 0; i < fan.bolts; i++)
+      wardenBolt(
+        boss,
+        base + yaw + fan.half * ((2 * i) / (fan.bolts - 1) - 1),
+        fan.speed,
+        fan.damage,
+        fan.life,
+      );
+    events.push({ type: 'pulse', x: muzzleX, y: muzzleY, age: 0, team: 1, tint: '#62f4de' });
+    fx(muzzleX + cos(base) * 26, muzzleY + sin(base) * 26, '#8ff7e8', 7, 150);
+    snd('wrist', {
+      dx: boss.x - p.x,
+      dy: boss.y - p.y,
+      remote: true,
+      gain: 0.85,
+      pitch: 1 + 0.06 * volley.shot,
+    });
+  }
+
   const field = systems({ P, B, events, fx, snd, damage, boom, roll: rand });
   const projectiles: ProjectileStepOptions = {
     B,
@@ -676,7 +753,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (round?.waiting) {
-      roundStep(round, P, score, d, restart, announce, boom);
+      roundStep(round, P, score, d, restart, announce, boom, wardenVolley);
       if (!t) {
         if (round.siege) score[1] = 5;
         finish();
@@ -988,7 +1065,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (objective && objectiveStep(objective, P, score, d, announce, rand, scoreLimit)) finish();
-    if (round && roundStep(round, P, score, d, restart, announce, boom)) finish();
+    if (round && roundStep(round, P, score, d, restart, announce, boom, wardenVolley)) finish();
     if (!trial && t <= 1e-9) {
       if (round?.siege && (score[0] ?? 0) < 5) score[1] = 5;
       t = 0;

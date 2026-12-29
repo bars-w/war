@@ -13,6 +13,8 @@ const tints: Readonly<Record<RobotKind, number>> = {
   rocket: 0xb3422e,
   jammer: 0x8069df,
   boss: 0xc63625,
+  // Verdigris armour with mint emitters: the Warden never reads as a recoloured Colossus.
+  warden: 0x1f8f8a,
 };
 
 // Armoured machines use the same muzzle height and movement envelope as infantry.
@@ -24,15 +26,17 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
   const defend = defenses(root, 1);
   const heavy = kind === 'heavy',
     boss = kind === 'boss',
+    warden = kind === 'warden',
     fast = kind === 'scout',
     jammer = kind === 'jammer';
   const steel = 0x75889a,
     dark = 0x1d2534,
     black = 0x0b121a,
-    hot = '#ff4b38';
+    brass = 0xe6b45c,
+    hot = warden ? '#62f4de' : '#ff4b38';
   const tint = tints[kind];
   const k = kit(body),
-    d = boss ? 35 : heavy ? 30 : fast ? 20 : 25;
+    d = warden ? 38 : boss ? 35 : heavy ? 30 : fast ? 20 : 25;
   k.shell(dark, [
     [-12, 14, 12],
     [-5, d - 3, 18],
@@ -64,6 +68,16 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     visor.pin(-5, 5, 11 * s, 3.8, 1.2, steel);
     visor.pin(-5, 5, 12 * s, 2.5, 1.2, dark);
     if (fast) visor.box(-10, 11, 9 * s, 13, 2.4, 2.6, tint, -0.61);
+  }
+  if (warden) {
+    // Tower-helm brow, brass crest and swept sensor fins replace the plain
+    // visor silhouette without touching the shared head of the other droids.
+    visor.box(3, 10.5, 0, 30, 2.8, 20.5, steel);
+    visor.box(-1, 15.2, 0, 20, 3.6, 9, brass);
+    for (const s of [-1, 1]) {
+      visor.box(-5, 16.2, 7.6 * s, 11, 5.4, 2.4, tint, 0.28 * s);
+      visor.box(-9.5, 17.4, 7.6 * s, 2.6, 2.6, 2.6, brass, 0.28 * s);
+    }
   }
   visor.finish();
   if (jammer) {
@@ -147,13 +161,57 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
         k.box(-5 + Math.cos(angle) * 13, 9 + Math.sin(angle) * 13, 24 * s, 6, 4, 2, tint, angle);
       }
     }
+  } else if (warden) {
+    // Twin forward-swept tower shields flank the torso and cannon. Their brass
+    // caps and tall emissive slits make the Warden readable at the widest zoom.
+    for (const s of [-1, 1]) {
+      k.shell(
+        tint,
+        [
+          [-22, 14, 5, 11],
+          [-15, 22, 7, 15],
+          [10, 22, 7, 15],
+          [19, 15, 5, 12],
+        ],
+        0,
+        23.5 * s,
+      );
+      k.box(14, 2, 19.4 * s, 3, 32, 3, steel, 0.02 * s);
+      k.box(25.4, 15, 23.5 * s, 3.2, 6.5, 8.6, brass);
+      k.box(25.4, -18.5, 23.5 * s, 3.2, 7, 8.6, brass);
+      k.box(11.5, 1, 27.2 * s, 3.4, 21, 1.4, hot);
+      k.box(6.5, -1, 27 * s, 3.6, 9, 1.2, brass);
+      k.box(14, 21.5, 23.5 * s, 12, 4, 5.6, steel, 0.05 * s);
+      k.box(13, 23.2, 25 * s, 6, 2.4, 2.4, brass, 0.05 * s);
+      k.box(11, -24.5, 23.5 * s, 9, 4.5, 4.4, steel, -0.08 * s);
+      k.box(0, 23, 15 * s, 20, 9, 9, dark, 0.22 * s);
+      k.box(3, 27, 17 * s, 14, 4, 7, tint, 0.22 * s);
+    }
+    // Belt skirt, dorsal command cupola and twin plasma exhausts.
+    k.box(4, -12, 0, 12, 10, 22, steel);
+    k.box(10, -10, 0, 4, 6, 14, tint);
+    k.box(12.4, -10, 0, 1.2, 2.4, 8, hot);
+    k.pin(-12, 30, 0, 6.4, 6, dark, 'y');
+    k.pin(-12, 34, 0, 5, 2, steel, 'y');
+    k.pin(-12, 35.6, 0, 1.8, 1.6, hot, 'y');
+    for (const s of [-1, 1]) {
+      k.box(-20, 20, 8 * s, 9, 16, 5.5, steel, 0.12 * s);
+      k.pin(-20, 29.5, 8 * s, 2.6, 6, dark, 'y');
+      k.pin(-20, 32.6, 8 * s, 1.7, 2.4, hot, 'y');
+    }
+    // A heavier outer reactor bezel: the two rings sit behind the shared core
+    // discs, widening the glowing eye instead of covering it.
+    k.pin(0, 0, 0, 13.2, 21.8, steel);
+    k.pin(0, 0, 0, 12.5, 22.6, dark);
   }
   k.finish();
   const core = boss
     ? [-1, 1].map((s) => halo(body, -5, 9, 25 * s, 39, 39, 0xff6821))
-    : jammer
-      ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
-      : [];
+    : warden
+      ? [-1, 1].map((s) => halo(body, 0, 0, 14.8 * s, 38, 38, 0x62f4de, 0.55))
+      : jammer
+        ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
+        : [];
   const scan = halo(head, 13, 5, 11, 27, 15, hot, 0.8);
   const arm = kit(gun);
   arm.box(8, 0, 0, 20, 8, 8, steel);
@@ -170,6 +228,16 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     arm.pin(31, -6, 0, 3.2, 5, black, 'x');
     arm.box(11, -5, 0, 14, 5, 8, tint);
   }
+  if (warden) {
+    // Braced heavy cannon with twin cooling sleeves and a mint-burning muzzle.
+    arm.box(14, 0, 0, 30, 9, 11, dark);
+    arm.box(16, 3, 0, 24, 4, 9, tint);
+    arm.pin(27, 0, 6, 3.6, 20, steel, 'x');
+    arm.pin(27, 0, -6, 3.6, 20, steel, 'x');
+    arm.box(10, -7, 0, 16, 5, 12, brass);
+    arm.pin(37, 0, 0, 4, 8, black, 'x');
+    arm.pin(37, 0, 0, 2.2, 9, hot, 'x');
+  }
   if (kind === 'rifle') {
     arm.pin(30, 0, 0, 2.1, 13, steel, 'x');
     arm.pin(9, 8, 0, 3.8, 16, dark, 'x');
@@ -177,7 +245,7 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     arm.box(12, 4, 0, 6, 5, 6, black);
   }
   arm.finish();
-  const flash = halo(gun, 35, 0, 2, 44, 32, '#ff9b47');
+  const flash = halo(gun, warden ? 41 : 35, 0, 2, warden ? 48 : 44, 32, warden ? '#8ffff0' : '#ff9b47');
   const legs = [-1, 1].map((s) => {
     const hip = joint(body, 0, -5, 6 * s),
       knee = joint(hip, 0, -upper),
@@ -203,6 +271,13 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     boot.pin(0, 0, 0, 3, 8, dark);
     boot.box(2, -1.7, 0, 15, 2.6, 8, black);
     boot.box(4, 0.3, 0, 11, 2.4, 8, tint, -0.06);
+    if (warden) {
+      thigh.box(0, -5, 3 * s, 8, 14, 3.2, tint, 0.08 * s);
+      thigh.box(2.2, -3, 0, 3, 12, 7, brass, 0.08 * s);
+      shin.box(2, 2, 0, 5, 8, 9, steel, 0.05 * s);
+      shin.box(4.2, 1, 0, 1.2, 6, 5, hot);
+      boot.box(4, 0.8, 0, 13, 3.2, 9.6, steel, -0.06);
+    }
     boot.finish();
     return { s, hip, knee, ankle };
   });
@@ -227,14 +302,16 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       head.position.y = (fast ? 10 : 15) - 2 * a.crouch - a.recoil * 0.19;
       for (const glow of core) {
         const heat = Math.min(1, a.recoil / 5 + 0.1 * (1 + Math.sin(time * 5)));
-        glow.scale.setScalar(28 + heat * 17);
-        glow.material.opacity = 0.36 + 0.52 * heat;
+        glow.scale.setScalar((warden ? 25 : 28) + heat * (warden ? 21 : 17));
+        const aegis = warden && (a.sphere ?? 0) > 0 ? 0.16 : 0;
+        glow.material.opacity = Math.min(1, 0.36 + 0.52 * heat + aegis);
       }
       scan.material.opacity = 0.36 + Math.min(0.62, a.flash * 12 + a.recoil * 0.05);
       scan.position.x = 9 + 4 * Math.sin(time * 4 + a.i);
       gun.rotation.z = angle;
       gun.position.x = -a.recoil * Math.cos(angle);
       gun.position.y = 13 - a.recoil * Math.sin(angle);
+      if (warden) flash.scale.set(26 + Math.abs(Math.sin(time * 9)) * 12, 34, 1);
       flash.visible = a.flash > 0;
       for (const { s, hip, knee, ankle } of legs) {
         const jointPose = linkage(a, s, body.position.y - 5, slope);

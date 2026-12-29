@@ -381,19 +381,30 @@ function projectProjectiles(
   fallbackOwner: Fighter,
 ): Projectile[] {
   const list: readonly KernelProjectileSnapshot[] = Array.isArray(sources) ? sources : [];
-  return list.map((shot) => ({
-    a: fightersByIndex.get(shot.owner) ?? fallbackOwner,
-    x: finiteOr(shot.x, 0),
-    y: finiteOr(shot.y, 0),
-    u: finiteOr(shot.vx, 0),
-    v: finiteOr(shot.vy, 0),
-    age: finiteOr(shot.age, 0),
-    l: finiteOr(shot.remainingLife, 0),
-    n: finiteOr(shot.damage, 0),
-    weapon: finiteOr(shot.weapon, 0),
-    rocket: shot.rocket === true,
-    wrist: shot.wrist === true,
-  }));
+  return list.map((shot) => {
+    const owner = fightersByIndex.get(shot.owner) ?? fallbackOwner;
+    const weapon = finiteOr(shot.weapon, 0);
+    const rocket = shot.rocket === true;
+    const wrist = shot.wrist === true;
+    // The wire snapshot has no element tag. The Warden's authored bolt is the
+    // only non-rocket, non-wrist weapon-0 projectile a warden robot fires, so
+    // reconstructing its plasma tint here keeps local and remote visuals equal.
+    const wardenPlasma = owner.robot === 'warden' && weapon === 0 && !rocket && !wrist;
+    return {
+      a: owner,
+      x: finiteOr(shot.x, 0),
+      y: finiteOr(shot.y, 0),
+      u: finiteOr(shot.vx, 0),
+      v: finiteOr(shot.vy, 0),
+      age: finiteOr(shot.age, 0),
+      l: finiteOr(shot.remainingLife, 0),
+      n: finiteOr(shot.damage, 0),
+      weapon,
+      rocket,
+      wrist,
+      ...(wardenPlasma ? { tech: 'plasma' as const, device: true } : {}),
+    };
+  });
 }
 
 function projectDevices(sources: readonly KernelDeviceSnapshot[]): Device[] {
@@ -488,6 +499,7 @@ function projectObjective(
 
 function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
   if (source === null) return null;
+  const aegis = finiteOr(source.wardenAegis, 0);
   return {
     siege: source.siege === true,
     index: finiteOr(source.index, 0),
@@ -500,6 +512,17 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
       : null,
     alarm: finiteOr(source.alarm, 0),
     bossPhase: finiteOr(source.bossPhase, 1),
+    bossKind: source.bossKind === 'warden' ? 'warden' : 'boss',
+    wardenAegis: Math.max(0, Math.min(1, aegis)),
+    warden: source.warden
+      ? {
+          burst: Math.max(0, Math.floor(finiteOr(source.warden.burst, 0))),
+          shot: Math.max(0, Math.floor(finiteOr(source.warden.shot, 0))),
+          delay: finiteOr(source.warden.delay, 0),
+          aimX: finiteOr(source.warden.aimX, 0),
+          aimY: finiteOr(source.warden.aimY, 0),
+        }
+      : null,
   };
 }
 
@@ -648,6 +671,11 @@ export function projectRemoteSnapshot(
   const control = projectControl(snapshot.control, level);
   const objective = projectObjective(snapshot.objective, fightersByIndex);
   const round = projectRound(snapshot.round);
+  // Projection-only cue: the droid rig paints its aegis bubble from `sphere`.
+  // Remote views are never simulated, so this cannot absorb or block anything.
+  if (round?.siege && round.index === 5 && round.bossKind === 'warden' && (round.wardenAegis ?? 0) > 0)
+    for (const fighter of players)
+      if (fighter.robot === 'warden' && !fighter.dead) fighter.sphere = Math.max(fighter.sphere, 1);
 
   return {
     P: players,
