@@ -1,7 +1,7 @@
 import { SIEGE, ELIM } from './domination';
 import { loadout } from '../../../data/data';
 import { required } from '../match/model';
-import type { Blast, BossKind, Fighter, RobotKind, RoundState } from '../match/model';
+import type { Blast, BossKind, Fighter, HydraPattern, RobotKind, RoundState } from '../match/model';
 
 export const difficulties = ['Обычная', 'Тяжёлая', 'Кошмар'] as const;
 
@@ -18,6 +18,42 @@ export interface WardenVolley {
   readonly y: number;
 }
 export type WardenFire = (volley: WardenVolley) => void;
+
+/** One ring, rocket or spiral volley scheduled by the Hydra boss rules. */
+export interface HydraVolley {
+  readonly boss: Fighter;
+  /** Active head: 0 = Alpha, 1 = Beta, 2 = Gamma. */
+  readonly head: number;
+  readonly pattern: HydraPattern;
+  readonly shot: number;
+  readonly shots: number;
+  /** Locked aim point: the lead player for rockets, the Hydra core for rings/spiral. */
+  readonly x: number;
+  readonly y: number;
+}
+export type HydraFire = (volley: HydraVolley) => void;
+
+/** Hydra tuning shared by the rules and their tests. Pattern timings use head + 1 as index. */
+export const HYDRA_RULES = {
+  /** Energy carapace of heads Alpha, Beta and Gamma (indexed by head). */
+  carapace: [200, 250, 300],
+  /** Signature attack per head (indexed by head). */
+  patterns: ['ring', 'rockets', 'spiral'] as const,
+  /** Telegraph seconds before the head opens its attack, indexed by head + 1. */
+  windup: [0, 1.1, 1.15, 0.9],
+  /** Quiet seconds after an attack ends before the next telegraph, indexed by head + 1. */
+  rest: [0, 3.0, 2.9, 2.2],
+  /** Seconds between volleys of one attack, indexed by head + 1. */
+  interval: [0, 0.34, 0.16, 0.2],
+  /** Volleys per attack (Alpha rings, Beta rockets, Gamma spiral arms), indexed by head + 1. */
+  volleys: [0, 2, 3, 4],
+  /** Seconds until the first telegraph after the next head wakes, indexed by head + 1. */
+  enter: [0, 0, 1.7, 1.4],
+  /** Body pool ratios at which the next head wakes after head 0 / head 1 is broken. */
+  wake: [0.67, 0.34],
+  /** Damage per absorbed hit is charged to the carapace; the names are used in the feed. */
+  names: ['АЛЬФА', 'БЕТА', 'ГАММА'],
+} as const;
 
 /** Warden tuning shared by the rules and their tests. Index 0 is unused. */
 export const WARDEN_RULES = {
@@ -38,12 +74,15 @@ export const WARDEN_RULES = {
 } as const;
 
 /**
- * Deterministic survival boss selection. The Colossus stays on ridge and
- * reactor (campaign `colossus`, `broken-signal`, `reactor-loop`); the Warden
- * guards foundry from Hard difficulty upwards.
+ * Deterministic survival boss selection. The Colossus stays on ridge at every
+ * difficulty and on reactor up to Hard; the Warden guards foundry from Hard
+ * upwards; the Hydra wakes on reactor only at Nightmare difficulty.
  */
 export function bossKindFor(levelId: unknown, difficulty: number): BossKind {
-  return levelId === 'foundry' && Number.isFinite(difficulty) && difficulty >= 1 ? 'warden' : 'boss';
+  if (!Number.isFinite(difficulty)) return 'boss';
+  if (levelId === 'reactor' && difficulty >= 2) return 'hydra';
+  if (levelId === 'foundry' && difficulty >= 1) return 'warden';
+  return 'boss';
 }
 
 const waves: readonly (readonly RobotKind[])[] = [
@@ -73,6 +112,9 @@ const units: Readonly<Record<RobotKind, UnitSpec>> = {
   // energy aegis plus plasma fan sweeps; role 2 (grenades + mines) keeps its
   // built-in wrist shield from fighting with the authored aegis.
   warden: ['Страж', 3, 1080, 620, 3, 2, 1.45],
+  // The Hydra's three energy carapaces carry its durability in stages; its own
+  // hull is lighter. Role 1 (venom dart + trap) gives it a third support kit.
+  hydra: ['Гидра', 3, 950, 680, 3, 1, 1.35],
 };
 const reserves: readonly number[] = [5, 3, 1];
 
@@ -90,16 +132,17 @@ export function rounds(type: string, difficulty = 0, bossKind: BossKind = 'boss'
     bossPhase: 1,
     bossKind,
     warden: null,
+    hydra: null,
   };
 }
 
 export function configureRobot(a: Fighter, round: RoundState): void {
   const j = a.i - 4,
     waveKind = required(required(waves[round.index - 1], 'wave')[j], 'unit kind'),
-    kind: RobotKind = waveKind === 'boss' && round.bossKind === 'warden' ? 'warden' : waveKind;
+    kind: RobotKind = waveKind === 'boss' ? (round.bossKind ?? 'boss') : waveKind;
   const [name, main, hp, shield, h, role, power] = units[kind];
   Object.assign(a, loadout({ main, wristId: role, deviceId: role }), {
-    name: kind === 'boss' || kind === 'warden' ? name : name + ' ' + (j + 1),
+    name: waveKind === 'boss' ? name : name + ' ' + (j + 1),
     h,
     role,
     robot: kind,
@@ -223,6 +266,133 @@ function wardenStep(
   }
 }
 
+function hydraStep(
+  r: RoundState,
+  P: readonly Fighter[],
+  dt: number,
+  announce: (txt: string, r: number) => void,
+  boom: (b: Blast) => void,
+  fire: HydraFire,
+): void {
+  const boss = P.find((a) => !a.dead && a.robot === 'hydra');
+  if (!boss) {
+    r.bomb = null;
+    r.hydra = null;
+    return;
+  }
+  if (!r.hydra) {
+    const carapace = HYDRA_RULES.carapace[0];
+    r.hydra = {
+      head: 0,
+      exposed: false,
+      carapace,
+      carapaceMax: carapace,
+      pattern: HYDRA_RULES.patterns[0],
+      burst: 0,
+      shot: 0,
+      delay: 0,
+      aimX: boss.x,
+      aimY: boss.y - 36,
+    };
+    r.bossPhase = 1;
+    r.bomb = null;
+    announce('ГИДРА   /   ГОЛОВА АЛЬФА', 1);
+  }
+  const h = r.hydra;
+  if (!h.exposed) {
+    if (h.carapace <= 0) {
+      // The active head's carapace just shattered: its attack is interrupted and
+      // the hull becomes fully vulnerable until the next head wakes.
+      h.exposed = true;
+      h.burst = 0;
+      h.shot = 0;
+      h.delay = 0;
+      r.bomb = null;
+      announce(`ГОЛОВА ${HYDRA_RULES.names[h.head] ?? ''} РАЗБИТА   /   ЯДРО ГИДРЫ ОТКРЫТО`, 1);
+      return;
+    }
+    if (h.burst > 0) {
+      h.delay -= dt;
+      if (h.delay <= 0) {
+        fire({
+          boss,
+          head: h.head,
+          pattern: h.pattern,
+          shot: h.shot,
+          shots: h.shot + h.burst,
+          x: h.aimX,
+          y: h.aimY,
+        });
+        h.shot++;
+        h.burst--;
+        h.delay += HYDRA_RULES.interval[h.head + 1] ?? 0.2;
+      }
+      return;
+    }
+    if (r.bomb) {
+      if ((r.bomb.time -= dt) <= 0) {
+        h.burst = HYDRA_RULES.volleys[h.head + 1] ?? 1;
+        h.shot = 0;
+        h.delay = 0;
+        h.aimX = r.bomb.x;
+        h.aimY = r.bomb.y;
+        r.bomb = null;
+      }
+      return;
+    }
+    if ((r.alarm -= dt) <= 0) {
+      const lead = P[0];
+      const target = lead && !lead.dead ? lead : P.find((a) => a.r === 0 && !a.dead);
+      const rockets = h.pattern === 'rockets';
+      if (rockets && !target) return;
+      r.bomb =
+        rockets && target
+          ? { x: target.x, y: target.y - 12, time: HYDRA_RULES.windup[h.head + 1] ?? 1 }
+          : { x: boss.x, y: boss.y - 36, time: HYDRA_RULES.windup[h.head + 1] ?? 1 };
+      r.alarm = HYDRA_RULES.rest[h.head + 1] ?? 2.5;
+      announce(
+        h.head === 0
+          ? 'ГИДРА   /   КОЛЬЦА ПЛАЗМЫ'
+          : h.head === 1
+            ? 'ГИДРА   /   РАКЕТНЫЙ ЗАЛП'
+            : 'ГИДРА   /   СПИРАЛЬ',
+        1,
+      );
+    }
+    return;
+  }
+  // Exposed hull: normal damage applies. Once the body pool crosses the next
+  // threshold the following head wakes with a fresh carapace and its own attack.
+  const next = h.head + 1;
+  if (next > 2) return;
+  const threshold = HYDRA_RULES.wake[h.head === 1 ? 1 : 0];
+  const ratio = (boss.hp + boss.shield) / Math.max(1, boss.max + boss.shieldCap);
+  if (ratio > threshold) return;
+  const carapace = HYDRA_RULES.carapace[next] ?? 250;
+  h.head = next;
+  h.exposed = false;
+  h.carapace = carapace;
+  h.carapaceMax = carapace;
+  h.pattern = HYDRA_RULES.patterns[next] ?? 'ring';
+  h.burst = 0;
+  h.shot = 0;
+  h.delay = 0;
+  h.aimX = boss.x;
+  h.aimY = boss.y - 36;
+  r.bossPhase = next + 1;
+  r.bomb = null;
+  r.alarm = HYDRA_RULES.enter[next + 1] ?? 1.5;
+  announce(`ГИДРА   /   ГОЛОВА ${HYDRA_RULES.names[next] ?? ''} ПРОБУДИЛАСЬ`, 1);
+  boom({
+    x: boss.x,
+    y: boss.y - 36,
+    n: next === 1 ? 70 : 85,
+    radius: next === 1 ? 210 : 220,
+    a: boss,
+    tech: 'plasma',
+  });
+}
+
 export function roundStep(
   r: RoundState,
   P: readonly Fighter[],
@@ -232,6 +402,7 @@ export function roundStep(
   announce: (txt: string, r: number) => void,
   boom: (b: Blast) => void,
   fire: WardenFire = () => {},
+  hydraFire: HydraFire = () => {},
 ): boolean {
   if (r.waiting) {
     r.rest -= dt;
@@ -242,6 +413,7 @@ export function roundStep(
       r.alarm = 5;
       r.bossPhase = 1;
       r.warden = null;
+      r.hydra = null;
       // `undefined` marks a Warden wave whose aegis has not been raised yet.
       r.wardenAegis = undefined;
       if (r.siege) r.revives = reserves[r.difficulty] ?? 0;
@@ -254,7 +426,9 @@ export function roundStep(
   const ours = living.some((a) => a.r === 0),
     theirs = living.some((a) => a.r === 1);
   if (r.siege && r.index === 5) {
-    if ((r.bossKind ?? 'boss') === 'warden') wardenStep(r, P, dt, announce, boom, fire);
+    const bossKind = r.bossKind ?? 'boss';
+    if (bossKind === 'warden') wardenStep(r, P, dt, announce, boom, fire);
+    else if (bossKind === 'hydra') hydraStep(r, P, dt, announce, boom, hydraFire);
     else {
       const boss = living.find((a) => a.robot === 'boss');
       if (!boss) r.bomb = null;
@@ -320,6 +494,7 @@ export function roundStep(
   r.waiting = true;
   r.bomb = null;
   r.warden = null;
+  r.hydra = null;
   r.rest = 4;
   announce(
     r.siege ? 'ВОЛНА ОТБИТА' : ours === theirs ? 'НИЧЬЯ' : ours ? 'РАУНД ВЫИГРАН' : 'РАУНД ПРОИГРАН',

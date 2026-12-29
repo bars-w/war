@@ -59,7 +59,9 @@ describe('Warden (Страж) selection and configuration', () => {
     expect(bossKindFor('ridge', 0)).toBe('boss');
     expect(bossKindFor('ridge', 1)).toBe('boss');
     expect(bossKindFor('ridge', 2)).toBe('boss');
-    expect(bossKindFor('reactor', 2)).toBe('boss');
+    expect(bossKindFor('reactor', 0)).toBe('boss');
+    expect(bossKindFor('reactor', 1)).toBe('boss');
+    expect(bossKindFor('reactor', 2)).toBe('hydra');
     expect(bossKindFor(undefined, 2)).toBe('boss');
     expect(rounds(SIEGE, 1, 'warden')?.bossKind).toBe('warden');
     expect(rounds(SIEGE, 1)?.bossKind).toBe('boss');
@@ -419,13 +421,20 @@ describe('Warden in a real foundry survival simulation', () => {
       bonus: { ...WARDEN_BONUS },
     });
     expect(ridge.snapshot().round?.bossKind).toBe('boss');
-    const reactor = createMatchKernel({
+    const reactorHard = createMatchKernel({
+      seed: 1,
+      mode: 'survival',
+      levelId: 'reactor',
+      bonus: { ...WARDEN_BONUS, difficulty: 1 },
+    });
+    expect(reactorHard.snapshot().round?.bossKind).toBe('boss');
+    const reactorNightmare = createMatchKernel({
       seed: 1,
       mode: 'survival',
       levelId: 'reactor',
       bonus: { ...WARDEN_BONUS, difficulty: 2 },
     });
-    expect(reactor.snapshot().round?.bossKind).toBe('boss');
+    expect(reactorNightmare.snapshot().round?.bossKind).toBe('hydra');
     const normal = createMatchKernel({
       seed: 1,
       mode: 'survival',

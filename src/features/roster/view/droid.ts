@@ -15,6 +15,8 @@ const tints: Readonly<Record<RobotKind, number>> = {
   boss: 0xc63625,
   // Verdigris armour with mint emitters: the Warden never reads as a recoloured Colossus.
   warden: 0x1f8f8a,
+  // Amethyst carapace with magenta nodes and gold trim for the three-headed Hydra.
+  hydra: 0x8c3fb0,
 };
 
 // Armoured machines use the same muzzle height and movement envelope as infantry.
@@ -27,16 +29,19 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
   const heavy = kind === 'heavy',
     boss = kind === 'boss',
     warden = kind === 'warden',
+    hydra = kind === 'hydra',
     fast = kind === 'scout',
     jammer = kind === 'jammer';
   const steel = 0x75889a,
     dark = 0x1d2534,
     black = 0x0b121a,
     brass = 0xe6b45c,
-    hot = warden ? '#62f4de' : '#ff4b38';
+    hot = warden ? '#62f4de' : hydra ? '#ff54c8' : '#ff4b38';
   const tint = tints[kind];
+  // The Hydra's chest cannon sits below its three fanned necks.
+  if (hydra) gun.position.y = 7;
   const k = kit(body),
-    d = warden ? 38 : boss ? 35 : heavy ? 30 : fast ? 20 : 25;
+    d = warden ? 38 : hydra ? 34 : boss ? 35 : heavy ? 30 : fast ? 20 : 25;
   k.shell(dark, [
     [-12, 14, 12],
     [-5, d - 3, 18],
@@ -47,39 +52,95 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
   k.pin(0, 0, 0, 7.6, 24, black);
   k.pin(0, 0, 0, 5.4, 25, tint);
   k.pin(0, 0, 0, 2.7, 26, hot);
-  const visor = kit(head);
-  visor.shell(
-    tint,
-    [
-      [-2, 13, 11],
-      [1, d, 18],
-      [8, d - 1, 18],
-      [12, d - 8, 12],
-    ],
-    2,
-  );
-  visor.box(5, 5, 0, d - 1, 6, 19, black);
-  visor.box(9, 5, 0, d - 8, 2.2, 19.5, hot);
-  visor.box(8, 9, 0, d - 4, 2.4, 20, steel);
-  visor.pin(-9, 11, 0, 0.68, 11, steel, 'y');
-  visor.ball(-9, 17, 0, 1.7, 1.6, 1.7, hot);
-  for (const s of [-1, 1]) {
-    visor.pin(-5, 5, 10 * s, 4.6, 2, black);
-    visor.pin(-5, 5, 11 * s, 3.8, 1.2, steel);
-    visor.pin(-5, 5, 12 * s, 2.5, 1.2, dark);
-    if (fast) visor.box(-10, 11, 9 * s, 13, 2.4, 2.6, tint, -0.61);
-  }
-  if (warden) {
-    // Tower-helm brow, brass crest and swept sensor fins replace the plain
-    // visor silhouette without touching the shared head of the other droids.
-    visor.box(3, 10.5, 0, 30, 2.8, 20.5, steel);
-    visor.box(-1, 15.2, 0, 20, 3.6, 9, brass);
-    for (const s of [-1, 1]) {
-      visor.box(-5, 16.2, 7.6 * s, 11, 5.4, 2.4, tint, 0.28 * s);
-      visor.box(-9.5, 17.4, 7.6 * s, 2.6, 2.6, 2.6, brass, 0.28 * s);
+  const hydraHeads: { neck: T.Group; skull: T.Group; base: number; phase: number }[] = [];
+  const hydraEyes: T.Sprite[] = [];
+  if (hydra) {
+    // Three serpentine reactor heads on articulated necks replace the single
+    // visor. Each head burns a magenta eye pair, and the necks sway in pose().
+    const specs = [
+      { x: 3, y: 17, z: 7, yaw: 0.44, flip: true, scale: 1.18, phase: 0.4, color: 0x8c3fb0 },
+      { x: -2, y: 17, z: -3, yaw: 0.14, flip: false, scale: 1.28, phase: 1.7, color: 0x9d45c4 },
+      { x: 1, y: 11, z: -8, yaw: -0.34, flip: false, scale: 1.12, phase: 3.1, color: 0x7b35a3 },
+    ] as const;
+    for (const spec of specs) {
+      const neck = joint(body, spec.x, spec.y, spec.z);
+      neck.rotation.y = spec.flip ? Math.PI : 0;
+      neck.rotation.z = spec.yaw;
+      neck.scale.setScalar(spec.scale);
+      const nk = kit(neck);
+      nk.pin(2, 0, 0, 4.6, 12, steel, 'x');
+      nk.pin(1.5, 0, 0, 6.2, 2.8, dark, 'x');
+      nk.pin(4.6, 0, 0, 5.6, 2.4, tint, 'x');
+      nk.pin(7.4, 0, 0, 5.0, 2.2, dark, 'x');
+      nk.pin(9.8, 0, 0, 4.4, 2.0, steel, 'x');
+      nk.box(5.4, 5.2, 0, 9, 2.4, 4.2, brass, 0.06);
+      nk.box(5, 6.8, 0, 4.2, 1.4, 1.6, hot, 0.06);
+      nk.finish();
+      const skull = joint(neck, 13.2, 0, 0);
+      const hk = kit(skull);
+      hk.shell(
+        spec.color,
+        [
+          [-3.8, 8, 7, 1],
+          [-1.4, 13, 11, 0],
+          [4.8, 15, 11.5, 1],
+          [8.6, 8, 7, 2],
+        ],
+        0,
+      );
+      hk.box(8.6, -2.8, 0, 8.5, 4.2, 8, dark, 0.02);
+      hk.box(8.2, -5.2, 0, 9, 1.8, 7.2, black, 0.16);
+      hk.box(10.6, -1.4, 0, 4, 1.4, 7, hot, 0.02);
+      for (const z of [-1, 1]) {
+        hk.box(11.2, -4.4, 2.4 * z, 1.6, 3.6, 1.4, steel, 0.5);
+        hk.box(7.4, 2.0, 2.6 * z, 3.2, 2.4, 2.6, hot, 0.04);
+        hk.box(3.4, -1.4, 5.1 * z, 9, 5, 2, steel, 0.02);
+        hk.box(-2, 5.6, 3 * z, 8, 2, 2, brass, -0.62);
+      }
+      hk.box(4.2, 2.0, 0, 9, 2.6, 9.4, black, 0.04);
+      hk.box(3.6, 4.6, 0, 10, 1.8, 10, steel, 0.05);
+      hk.box(-3.4, 6.2, 0, 11, 2.4, 4.4, steel, -0.5);
+      hk.box(-7.6, 9.4, 0, 4.6, 2.4, 3.0, brass, -0.5);
+      hk.finish();
+      for (const z of [-1, 1]) hydraEyes.push(halo(skull, 7.4, 2.0, 7.4 * z, 24, 11, 0xff6ad5, 0.55));
+      hydraHeads.push({ neck, skull, base: spec.yaw, phase: spec.phase });
     }
   }
-  visor.finish();
+  if (!hydra) {
+    const visor = kit(head);
+    visor.shell(
+      tint,
+      [
+        [-2, 13, 11],
+        [1, d, 18],
+        [8, d - 1, 18],
+        [12, d - 8, 12],
+      ],
+      2,
+    );
+    visor.box(5, 5, 0, d - 1, 6, 19, black);
+    visor.box(9, 5, 0, d - 8, 2.2, 19.5, hot);
+    visor.box(8, 9, 0, d - 4, 2.4, 20, steel);
+    visor.pin(-9, 11, 0, 0.68, 11, steel, 'y');
+    visor.ball(-9, 17, 0, 1.7, 1.6, 1.7, hot);
+    for (const s of [-1, 1]) {
+      visor.pin(-5, 5, 10 * s, 4.6, 2, black);
+      visor.pin(-5, 5, 11 * s, 3.8, 1.2, steel);
+      visor.pin(-5, 5, 12 * s, 2.5, 1.2, dark);
+      if (fast) visor.box(-10, 11, 9 * s, 13, 2.4, 2.6, tint, -0.61);
+    }
+    if (warden) {
+      // Tower-helm brow, brass crest and swept sensor fins replace the plain
+      // visor silhouette without touching the shared head of the other droids.
+      visor.box(3, 10.5, 0, 30, 2.8, 20.5, steel);
+      visor.box(-1, 15.2, 0, 20, 3.6, 9, brass);
+      for (const s of [-1, 1]) {
+        visor.box(-5, 16.2, 7.6 * s, 11, 5.4, 2.4, tint, 0.28 * s);
+        visor.box(-9.5, 17.4, 7.6 * s, 2.6, 2.6, 2.6, brass, 0.28 * s);
+      }
+    }
+    visor.finish();
+  }
   if (jammer) {
     // Parabolic emitter above the torso and twin shoulder aerials make the
     // suppressor readable before its violet pulse gives away the mechanic.
@@ -203,15 +264,64 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     // discs, widening the glowing eye instead of covering it.
     k.pin(0, 0, 0, 13.2, 21.8, steel);
     k.pin(0, 0, 0, 12.5, 22.6, dark);
+  } else if (hydra) {
+    // The biped legs are replaced by a stacked, armoured coil: alternating
+    // amethyst and dark segments curl back to a glowing tail stinger.
+    k.shell(tint, [
+      [-14, 31, 35, -3],
+      [-8, 33, 36, -1],
+      [-3, 27, 29, 0],
+    ]);
+    k.box(3, -7, 0, 21, 4, 30, brass, 0.12);
+    k.box(12, -7, 0, 2, 2.2, 18, hot, 0.12);
+    k.shell(dark, [
+      [-24, 28, 34, -8],
+      [-17, 33, 38, -5],
+      [-11, 31, 36, -3],
+    ]);
+    k.box(-5, -17, 0, 24, 4, 32, brass, 0.2);
+    k.box(7, -18, 0, 2, 2, 16, hot, 0.2);
+    k.shell(tint, [
+      [-31, 18, 22, -13],
+      [-26, 25, 30, -10],
+      [-21, 23, 28, -7],
+    ]);
+    k.box(-14, -28, 0, 16, 3.4, 22, brass, 0.28);
+    k.shell(dark, [
+      [-37, 5, 6, -23],
+      [-33, 12, 14, -20],
+      [-29, 14, 16, -17],
+    ]);
+    k.box(-23, -35.5, 0, 5, 2.6, 6, hot, -0.25);
+    k.box(-25, -36.5, 0, 3.4, 2, 4, brass, -0.25);
+    for (const s of [-1, 1]) {
+      // Back rocket pods flank the coil; each shows three launch tubes.
+      k.shell(
+        steel,
+        [
+          [-4, 12, 8, -12],
+          [0, 17, 10, -14],
+          [9, 17, 10, -14],
+          [13, 11, 7, -11],
+        ],
+        0,
+        11 * s,
+      );
+      k.box(-17.5, 5, 14 * s, 7, 10, 6, tint, 0.35);
+      for (let j = 0; j < 3; j++) k.pin(-20, 1.5 + j * 3.4, 14 * s + (j - 1) * 1.8, 1.5, 3, black, 'x');
+      k.box(-9, 14, 9 * s, 4, 4, 4, hot, -0.4);
+    }
   }
   k.finish();
   const core = boss
     ? [-1, 1].map((s) => halo(body, -5, 9, 25 * s, 39, 39, 0xff6821))
     : warden
       ? [-1, 1].map((s) => halo(body, 0, 0, 14.8 * s, 38, 38, 0x62f4de, 0.55))
-      : jammer
-        ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
-        : [];
+      : hydra
+        ? [halo(body, 0, 0, 15.2, 38, 38, 0xff54c8, 0.52), halo(body, -6, 21, 0, 30, 26, 0xb27cff, 0.4)]
+        : jammer
+          ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
+          : [];
   const scan = halo(head, 13, 5, 11, 27, 15, hot, 0.8);
   const arm = kit(gun);
   arm.box(8, 0, 0, 20, 8, 8, steel);
@@ -238,6 +348,13 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     arm.pin(37, 0, 0, 4, 8, black, 'x');
     arm.pin(37, 0, 0, 2.2, 9, hot, 'x');
   }
+  if (hydra) {
+    // Slim chest cannon tucked below the three necks.
+    arm.box(18, 0, 0, 18, 6, 9, tint);
+    arm.box(11, -4, 0, 12, 3.2, 10, brass, 0.1);
+    arm.pin(29, 0, 0, 3.4, 7, black, 'x');
+    arm.pin(29, 0, 0, 1.8, 8, hot, 'x');
+  }
   if (kind === 'rifle') {
     arm.pin(30, 0, 0, 2.1, 13, steel, 'x');
     arm.pin(9, 8, 0, 3.8, 16, dark, 'x');
@@ -245,11 +362,20 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     arm.box(12, 4, 0, 6, 5, 6, black);
   }
   arm.finish();
-  const flash = halo(gun, warden ? 41 : 35, 0, 2, warden ? 48 : 44, 32, warden ? '#8ffff0' : '#ff9b47');
+  const flash = halo(
+    gun,
+    warden ? 41 : hydra ? 36 : 35,
+    0,
+    2,
+    warden ? 48 : 44,
+    32,
+    warden ? '#8ffff0' : hydra ? '#ff9be6' : '#ff9b47',
+  );
   const legs = [-1, 1].map((s) => {
     const hip = joint(body, 0, -5, 6 * s),
       knee = joint(hip, 0, -upper),
       ankle = joint(knee, 0, -lower);
+    if (hydra) return { s, hip, knee, ankle };
     const thigh = kit(hip),
       shin = kit(knee),
       boot = kit(ankle);
@@ -306,12 +432,24 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
         const aegis = warden && (a.sphere ?? 0) > 0 ? 0.16 : 0;
         glow.material.opacity = Math.min(1, 0.36 + 0.52 * heat + aegis);
       }
-      scan.material.opacity = 0.36 + Math.min(0.62, a.flash * 12 + a.recoil * 0.05);
-      scan.position.x = 9 + 4 * Math.sin(time * 4 + a.i);
+      if (hydra) scan.visible = false;
+      else {
+        scan.material.opacity = 0.36 + Math.min(0.62, a.flash * 12 + a.recoil * 0.05);
+        scan.position.x = 9 + 4 * Math.sin(time * 4 + a.i);
+      }
       gun.rotation.z = angle;
       gun.position.x = -a.recoil * Math.cos(angle);
-      gun.position.y = 13 - a.recoil * Math.sin(angle);
+      gun.position.y = (hydra ? 7 : 13) - a.recoil * Math.sin(angle);
       if (warden) flash.scale.set(26 + Math.abs(Math.sin(time * 9)) * 12, 34, 1);
+      if (hydra) {
+        for (const { neck, skull, base, phase } of hydraHeads) {
+          neck.rotation.z = base + Math.sin(time * 2.2 + phase) * 0.075 + angle * 0.14 - a.recoil * 0.007;
+          skull.rotation.z = Math.sin(time * 2.9 + phase * 1.3) * 0.07 + (a.flash > 0 ? 0.07 : 0);
+          skull.position.y = Math.sin(time * 3.4 + phase) * 0.7;
+        }
+        for (const [index, eye] of hydraEyes.entries())
+          eye.material.opacity = 0.44 + 0.16 * Math.sin(time * 4.6 + index * 1.1) + (a.flash > 0 ? 0.32 : 0);
+      }
       flash.visible = a.flash > 0;
       for (const { s, hip, knee, ankle } of legs) {
         const jointPose = linkage(a, s, body.position.y - 5, slope);

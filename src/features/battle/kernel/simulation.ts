@@ -5,7 +5,7 @@ import { createRoster } from '../match/roster';
 import { newTrial, checkpoint } from '../modes/trial';
 import { grenadeStun } from '../combat/status';
 import { rounds, roundStep, configureRobot, bossKindFor } from '../modes/rounds';
-import type { WardenVolley } from '../modes/rounds';
+import type { HydraVolley, WardenVolley } from '../modes/rounds';
 import { strikeCrate } from '../modes/objectives';
 import { rack, model, unit, replenish } from '../../arsenal/arsenal';
 import { ballistics, scatter } from '../combat/ballistics';
@@ -202,6 +202,12 @@ const WARDEN_FANS: Readonly<Record<1 | 2 | 3, WardenFan>> = {
   3: { bolts: 5, half: 0.17, sweep: 0.19, speed: 600, damage: 24, life: 1.4 },
 };
 const WARDEN_NOVA = { speed: 470, damage: 22, life: 1.15 } as const;
+/** Hydra energy rings/spiral and rocket-salvo tuning (hydraVolley materialises them). */
+const HYDRA_ENERGY = {
+  ring: { bolts: 10, twist: Math.PI / 10, speed: 430, damage: 20, life: 1.5 },
+  spiral: { bolts: 8, twist: Math.PI / 12, speed: 470, damage: 22, life: 1.45 },
+} as const;
+const HYDRA_ROCKET = { damage: 70, offsets: [-110, 0, 110], flight: [0.94, 1, 1.06], gravity: 860 } as const;
 
 export function createMatchSimulation(options: SimulationOptions): MatchSimulation {
   const {
@@ -332,6 +338,34 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
     n *= Math.max(0.35, 1 - 0.041 * (stacks(a, 'defense') - stacks(a, 'vulnerability')));
     n *= 1 - (a.bonus?.resist?.[element(impact.tech ?? 'physical')] ?? 0);
     if (!(n > 0)) return;
+    const carapace = round && !ally && a.robot === 'hydra' ? round.hydra : null;
+    if (carapace && carapace.carapace > 0) {
+      // The active Hydra head's carapace eats every hostile hit before the hull.
+      const applied = min(n, carapace.carapace);
+      carapace.carapace = max(0, carapace.carapace - n);
+      if (b === p) {
+        mark = 0.15;
+        snd(head ? 'head' : 'hit');
+      }
+      b.damage += applied;
+      a.attackers.set(b, t);
+      if (b === p && head) heads++;
+      const incoming =
+        impact !== b &&
+        impact.u !== null &&
+        impact.u !== undefined &&
+        impact.v !== null &&
+        impact.v !== undefined
+          ? atan2(impact.v, -impact.u)
+          : 0;
+      a.shieldAngle = incoming;
+      a.shieldFlash = 0.26;
+      a.shieldBroken = carapace.carapace <= 0;
+      a.hit = 0.13;
+      fx(a.x, a.y - 35, a.shieldBroken ? '#ffd27a' : '#d6a6ff', a.shieldBroken ? 16 : 8, 175);
+      if (b === p && a.shieldBroken) snd('shatter', { gain: 0.82 });
+      return;
+    }
     if (b === p && !ally) {
       mark = 0.15;
       snd(head ? 'head' : 'hit');
@@ -402,7 +436,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       a.reload = 0;
       if (!ally) {
         if (!control && !objective && !round) score[b.r] = (score[b.r] ?? 0) + 1;
-        if (a.robot === 'boss' || a.robot === 'warden') b.bosses = (b.bosses ?? 0) + 1;
+        if (a.robot === 'boss' || a.robot === 'warden' || a.robot === 'hydra') b.bosses = (b.bosses ?? 0) + 1;
         const streak = (b.streak ?? 0) + 1;
         b.streak = streak;
         const chain =
@@ -643,6 +677,70 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       pitch: 1 + 0.06 * volley.shot,
     });
   }
+  function hydraVolley(volley: HydraVolley): void {
+    const { boss } = volley;
+    const muzzleX = boss.x,
+      muzzleY = boss.y - lineOfFire(boss);
+    if (volley.pattern === 'rockets') {
+      // Armed arc rockets: each lands on its deterministic offset around the
+      // locked point and detonates through the regular rocket `boom` path.
+      const landingX = volley.x + (HYDRA_ROCKET.offsets[volley.shot] ?? 0);
+      const flight = HYDRA_ROCKET.flight[volley.shot] ?? 1;
+      B.push({
+        a: boss,
+        x: muzzleX,
+        y: muzzleY,
+        age: 0,
+        u: (landingX - muzzleX) / flight,
+        v: (volley.y - muzzleY - 0.5 * HYDRA_ROCKET.gravity * flight * flight) / flight,
+        l: flight,
+        n: HYDRA_ROCKET.damage,
+        weapon: 6,
+        tech: 'plasma',
+        rocket: true,
+        arc: true,
+        device: true,
+      });
+      events.push({ type: 'pulse', x: muzzleX, y: muzzleY, age: 0, team: 1, tint: '#ff8bd8' });
+      fx(muzzleX, muzzleY, '#ff9be6', 6, 130);
+      snd('rocket', {
+        dx: boss.x - p.x,
+        dy: boss.y - p.y,
+        remote: true,
+        gain: 0.82,
+        pitch: 0.9 + 0.04 * volley.shot,
+      });
+      return;
+    }
+    const spiral = volley.pattern === 'spiral';
+    const spec = spiral ? HYDRA_ENERGY.spiral : HYDRA_ENERGY.ring;
+    const turn = spiral ? spec.twist * volley.shot : spec.twist * (volley.shot === 1 ? 1 : 0);
+    for (let i = 0; i < spec.bolts; i++) {
+      const angle = (Math.PI * 2 * i) / spec.bolts + spec.twist + turn;
+      B.push({
+        a: boss,
+        x: muzzleX,
+        y: muzzleY,
+        age: 0,
+        u: cos(angle) * spec.speed,
+        v: sin(angle) * spec.speed,
+        l: spec.life,
+        n: spec.damage,
+        weapon: 4,
+        tech: 'energy',
+        device: true,
+      });
+    }
+    events.push({ type: 'pulse', x: muzzleX, y: muzzleY, age: 0, team: 1, tint: '#c28bff' });
+    fx(muzzleX, muzzleY, '#e2b0ff', 9, 170);
+    snd('wrist', {
+      dx: boss.x - p.x,
+      dy: boss.y - p.y,
+      remote: true,
+      gain: 0.8,
+      pitch: 0.86 + 0.04 * volley.shot,
+    });
+  }
 
   const field = systems({ P, B, events, fx, snd, damage, boom, roll: rand });
   const projectiles: ProjectileStepOptions = {
@@ -753,7 +851,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (round?.waiting) {
-      roundStep(round, P, score, d, restart, announce, boom, wardenVolley);
+      roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley);
       if (!t) {
         if (round.siege) score[1] = 5;
         finish();
@@ -1065,7 +1163,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (objective && objectiveStep(objective, P, score, d, announce, rand, scoreLimit)) finish();
-    if (round && roundStep(round, P, score, d, restart, announce, boom, wardenVolley)) finish();
+    if (round && roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley)) finish();
     if (!trial && t <= 1e-9) {
       if (round?.siege && (score[0] ?? 0) < 5) score[1] = 5;
       t = 0;

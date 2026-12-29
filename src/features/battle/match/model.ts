@@ -13,9 +13,12 @@ export type GameMode =
   | 'team3'
   | 'crystal3';
 
-export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss' | 'warden';
-/** Heavy siege bosses that can lead the fifth survival wave. `'boss'` is the Colossus. */
-export type BossKind = 'boss' | 'warden';
+export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss' | 'warden' | 'hydra';
+/**
+ * Heavy siege bosses that can lead the fifth survival wave. `'boss'` is the
+ * Colossus, `'warden'` the foundry aegis guard, `'hydra'` the reactor serpent.
+ */
+export type BossKind = 'boss' | 'warden' | 'hydra';
 /** Active plasma sweep of the Warden boss; null while idle or telegraphing. */
 export interface WardenState {
   /** Volleys still to release in the current sweep. */
@@ -25,6 +28,30 @@ export interface WardenState {
   /** Seconds until the next volley. */
   delay: number;
   /** World-space aim point locked when the sweep began. */
+  aimX: number;
+  aimY: number;
+}
+/** Signature attack of one Hydra head: Alpha rings, Beta rockets, Gamma spiral. */
+export type HydraPattern = 'ring' | 'rockets' | 'spiral';
+/** Three-headed Hydra boss: armoured active head, exposed core windows between heads. */
+export interface HydraState {
+  /** Active armoured head: 0 = Alpha, 1 = Beta, 2 = Gamma. */
+  head: number;
+  /** True while the active head is broken and the body takes full damage. */
+  exposed: boolean;
+  /** Remaining energy carapace of the active head; 0 while exposed. */
+  carapace: number;
+  /** Carapace capacity of the active head. */
+  carapaceMax: number;
+  /** Attack pattern of the active head. */
+  pattern: HydraPattern;
+  /** Volleys (rings, rockets or spiral arms) left in the current attack. */
+  burst: number;
+  /** Volleys already released in this attack. */
+  shot: number;
+  /** Seconds until the next volley of the current attack. */
+  delay: number;
+  /** World-space aim point captured when the attack was locked. */
   aimX: number;
   aimY: number;
 }
@@ -185,7 +212,7 @@ export interface RoundState {
   revives: number;
   bomb: Bomb | null;
   alarm: number;
-  /** Boss escalation stage: 1 full pool (Warden aegis up), 2 damaged, 3 exposed core. */
+  /** Boss escalation stage: 1..3 (Colossus/Warden by pool ratio, Hydra by active head). */
   bossPhase?: number;
   /** Siege boss archetype for wave five; absent means the Colossus. */
   bossKind?: BossKind;
@@ -193,6 +220,8 @@ export interface RoundState {
   wardenAegis?: number;
   /** Active Warden plasma sweep, or null while idle/telegraphing. */
   warden?: WardenState | null;
+  /** Active Hydra segments and attack, or null when idle/not a Hydra wave. */
+  hydra?: HydraState | null;
 }
 
 export interface TrialRun {

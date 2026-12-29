@@ -19,6 +19,7 @@ import type {
   DominationControl,
   EffectStack,
   Fighter,
+  HydraPattern,
   LootItem,
   MatchState,
   Objective,
@@ -387,9 +388,11 @@ function projectProjectiles(
     const rocket = shot.rocket === true;
     const wrist = shot.wrist === true;
     // The wire snapshot has no element tag. The Warden's authored bolt is the
-    // only non-rocket, non-wrist weapon-0 projectile a warden robot fires, so
-    // reconstructing its plasma tint here keeps local and remote visuals equal.
+    // only non-rocket, non-wrist weapon-0 projectile a warden robot fires and
+    // the Hydra's energy rings/spiral are its only weapon-4 ones, so rebuilding
+    // their element tags here keeps local and remote visuals equal.
     const wardenPlasma = owner.robot === 'warden' && weapon === 0 && !rocket && !wrist;
+    const hydraEnergy = owner.robot === 'hydra' && weapon === 4 && !rocket && !wrist;
     return {
       a: owner,
       x: finiteOr(shot.x, 0),
@@ -402,7 +405,11 @@ function projectProjectiles(
       weapon,
       rocket,
       wrist,
-      ...(wardenPlasma ? { tech: 'plasma' as const, device: true } : {}),
+      ...(wardenPlasma
+        ? { tech: 'plasma' as const, device: true }
+        : hydraEnergy
+          ? { tech: 'energy' as const, device: true }
+          : {}),
     };
   });
 }
@@ -500,6 +507,10 @@ function projectObjective(
 function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
   if (source === null) return null;
   const aegis = finiteOr(source.wardenAegis, 0);
+  const hydra = source.hydra;
+  const hydraMax = Math.max(0, finiteOr(hydra?.carapaceMax, 0));
+  const pattern: HydraPattern =
+    hydra?.pattern === 'rockets' || hydra?.pattern === 'spiral' ? hydra.pattern : 'ring';
   return {
     siege: source.siege === true,
     index: finiteOr(source.index, 0),
@@ -512,7 +523,7 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
       : null,
     alarm: finiteOr(source.alarm, 0),
     bossPhase: finiteOr(source.bossPhase, 1),
-    bossKind: source.bossKind === 'warden' ? 'warden' : 'boss',
+    bossKind: source.bossKind === 'warden' || source.bossKind === 'hydra' ? source.bossKind : 'boss',
     wardenAegis: Math.max(0, Math.min(1, aegis)),
     warden: source.warden
       ? {
@@ -521,6 +532,20 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
           delay: finiteOr(source.warden.delay, 0),
           aimX: finiteOr(source.warden.aimX, 0),
           aimY: finiteOr(source.warden.aimY, 0),
+        }
+      : null,
+    hydra: hydra
+      ? {
+          head: Math.max(0, Math.min(2, Math.floor(finiteOr(hydra.head, 0)))),
+          exposed: hydra.exposed === true,
+          carapace: Math.max(0, Math.min(hydraMax, finiteOr(hydra.carapace, 0))),
+          carapaceMax: hydraMax,
+          pattern,
+          burst: Math.max(0, Math.floor(finiteOr(hydra.burst, 0))),
+          shot: Math.max(0, Math.floor(finiteOr(hydra.shot, 0))),
+          delay: Math.max(0, finiteOr(hydra.delay, 0)),
+          aimX: finiteOr(hydra.aimX, 0),
+          aimY: finiteOr(hydra.aimY, 0),
         }
       : null,
   };

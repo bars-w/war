@@ -13,6 +13,7 @@ export type {
   KernelControlSnapshot,
   KernelDeviceSnapshot,
   KernelFighterSnapshot,
+  KernelHydraSnapshot,
   KernelObjectiveBaseSnapshot,
   KernelObjectiveCrateSnapshot,
   KernelObjectiveLootSnapshot,

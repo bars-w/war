@@ -2,6 +2,7 @@ import type {
   BossKind,
   Fighter,
   GameMode,
+  HydraPattern,
   MatchState,
   RobotKind,
   RoundState,
@@ -131,6 +132,21 @@ export interface KernelWardenSnapshot {
   readonly aimY: number;
 }
 
+export interface KernelHydraSnapshot {
+  /** Active armoured head: 0 = Alpha, 1 = Beta, 2 = Gamma. */
+  readonly head: number;
+  /** True while the active head is broken and the hull takes full damage. */
+  readonly exposed: boolean;
+  readonly carapace: number;
+  readonly carapaceMax: number;
+  readonly pattern: HydraPattern;
+  readonly burst: number;
+  readonly shot: number;
+  readonly delay: number;
+  readonly aimX: number;
+  readonly aimY: number;
+}
+
 export interface KernelRoundSnapshot {
   readonly siege: boolean;
   readonly index: number;
@@ -147,6 +163,8 @@ export interface KernelRoundSnapshot {
   readonly wardenAegis?: number;
   /** Active Warden plasma sweep, or null while idle or telegraphing. */
   readonly warden?: KernelWardenSnapshot | null;
+  /** Active Hydra head/attack state, or null when idle or not a Hydra wave. */
+  readonly hydra?: KernelHydraSnapshot | null;
 }
 
 export interface KernelTrialSnapshot {
@@ -318,6 +336,20 @@ function projectRound(round: RoundState | null): KernelRoundSnapshot | null {
           delay: round.warden.delay,
           aimX: round.warden.aimX,
           aimY: round.warden.aimY,
+        }
+      : null,
+    hydra: round.hydra
+      ? {
+          head: round.hydra.head,
+          exposed: round.hydra.exposed,
+          carapace: round.hydra.carapace,
+          carapaceMax: round.hydra.carapaceMax,
+          pattern: round.hydra.pattern,
+          burst: round.hydra.burst,
+          shot: round.hydra.shot,
+          delay: round.hydra.delay,
+          aimX: round.hydra.aimX,
+          aimY: round.hydra.aimY,
         }
       : null,
   };
