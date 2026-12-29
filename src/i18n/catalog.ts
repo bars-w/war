@@ -1097,6 +1097,43 @@ export const RU_MESSAGES = {
   'role.free.name': 'Без класса (архив)',
   'role.free.perk': 'Архивный комплект старой версии',
 
+  // --- localized game mode rules and control orders ---
+  'mode.siege.name': 'Осада',
+  'mode.siege.goal': '5 волн',
+  'mode.siege.detail':
+    'Уничтожьте «Колосс» на пятой волне. Общий резерв на волну — 5, 3 или 1. Гибель всех или конец времени — поражение.',
+  'mode.elim.name': 'Истребление',
+  'mode.elim.goal': '3 раунда',
+  'mode.elim.detail':
+    'В раунде у каждого одна жизнь. Устраните весь отряд соперника. Побеждает команда, выигравшая три раунда.',
+  'mode.team3.name': 'Три отряда',
+  'mode.team3.goal': 'Устранения',
+  'mode.team3.detail':
+    'Противостояние трёх пар. Вражеские отряды отмечены красным и зелёным. Побеждает лидер по устранениям.',
+  'mode.crystal3.name': 'Три базы',
+  'mode.crystal3.goal': '100 очков',
+  'mode.crystal3.detail':
+    'Три отряда по два бойца. Разбивайте ящики, сдавайте кристаллы и крадите груз с неохраняемых баз.',
+  'mode.team.name': 'Противостояние',
+  'mode.team.goal': 'Наибольшее число устранений',
+  'mode.team.detail': 'До конца матча наберите больше устранений, чем противник. Лимита убийств нет.',
+  'mode.domination.name': 'Захват',
+  'mode.domination.goal': '1000 очков',
+  'mode.domination.detail':
+    'Стойте в зоне 3 секунды или 2 секунды вдвоём. Число точек и доход зависят от карты. Враг в зоне останавливает доход. Q — приказ Рифу.',
+  'mode.crystal.name': 'Сбор ресурсов',
+  'mode.crystal.goal': '100 очков',
+  'mode.crystal.detail':
+    'Стреляйте по ящикам. Отнесите кристалл на синюю базу за 3 или 10 очков. С базы без живой охраны можно украсть 10 очков.',
+  'mode.artifact.name': 'Артефакт',
+  'mode.artifact.goal': 'Удержание до 100 очков',
+  'mode.artifact.detail':
+    'Найдите метку ◆ и прикрывайте носителя. Каждые 6 секунд владения дают 1 очко. Через 5 секунд после потери реликвия сменит место.',
+  'mode.duel.name': 'Дуэль',
+  'mode.duel.goal': 'Один на один',
+  'mode.duel.detail':
+    'Сразитесь с одним противником за три минуты. Побеждает боец с большим числом устранений. Опыт в дуэли не начисляется.',
+  'order.auto': 'Авто',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2175,6 +2212,43 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'role.free.name': 'No class (archive)',
   'role.free.perk': 'Archived legacy loadout',
 
+  // --- localized game mode rules and control orders ---
+  'mode.siege.name': 'Siege',
+  'mode.siege.goal': '5 waves',
+  'mode.siege.detail':
+    'Destroy the Colossus on the fifth wave. Shared reserve per wave: 5, 3 or 1. The loss of the whole squad or the end of time is defeat.',
+  'mode.elim.name': 'Annihilation',
+  'mode.elim.goal': '3 rounds',
+  'mode.elim.detail':
+    'Each fighter has one life per round. Eliminate the entire enemy squad. The first team to win three rounds takes the match.',
+  'mode.team3.name': 'Three squads',
+  'mode.team3.goal': 'Eliminations',
+  'mode.team3.detail':
+    'Three pairs face off. Enemy squads are marked red and green. The leader in eliminations wins.',
+  'mode.crystal3.name': 'Three bases',
+  'mode.crystal3.goal': '100 points',
+  'mode.crystal3.detail':
+    'Three squads of two fighters. Break crates, deposit crystals and steal cargo from unguarded bases.',
+  'mode.team.name': 'Skirmish',
+  'mode.team.goal': 'Most eliminations',
+  'mode.team.detail': 'Score more eliminations than the enemy before the match ends. There is no kill limit.',
+  'mode.domination.name': 'Domination',
+  'mode.domination.goal': '1000 points',
+  'mode.domination.detail':
+    'Stand in a zone for 3 seconds, or 2 seconds with a teammate. The number of points and income depend on the map. An enemy inside the zone stops the income. Q orders Reef.',
+  'mode.crystal.name': 'Resource Run',
+  'mode.crystal.goal': '100 points',
+  'mode.crystal.detail':
+    'Shoot crates. Carry the crystal to the blue base for 3 or 10 points. Steal 10 points from a base with no living guard.',
+  'mode.artifact.name': 'Artifact',
+  'mode.artifact.goal': 'Hold for up to 100 points',
+  'mode.artifact.detail':
+    'Find the ◆ marker and protect the carrier. Every 6 seconds of possession award 1 point. Five seconds after the relic is dropped, it relocates.',
+  'mode.duel.name': 'Duel',
+  'mode.duel.goal': 'One on one',
+  'mode.duel.detail':
+    'Face one opponent for three minutes. The fighter with more eliminations wins. Duel awards no experience.',
+  'order.auto': 'Auto',
 };
 
 /** Both runtime catalogs keyed by supported locale. */

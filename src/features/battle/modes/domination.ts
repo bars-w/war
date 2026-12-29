@@ -2,6 +2,7 @@ import { getLevel } from '../../arena/config';
 import { floorY } from '../../../data/data';
 import { navigate } from '../ai/routes';
 import { required } from '../match/model';
+import { getLocale, t } from '../../../i18n';
 import type { Floor, LevelConfig } from '../../arena/config';
 import type {
   BotCommand,
@@ -34,89 +35,142 @@ export interface ModeRules {
 
 export const rules: Readonly<Record<GameMode, ModeRules>> = {
   [SIEGE]: {
-    name: 'Осада',
+    get name(): string {
+      return t('mode.siege.name', undefined, getLocale());
+    },
     icon: 'shield',
     seconds: 480,
-    goal: '5 волн',
-    detail:
-      'Уничтожьте «Колосс» на пятой волне. Общий резерв на волну — 5, 3 или 1. Гибель всех или конец времени — поражение.',
+    get goal(): string {
+      return t('mode.siege.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.siege.detail', undefined, getLocale());
+    },
   },
   [ELIM]: {
-    name: 'Истребление',
+    get name(): string {
+      return t('mode.elim.name', undefined, getLocale());
+    },
     icon: 'cross',
     seconds: 300,
     limit: 3,
-    goal: '3 раунда',
-    detail:
-      'В раунде у каждого одна жизнь. Устраните весь отряд соперника. Побеждает команда, выигравшая три раунда.',
+    get goal(): string {
+      return t('mode.elim.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.elim.detail', undefined, getLocale());
+    },
   },
   [TEAM3]: {
-    name: 'Три отряда',
+    get name(): string {
+      return t('mode.team3.name', undefined, getLocale());
+    },
     icon: 'cross',
     seconds: 240,
     teams: 3,
-    goal: 'Устранения',
-    detail:
-      'Противостояние трёх пар. Вражеские отряды отмечены красным и зелёным. Побеждает лидер по устранениям.',
+    get goal(): string {
+      return t('mode.team3.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.team3.detail', undefined, getLocale());
+    },
   },
   [CRYSTAL3]: {
-    name: 'Три базы',
+    get name(): string {
+      return t('mode.crystal3.name', undefined, getLocale());
+    },
     icon: 'slots',
     seconds: 480,
     limit: 100,
     teams: 3,
-    goal: '100 очков',
-    detail:
-      'Три отряда по два бойца. Разбивайте ящики, сдавайте кристаллы и крадите груз с неохраняемых баз.',
+    get goal(): string {
+      return t('mode.crystal3.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.crystal3.detail', undefined, getLocale());
+    },
   },
   [TEAM]: {
-    name: 'Противостояние',
+    get name(): string {
+      return t('mode.team.name', undefined, getLocale());
+    },
     icon: 'cross',
     seconds: 240,
-    goal: 'Наибольшее число устранений',
-    detail: 'До конца матча наберите больше устранений, чем противник. Лимита убийств нет.',
+    get goal(): string {
+      return t('mode.team.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.team.detail', undefined, getLocale());
+    },
   },
   [DOMINATION]: {
-    name: 'Захват',
+    get name(): string {
+      return t('mode.domination.name', undefined, getLocale());
+    },
     limit: 1000,
     icon: 'flag',
     seconds: 600,
-    goal: '1000 очков',
-    detail:
-      'Стойте в зоне 3 секунды или 2 секунды вдвоём. Число точек и доход зависят от карты. Враг в зоне останавливает доход. Q — приказ Рифу.',
+    get goal(): string {
+      return t('mode.domination.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.domination.detail', undefined, getLocale());
+    },
   },
   [CRYSTAL]: {
-    name: 'Сбор ресурсов',
+    get name(): string {
+      return t('mode.crystal.name', undefined, getLocale());
+    },
     limit: 100,
     icon: 'slots',
     seconds: 480,
-    goal: '100 очков',
-    detail:
-      'Стреляйте по ящикам. Отнесите кристалл на синюю базу за 3 или 10 очков. С базы без живой охраны можно украсть 10 очков.',
+    get goal(): string {
+      return t('mode.crystal.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.crystal.detail', undefined, getLocale());
+    },
   },
   [ARTIFACT]: {
-    name: 'Артефакт',
+    get name(): string {
+      return t('mode.artifact.name', undefined, getLocale());
+    },
     limit: 100,
     icon: 'bolt',
     seconds: 720,
-    goal: 'Удержание до 100 очков',
-    detail:
-      'Найдите метку ◆ и прикрывайте носителя. Каждые 6 секунд владения дают 1 очко. Через 5 секунд после потери реликвия сменит место.',
+    get goal(): string {
+      return t('mode.artifact.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.artifact.detail', undefined, getLocale());
+    },
   },
   [DUEL]: {
-    name: 'Дуэль',
+    get name(): string {
+      return t('mode.duel.name', undefined, getLocale());
+    },
     icon: 'aim',
     seconds: 180,
-    goal: 'Один на один',
-    detail:
-      'Сразитесь с одним противником за три минуты. Побеждает боец с большим числом устранений. Опыт в дуэли не начисляется.',
+    get goal(): string {
+      return t('mode.duel.goal', undefined, getLocale());
+    },
+    get detail(): string {
+      return t('mode.duel.detail', undefined, getLocale());
+    },
   },
 };
 const isGameMode = (name: unknown): name is GameMode =>
   typeof name === 'string' && Object.hasOwn(rules, name);
 export const normalizeMode = (name: unknown): GameMode => (isGameMode(name) ? name : TEAM);
 export const captureSeconds = 3;
-export const orderNames = ['Авто', 'A', 'B', 'C', 'D', 'E', 'F'] as const;
+const ORDER_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+/** Control-point order labels; index 0 follows the active UI locale. */
+export const orderNames: readonly string[] = new Proxy(['', ...ORDER_LABELS] as string[], {
+  get(target, property, receiver): unknown {
+    if (property === '0') return t('order.auto', undefined, getLocale());
+    return Reflect.get(target, property, receiver);
+  },
+});
 
 // Points follow the playable surface, including the inclined walkways.
 function point(
