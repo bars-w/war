@@ -1,4 +1,5 @@
 import type { CatalogEntry, EquipmentKind } from './catalog.types';
+import { getLocale } from '../../i18n';
 
 export const heroes = {
   Aira: 'Айра',
@@ -48,14 +49,66 @@ function kindOf(i: number): EquipmentKind {
   return 4;
 }
 
-export const catalog: readonly CatalogEntry[] = rows.map(([id, title, skin = '', ...colors], i) => ({
-  id,
-  title,
-  skin,
-  colors,
-  i,
-  type: kindOf(i),
-}));
+const EN_TITLES: Readonly<Record<string, string>> = {
+  'VLR-7': 'Tact',
+  'OSA-9': 'Swift',
+  'KSR-4': 'Rumble',
+  'ORION-SR': 'Zenith',
+  'MAR-12': 'Metronome',
+  'GPM-30': 'Avalanche',
+  'FTL-6': 'Afterglow',
+  'RKT-5': 'Comet',
+  'PD-9': 'Chance',
+  'AP-18': 'Swarm',
+  'R-6': 'Granite',
+  'LP-4': 'Glint',
+  'K-1': 'Thorn',
+  'S-2': 'Tide',
+  'KAGE-9': 'Discharge',
+  'T-3': 'Rockfall',
+  'TS-5': 'Orbit',
+  'WR-2': 'Impulse',
+  'WD-3': 'Sting',
+  'WF-4': 'Shard',
+  'WS-5': 'Aegis',
+  'WH-6': 'Nectar',
+  'T-1': 'Sentinel',
+  'N-2': 'Net',
+  'M-3': 'Claw',
+  'D-4': 'Dome',
+  'S-5': 'Oasis',
+};
+const EN_SKINS: Readonly<Record<string, string>> = {
+  'VLR-7': 'Pink Hare',
+  'OSA-9': 'Honeycomb',
+  'KSR-4': 'Snow Leopard',
+  'ORION-SR': 'Polar Night',
+  'MAR-12': 'Red Scale',
+  'GPM-30': 'Dockside Crane',
+  'FTL-6': 'Magma',
+  'RKT-5': 'Apogee',
+  'PD-9': 'Lucky Card',
+  'AP-18': 'Dragonfly',
+  'R-6': 'Eclipse',
+  'LP-4': 'Prism',
+  'K-1': 'Coral',
+  'S-2': 'White Foam',
+  'KAGE-9': 'Golden Arc',
+  'T-3': 'Black Basalt',
+  'TS-5': 'Lunar Ring',
+};
+function localizedEntry(base: CatalogEntry): CatalogEntry {
+  return new Proxy(base, {
+    get(target, property, receiver): unknown {
+      if (property === 'title' && getLocale() === 'en') return EN_TITLES[target.id] ?? target.title;
+      if (property === 'skin' && getLocale() === 'en') return EN_SKINS[target.id] ?? target.skin;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+}
+export const catalog: readonly CatalogEntry[] = rows.map(([id, title, skin = '', ...colors], i) =>
+  localizedEntry({ id, title, skin, colors, i, type: kindOf(i) }),
+);
 
 export const file = (item: CatalogEntry, paint = false): string =>
   `gear/${item.id}${paint && item.skin ? '_Skin' : ''}.glb`;
