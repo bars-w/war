@@ -833,6 +833,213 @@ export const RU_MESSAGES = {
   'campaign.mission.core-echo.debrief.defeatTitle': 'СИГНАЛ УШЁЛ ПОД ЗЕМЛЮ',
   'campaign.mission.core-echo.debrief.defeatText':
     'Эхо-ядро срывается с короны и падает в шахту. Восс довольно смеётся в эфир: «Спасибо за настройку. Передатчик и так справился». Риф сжимает зубы: «Вниз. Пока оно не закончило просыпаться».',
+  'campaign.mission.foundry-warden.title': 'Страж горна',
+  'campaign.mission.foundry-warden.premise':
+    '07:40. Восс не собирался отдавать литейный двор. Из форм поднимается «Страж» — бронированный голем, выкованный из тех же ядер, что вы не успели вывезти. Пока он держит горн, второй передатчик получает питание. Продержитесь пять волн и уничтожьте Стража.',
+  'campaign.mission.foundry-warden.goal':
+    'Удержите литейный двор пять волн и уничтожьте Стража на пятой. Перегрузки горна идут каждые шестнадцать секунд; у отряда одно восстановление.',
+  'campaign.mission.foundry-warden.opening.0.kicker': 'ЛИТЕЙНЫЙ ДВОР · 07:40',
+  'campaign.mission.foundry-warden.opening.0.title': 'Страж горна',
+  'campaign.mission.foundry-warden.opening.0.text':
+    'Раскалённые створки печей разъезжаются, и из дыма выходит фигура в тяжёлом панцире. Глазницы Стража горят тем же холодным светом, что и ядра данных. Он не спешит — ему незачем.',
+  'campaign.mission.foundry-warden.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.foundry-warden.opening.1.title': '«Он держит горн»',
+  'campaign.mission.foundry-warden.opening.1.text':
+    '«Смена, это Риф. Восс назвал его Стражем. Пока эта махина стоит у горна, передатчик под станцией получает питание. Пять волн — и он выйдет на пятой сам. У нас одно восстановление, так что не трать его зря».',
+  'campaign.mission.foundry-warden.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.foundry-warden.opening.2.title': 'Пять волн до Стража',
+  'campaign.mission.foundry-warden.opening.2.text':
+    'Уничтожьте Стража на пятой волне. Его энергетический щит поглощает урон — пробейте его и стреляйте в корпус. Горн сбрасывает жар каждые шестнадцать секунд: приседайте (S / C).',
+  'campaign.mission.foundry-warden.lesson.line.title': 'ЛИНИЯ ОБОРОНЫ',
+  'campaign.mission.foundry-warden.lesson.line.keys': 'A / D',
+  'campaign.mission.foundry-warden.lesson.line.body': 'Займите позицию у горна до первой волны.',
+  'campaign.mission.foundry-warden.lesson.suppress.title': 'ПОДАВЛЕНИЕ',
+  'campaign.mission.foundry-warden.lesson.suppress.keys': 'ЛКМ',
+  'campaign.mission.foundry-warden.lesson.suppress.body': 'Встретьте первую волну огнём.',
+  'campaign.mission.foundry-warden.lesson.overdrive.title': 'ФОРСАЖ',
+  'campaign.mission.foundry-warden.lesson.overdrive.keys': 'Z',
+  'campaign.mission.foundry-warden.lesson.overdrive.body':
+    'Форсаж помогает выйти из-под залпа Стража и вернуться в бой.',
+  'campaign.mission.foundry-warden.lesson.third-wave.title': 'ТРЕТЬЯ ВОЛНА',
+  'campaign.mission.foundry-warden.lesson.third-wave.keys': 'ПРОБЕЛ · S',
+  'campaign.mission.foundry-warden.lesson.third-wave.body':
+    'Продержитесь до третьей волны, не тратя восстановление.',
+  'campaign.mission.foundry-warden.lesson.warden.title': 'СТРАЖ',
+  'campaign.mission.foundry-warden.lesson.warden.keys': 'ЛКМ · Z',
+  'campaign.mission.foundry-warden.lesson.warden.body':
+    'На пятой волне пробейте энергетический щит и уничтожьте Стража.',
+  'campaign.mission.foundry-warden.radio.welcome.speaker': 'Риф',
+  'campaign.mission.foundry-warden.radio.welcome.text':
+    'Смена, это Риф. Из печей лезет что-то тяжелее «Колосса». Держи строй и не дай Страже снести наш рубеж.',
+  'campaign.mission.foundry-warden.radio.second-wave.speaker': 'Восс',
+  'campaign.mission.foundry-warden.radio.second-wave.text':
+    'Восс на связи: «Вы всё ещё здесь? Страж уже держит горн. Пока он стоит, передатчик будет петь».',
+  'campaign.mission.foundry-warden.radio.third-wave.speaker': 'Риф',
+  'campaign.mission.foundry-warden.radio.third-wave.text':
+    'Третья волна. Держись: впереди ещё две, а потом из печей выйдет Страж.',
+  'campaign.mission.foundry-warden.radio.last-wave.speaker': 'Риф',
+  'campaign.mission.foundry-warden.radio.last-wave.text':
+    'Страж вышел! Пробей его энергетический щит и целься в корпус!',
+  'campaign.mission.foundry-warden.debrief.victoryTitle': 'СТРАЖ ПОВЕРЖЕН',
+  'campaign.mission.foundry-warden.debrief.victoryText':
+    'Энергетический щит Стража лопается, и сам он грузно оседает у горна. В треснувшем панцире Риф находит плату с координатами: под реакторным контуром, глубже шахты, спрятан второй передатчик, и его питание всё ещё идёт от реактора. «Он был не стражем сокровища, — говорит Риф. — Он был замком на двери. И дверь всё ещё заперта изнутри».',
+  'campaign.mission.foundry-warden.debrief.defeatTitle': 'ГОРН ВЗЯТ',
+  'campaign.mission.foundry-warden.debrief.defeatText':
+    'Страж сминает последний рубеж, и огни литейного двора гаснут один за другим. Риф уводит тебя в вентиляционный коридор: «Уходим к реактору. Если Стража не остановить здесь — придётся выключать весь контур».',
+  'campaign.mission.three-loops.title': 'Три контура',
+  'campaign.mission.three-loops.premise':
+    '08:45. Плата Стража указывает на три узла сопряжения на выпуклой короне реактора. Восс пытается замкнуть их на второй передатчик: если все три контура окажутся под его контролем, станция откроет шахту изнутри. Захватите и удерживайте узлы, пока контур не перегрелся.',
+  'campaign.mission.three-loops.goal':
+    'Захватите и удерживайте узлы A, B и C на короне реактора, пока счёт отряда не достигнет 220 очков. Перегрузки контура бьют каждые тринадцать секунд.',
+  'campaign.mission.three-loops.opening.0.kicker': 'РЕАКТОРНЫЙ КОНТУР · 08:45',
+  'campaign.mission.three-loops.opening.0.title': 'Три контура',
+  'campaign.mission.three-loops.opening.0.text':
+    'Корона реактора разделена на три сектора. Над каждым пульсирует кольцо связи — стоит удержать все три, и Восс сможет отпереть шахту под станцией. Металл под ногами гудит всё громче.',
+  'campaign.mission.three-loops.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.three-loops.opening.1.title': '«Не дай ему замкнуть цепь»',
+  'campaign.mission.three-loops.opening.1.text':
+    '«Смена, это Риф. Восс уже тянется к узлам короны. Если он заберёт все три — передатчик получит ключ. Держи хотя бы два и не дай сбить себя с короны перегрузками».',
+  'campaign.mission.three-loops.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.three-loops.opening.2.title': 'Удержать сопряжение',
+  'campaign.mission.three-loops.opening.2.text':
+    'Удерживайте узлы A, B и C. Каждый занятый узел приносит очки; враг в зоне останавливает доход. Перегрузка бьёт по всей арене — приседайте (S / C).',
+  'campaign.mission.three-loops.lesson.crown.title': 'КОРОНА',
+  'campaign.mission.three-loops.lesson.crown.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.crown.body':
+    'Поднимитесь на выпуклую корону: узлы A, B и C расположены на её секторах.',
+  'campaign.mission.three-loops.lesson.zone.title': 'ЗАХВАТ',
+  'campaign.mission.three-loops.lesson.zone.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.zone.body': 'Встаньте в круг узла и дождитесь, пока он станет синим.',
+  'campaign.mission.three-loops.lesson.hold.title': 'УДЕРЖАНИЕ',
+  'campaign.mission.three-loops.lesson.hold.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.hold.body':
+    'Оставайтесь в зоне: враг рядом останавливает захват и доход.',
+  'campaign.mission.three-loops.lesson.pulse.title': 'ИМПУЛЬС',
+  'campaign.mission.three-loops.lesson.pulse.keys': 'Z',
+  'campaign.mission.three-loops.lesson.pulse.body':
+    'Перегрузка контура бьёт по всей арене. Форсаж помогает уйти из-под удара и вернуться в зону.',
+  'campaign.mission.three-loops.radio.welcome.speaker': 'Риф',
+  'campaign.mission.three-loops.radio.welcome.text':
+    'Смена, это Риф. Три узла короны — это три замка. Восс уже рядом, так что займите точки первыми.',
+  'campaign.mission.three-loops.radio.first-point.speaker': 'Риф',
+  'campaign.mission.three-loops.radio.first-point.text':
+    'Первый контур наш. Удерживай его и забирай остальные, пока Восс не перестроил защиту.',
+  'campaign.mission.three-loops.radio.half.speaker': 'Риф',
+  'campaign.mission.three-loops.radio.half.text':
+    'Почти половина. Перегрузки идут одна за другой — следи за таймером и приседай под ударом.',
+  'campaign.mission.three-loops.radio.final.speaker': 'Риф',
+  'campaign.mission.three-loops.radio.final.text':
+    'Осталось немного. Ещё чуть-чуть — и цепь Восса не замкнётся.',
+  'campaign.mission.three-loops.debrief.victoryTitle': 'ЦЕПЬ НЕ ЗАМКНУТА',
+  'campaign.mission.three-loops.debrief.victoryText':
+    'Последний узел загорается синим, и кольца связи на короне гаснут. Реакторный контур вздрагивает, но выдерживает. В наушниках впервые слышен не Восс, а ровный механический голос из-под станции: «Сопряжение отклонено. Перехожу к прямому запуску». Риф бледнеет: «Оно учится. Нам нужно в центр контура — сейчас».',
+  'campaign.mission.three-loops.debrief.defeatTitle': 'ЦЕПЬ ЗАМКНУТА',
+  'campaign.mission.three-loops.debrief.defeatText':
+    'Узлы вспыхивают красным один за другим, и где-то под полом открывается шахта. Восс смеётся в эфир: «Спасибо, что помогли. Он идёт». Риф тянет тебя к лифту: «В центр. Пока ещё можно всё отменить».',
+  'campaign.mission.heart-mold.title': 'Сердце в форме',
+  'campaign.mission.heart-mold.premise':
+    '09:05. В литейном дворе осталась последняя форма — та, что Восс так и не успел залить. Теперь в ней пульсирует сердце второго передатчика. Удерживайте эхо-сердце: каждые шесть секунд владения дают очко, а при потере метка сменит место. Тридцать очков — и Риф соберёт код глушения.',
+  'campaign.mission.heart-mold.goal':
+    'Найдите метку ◆, удерживайте эхо-сердце и прикрывайте носителя. Нужно 30 очков за пять минут; тепловые сбросы бьют каждые одиннадцать секунд.',
+  'campaign.mission.heart-mold.opening.0.kicker': 'ЛИТЕЙНЫЙ ДВОР · 09:05',
+  'campaign.mission.heart-mold.opening.0.title': 'Сердце в форме',
+  'campaign.mission.heart-mold.opening.0.text':
+    'В центре пустого литейного двора стоит последняя опока. Внутри неё медленно пульсирует багровое сердце — не металл и не пламя, а сгусток сигнала, который Страж охранял до последнего.',
+  'campaign.mission.heart-mold.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.heart-mold.opening.1.title': '«Не дай ему остыть»',
+  'campaign.mission.heart-mold.opening.1.text':
+    '«Смена, это Риф. Это сердце второго передатчика. Удерживай его — каждые шесть секунд оно отдаёт частоту, а тридцать очков дадут мне собрать код глушения. Только не роняй: опока сразу перетянет его на новое место».',
+  'campaign.mission.heart-mold.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.heart-mold.opening.2.title': 'Тридцать очков до тишины',
+  'campaign.mission.heart-mold.opening.2.text':
+    'Каждые шесть секунд владения сердцем дают очко. Тепловой сброс бьёт по всему двору каждые одиннадцать секунд — приседайте (S / C), чтобы удержать сердце в руках.',
+  'campaign.mission.heart-mold.lesson.floor.title': 'ПОСЛЕДНЯЯ ОПОКА',
+  'campaign.mission.heart-mold.lesson.floor.keys': 'A / D',
+  'campaign.mission.heart-mold.lesson.floor.body': 'Пройдите к последней опоке в центре литейного двора.',
+  'campaign.mission.heart-mold.lesson.mark.title': 'ЭХО-СЕРДЦЕ',
+  'campaign.mission.heart-mold.lesson.mark.keys': 'M · КАРТА',
+  'campaign.mission.heart-mold.lesson.mark.body': 'Найдите метку ◆ и подхватите эхо-сердце.',
+  'campaign.mission.heart-mold.lesson.pulse.title': 'ФОРСАЖ',
+  'campaign.mission.heart-mold.lesson.pulse.keys': 'Z',
+  'campaign.mission.heart-mold.lesson.pulse.body':
+    'Тепловой сброс выбивает из укрытия. Форсаж помогает удержать сердце.',
+  'campaign.mission.heart-mold.lesson.hold.title': 'УДЕРЖАНИЕ',
+  'campaign.mission.heart-mold.lesson.hold.keys': 'M · КАРТА',
+  'campaign.mission.heart-mold.lesson.hold.body':
+    'Донесите счёт до тридцати очков: каждые шесть секунд владения дают одно очко.',
+  'campaign.mission.heart-mold.radio.welcome.speaker': 'Риф',
+  'campaign.mission.heart-mold.radio.welcome.text':
+    'Смена, это Риф. Сердце в последней опоке. Держи его на себе — и не дай котлам выбить его из рук.',
+  'campaign.mission.heart-mold.radio.first-pulse.speaker': 'Риф',
+  'campaign.mission.heart-mold.radio.first-pulse.text':
+    'Шесть очков есть. Частота уже пишется — не отпускай сердце.',
+  'campaign.mission.heart-mold.radio.half.speaker': 'Риф',
+  'campaign.mission.heart-mold.radio.half.text':
+    'Половина пути. Котлы перегреваются, сбросы идут один за другим — береги сердце.',
+  'campaign.mission.heart-mold.radio.almost.speaker': 'Риф',
+  'campaign.mission.heart-mold.radio.almost.text':
+    'Осталось немного. Ещё несколько секунд — и код глушения будет у нас.',
+  'campaign.mission.heart-mold.debrief.victoryTitle': 'КОД СОБРАН',
+  'campaign.mission.heart-mold.debrief.victoryText':
+    'Эхо-сердце затихает в руках, и Риф поднимает считыватель: «Есть. Полная частота передатчика. Осталось подать её на реакторный контур — и он замолчит». Но на другом конце станции, в реакторном зале, уже начинают гудеть аварийные сирены.',
+  'campaign.mission.heart-mold.debrief.defeatTitle': 'ОПОКА ЗАПЕЧАТАНА',
+  'campaign.mission.heart-mold.debrief.defeatText':
+    'Тепловой сброс выбивает сердце из рук, и опока смыкается с глухим лязгом. Риф бьёт по считывателю: «Частота потеряна. Остаётся одно — заглушить весь контур вручную. Уходим к реактору».',
+  'campaign.mission.cold-shutdown.title': 'Холодный останов',
+  'campaign.mission.cold-shutdown.premise':
+    '09:20. Восс запустил прямой запуск передатчика. Реакторный контур выходит из-под контроля: ещё немного — и он уйдёт в разгон, открыв шахту под станцией. Последний шанс — собрать управляющие кристаллы из реакторных ящиков и доставить их на синюю базу: семьдесят очков переведут контур в холодный останов.',
+  'campaign.mission.cold-shutdown.goal':
+    'Разбейте реакторные ящики, доставьте управляющие кристаллы на синюю базу и наберите 70 очков за восемь минут. Перегрузки контура бьют каждые двенадцать секунд. Это финальная смена «Вахты».',
+  'campaign.mission.cold-shutdown.opening.0.kicker': 'РЕАКТОРНЫЙ КОНТУР · 09:20',
+  'campaign.mission.cold-shutdown.opening.0.title': 'Холодный останов',
+  'campaign.mission.cold-shutdown.opening.0.text':
+    'Плазменные кольца на короне вращаются всё быстрее. По станции идёт низкий вой сирен, а где-то под полом просыпается шахта. Восса нигде не видно — только его смех в открытом эфире.',
+  'campaign.mission.cold-shutdown.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.cold-shutdown.opening.1.title': '«Заглушить вручную»',
+  'campaign.mission.cold-shutdown.opening.1.text':
+    '«Смена, это Риф. Частота у нас есть, но контур уже не слушается кода. Собирай управляющие кристаллы из ящиков и неси на синюю базу. Семьдесят очков — и реактор уйдёт в холодный останов. Восемь минут. Больше времени у нас нет».',
+  'campaign.mission.cold-shutdown.opening.2.kicker': 'ПОСЛЕДНЯЯ СМЕНА',
+  'campaign.mission.cold-shutdown.opening.2.title': 'Восемь минут до тишины',
+  'campaign.mission.cold-shutdown.opening.2.text':
+    'Большое ядро из центрального ящика даёт 10 очков, малое — 3. Перегрузки бьют по всей арене каждые двенадцать секунд. Приседайте (S / C) и не останавливайтесь: от этого зависит вся станция.',
+  'campaign.mission.cold-shutdown.lesson.base.title': 'СИНИЕ БАЗЫ',
+  'campaign.mission.cold-shutdown.lesson.base.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.base.body':
+    'Спуститесь к ящикам: управляющие кристаллы лежат на террасах и у боковых карманов.',
+  'campaign.mission.cold-shutdown.lesson.crate.title': 'РАЗБИТЬ ЯЩИК',
+  'campaign.mission.cold-shutdown.lesson.crate.keys': 'ЛКМ',
+  'campaign.mission.cold-shutdown.lesson.crate.body':
+    'Разбейте реакторный ящик и подберите управляющий кристалл.',
+  'campaign.mission.cold-shutdown.lesson.deliver.title': 'ДОСТАВКА',
+  'campaign.mission.cold-shutdown.lesson.deliver.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.deliver.body':
+    'Отнесите кристалл на синюю базу: большой даёт 10 очков, малый — 3.',
+  'campaign.mission.cold-shutdown.lesson.overheat.title': 'ФОРСАЖ',
+  'campaign.mission.cold-shutdown.lesson.overheat.keys': 'Z',
+  'campaign.mission.cold-shutdown.lesson.overheat.body':
+    'Перегрузка выбивает из укрытия. Форсаж помогает уйти из-под удара и не выронить кристалл.',
+  'campaign.mission.cold-shutdown.lesson.last-shift.title': 'ПОСЛЕДНИЙ РЫВОК',
+  'campaign.mission.cold-shutdown.lesson.last-shift.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.last-shift.body':
+    'Донесите счёт до семидесяти очков и переведите контур в холодный останов.',
+  'campaign.mission.cold-shutdown.radio.welcome.speaker': 'Риф',
+  'campaign.mission.cold-shutdown.radio.welcome.text':
+    'Смена, это Риф. Последний заход. Разбивай ящики, тащи кристаллы на синюю базу. Семьдесят очков — и реактор уснёт.',
+  'campaign.mission.cold-shutdown.radio.first-core.speaker': 'Риф',
+  'campaign.mission.cold-shutdown.radio.first-core.text':
+    'Первые кристаллы на базе. Контур ещё держится, но с каждой секундой ему всё хуже.',
+  'campaign.mission.cold-shutdown.radio.half.speaker': 'Восс',
+  'campaign.mission.cold-shutdown.radio.half.text':
+    'Восс на связи: «Вы правда думаете, что холодный останов что-то изменит? Оно уже почти проснулось».',
+  'campaign.mission.cold-shutdown.radio.almost.speaker': 'Риф',
+  'campaign.mission.cold-shutdown.radio.almost.text':
+    'Шестьдесят очков! Ещё немного — и контур уйдёт в холодный останов. Не останавливайся!',
+  'campaign.mission.cold-shutdown.debrief.victoryTitle': 'ВАХТА ОКОНЧЕНА',
+  'campaign.mission.cold-shutdown.debrief.victoryText':
+    'Семьдесят очков. Последний кристалл ложится на синюю базу, плазменные кольца на короне замедляются и гаснут. Реакторный контур уходит в холодный останов, и сигнал второго передатчика обрывается на полуслове. В наступившей тишине из-под станции доносится три медленных удара — а затем спокойный голос, не похожий ни на Восса, ни на человека: «Сектор 07, спасибо, что открыли дверь». Риф опускает оружие: «Наша вахта окончена. Но, кажется, чужая только начинается».',
+  'campaign.mission.cold-shutdown.debrief.defeatTitle': 'КОНТУР УШЁЛ В РАЗГОН',
+  'campaign.mission.cold-shutdown.debrief.defeatText':
+    'Перегрузка накрывает корону, и контур срывается в разгон. Реакторный зал заливает белый свет, а под станцией открывается шахта. Восс успевает крикнуть в эфир: «Оно проснулось!» — и связь обрывается. «Вахта» провалена. Но у тебя ещё есть шанс переиграть эту смену.',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -1662,6 +1869,197 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mission.core-echo.debrief.defeatTitle': 'SIGNAL WENT DEEP',
   'campaign.mission.core-echo.debrief.defeatText':
     'The echo core slips from the crown and falls into the shaft. Voss laughs into the channel: “Thanks for the tuning. The transmitter managed on its own.” Reef grits his teeth: “Down. Before it finishes waking up.”',
+  'campaign.mission.foundry-warden.title': 'Furnace Warden',
+  'campaign.mission.foundry-warden.premise':
+    '07:40. Voss had no intention of giving up the foundry. A Warden rises from the molds — an armored golem forged from the same cores you failed to haul away. While it holds the furnace, the second transmitter stays powered. Hold out for five waves and destroy the Warden.',
+  'campaign.mission.foundry-warden.goal':
+    'Hold the foundry for five waves and destroy the Warden on the fifth. Furnace surges hit every sixteen seconds; the squad has one revive.',
+  'campaign.mission.foundry-warden.opening.0.kicker': 'FOUNDRY FLOOR · 07:40',
+  'campaign.mission.foundry-warden.opening.0.title': 'Furnace Warden',
+  'campaign.mission.foundry-warden.opening.0.text':
+  'campaign.mission.foundry-warden.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.foundry-warden.opening.1.title': '“It Holds the Furnace”',
+  'campaign.mission.foundry-warden.opening.1.text':
+    '“Shift, this is Reef. Voss calls it the Warden. As long as that thing holds the furnace, the transmitter beneath the station stays powered. Five waves — and it comes out on the fifth. We have one revive, so don’t waste it.”',
+  'campaign.mission.foundry-warden.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.foundry-warden.opening.2.title': 'Five Waves to the Warden',
+  'campaign.mission.foundry-warden.opening.2.text':
+    'Destroy the Warden on the fifth wave. Its energy aegis absorbs damage — break it and hit the hull. The furnace vents heat every sixteen seconds: crouch (S / C).',
+  'campaign.mission.foundry-warden.lesson.line.title': 'DEFENSE LINE',
+  'campaign.mission.foundry-warden.lesson.line.keys': 'A / D',
+  'campaign.mission.foundry-warden.lesson.line.body': 'Move to the furnace line before the first wave.',
+  'campaign.mission.foundry-warden.lesson.suppress.title': 'SUPPRESSION',
+  'campaign.mission.foundry-warden.lesson.suppress.keys': 'LMB',
+  'campaign.mission.foundry-warden.lesson.suppress.body': 'Meet the first wave with fire.',
+  'campaign.mission.foundry-warden.lesson.overdrive.title': 'OVERDRIVE',
+  'campaign.mission.foundry-warden.lesson.overdrive.keys': 'Z',
+  'campaign.mission.foundry-warden.lesson.overdrive.body':
+    'Overdrive helps you slip out of the Warden’s volley and get back into the fight.',
+  'campaign.mission.foundry-warden.lesson.third-wave.title': 'THIRD WAVE',
+  'campaign.mission.foundry-warden.lesson.third-wave.keys': 'SPACE · S',
+  'campaign.mission.foundry-warden.lesson.third-wave.body':
+  'campaign.mission.foundry-warden.lesson.warden.title': 'THE WARDEN',
+  'campaign.mission.foundry-warden.lesson.warden.keys': 'LMB · Z',
+  'campaign.mission.foundry-warden.lesson.warden.body':
+    'On the fifth wave, break the energy aegis and destroy the Warden.',
+  'campaign.mission.foundry-warden.radio.welcome.speaker': 'Reef',
+  'campaign.mission.foundry-warden.radio.welcome.text':
+  'campaign.mission.foundry-warden.radio.second-wave.speaker': 'Voss',
+  'campaign.mission.foundry-warden.radio.second-wave.text':
+    'Voss on the line: “Still here? The Warden already holds the furnace. As long as it stands, the transmitter will sing.”',
+  'campaign.mission.foundry-warden.radio.third-wave.speaker': 'Reef',
+  'campaign.mission.foundry-warden.radio.third-wave.text':
+    'Third wave. Hold on: two more to go, and then the Warden comes out of the furnaces.',
+  'campaign.mission.foundry-warden.radio.last-wave.speaker': 'Reef',
+  'campaign.mission.foundry-warden.radio.last-wave.text':
+    'The Warden is out! Break its energy aegis and aim for the hull!',
+  'campaign.mission.foundry-warden.debrief.victoryTitle': 'WARDEN FELLED',
+  'campaign.mission.foundry-warden.debrief.victoryText':
+  'campaign.mission.foundry-warden.debrief.defeatTitle': 'THE FURNACE FALLS',
+  'campaign.mission.foundry-warden.debrief.defeatText':
+  'campaign.mission.three-loops.title': 'Three Loops',
+  'campaign.mission.three-loops.premise':
+  'campaign.mission.three-loops.goal':
+    'Capture and hold nodes A, B and C on the reactor crown until the squad’s score reaches 220 points. The loop overloads every thirteen seconds.',
+  'campaign.mission.three-loops.opening.0.kicker': 'REACTOR LOOP · 08:45',
+  'campaign.mission.three-loops.opening.0.title': 'Three Loops',
+  'campaign.mission.three-loops.opening.0.text':
+    'The reactor crown is split into three sectors. A link ring pulses above each — hold all three, and Voss can unlock the shaft beneath the station. The metal underfoot hums louder by the minute.',
+  'campaign.mission.three-loops.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.three-loops.opening.1.title': '“Don’t Let It Close the Circuit”',
+  'campaign.mission.three-loops.opening.1.text':
+    '“Shift, this is Reef. Voss is already reaching for the crown nodes. If he takes all three, the transmitter gets its key. Hold at least two and don’t let the overloads knock you off the crown.”',
+  'campaign.mission.three-loops.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.three-loops.opening.2.title': 'Hold the Coupling',
+  'campaign.mission.three-loops.opening.2.text':
+    'Hold nodes A, B and C. Every controlled node scores; an enemy in the zone stops income. The overload hits the whole arena — crouch (S / C).',
+  'campaign.mission.three-loops.lesson.crown.title': 'THE CROWN',
+  'campaign.mission.three-loops.lesson.crown.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.crown.body':
+    'Move onto the convex crown: nodes A, B and C sit on its sectors.',
+  'campaign.mission.three-loops.lesson.zone.title': 'CAPTURE',
+  'campaign.mission.three-loops.lesson.zone.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.zone.body': 'Stand in the node ring and wait until it turns blue.',
+  'campaign.mission.three-loops.lesson.hold.title': 'HOLD',
+  'campaign.mission.three-loops.lesson.hold.keys': 'A / D',
+  'campaign.mission.three-loops.lesson.hold.body':
+    'Stay in the zone: an enemy nearby stops capture and income.',
+  'campaign.mission.three-loops.lesson.pulse.title': 'IMPULSE',
+  'campaign.mission.three-loops.lesson.pulse.keys': 'Z',
+  'campaign.mission.three-loops.lesson.pulse.body':
+    'The loop overload hits the whole arena. Overdrive helps you dodge the blow and get back into the zone.',
+  'campaign.mission.three-loops.radio.welcome.speaker': 'Reef',
+  'campaign.mission.three-loops.radio.welcome.text':
+    'Shift, this is Reef. The three crown nodes are three locks. Voss is already close, so take the points first.',
+  'campaign.mission.three-loops.radio.first-point.speaker': 'Reef',
+  'campaign.mission.three-loops.radio.first-point.text':
+    'First loop is ours. Hold it and take the rest before Voss reroutes his defense.',
+  'campaign.mission.three-loops.radio.half.speaker': 'Reef',
+  'campaign.mission.three-loops.radio.half.text':
+    'Nearly half. The overloads keep coming — watch the timer and crouch when it hits.',
+  'campaign.mission.three-loops.radio.final.speaker': 'Reef',
+  'campaign.mission.three-loops.radio.final.text':
+  'campaign.mission.three-loops.debrief.victoryTitle': 'CIRCUIT BROKEN',
+  'campaign.mission.three-loops.debrief.victoryText':
+    'The last node glows blue, and the link rings on the crown go dark. The reactor loop shudders but holds. For the first time there is no Voss on the radio, only a level mechanical voice from beneath the station: “Coupling rejected. Proceeding to direct startup.” Reef pales: “It’s learning. We need to get to the center of the loop — now.”',
+  'campaign.mission.three-loops.debrief.defeatTitle': 'CIRCUIT CLOSED',
+  'campaign.mission.three-loops.debrief.defeatText':
+    'The nodes flash red one by one, and somewhere below the floor a shaft opens. Voss laughs over the radio: “Thanks for the help. It’s coming.” Reef pulls you toward the lift: “To the center. While we can still undo this.”',
+  'campaign.mission.heart-mold.title': 'Heart in the Mold',
+  'campaign.mission.heart-mold.premise':
+  'campaign.mission.heart-mold.goal':
+    'Find the ◆ marker, hold the echo heart and cover the carrier. 30 points are needed in five minutes; heat vents strike every eleven seconds.',
+  'campaign.mission.heart-mold.opening.0.kicker': 'FOUNDRY FLOOR · 09:05',
+  'campaign.mission.heart-mold.opening.0.title': 'Heart in the Mold',
+  'campaign.mission.heart-mold.opening.0.text':
+    'At the center of the empty foundry stands the last mold. Inside it a crimson heart pulses slowly — neither metal nor flame, but a knot of signal the Warden guarded to the last.',
+  'campaign.mission.heart-mold.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.heart-mold.opening.1.title': '“Don’t Let It Cool”',
+  'campaign.mission.heart-mold.opening.1.text':
+    '“Shift, this is Reef. That’s the second transmitter’s heart. Hold it — every six seconds it gives up a frequency, and thirty points will let me assemble the jamming code. Just don’t drop it: the mold will pull it to a new spot at once.”',
+  'campaign.mission.heart-mold.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.heart-mold.opening.2.title': 'Thirty Points to Silence',
+  'campaign.mission.heart-mold.opening.2.text':
+    'Every six seconds of holding the heart yields a point. A heat vent hits the whole foundry every eleven seconds — crouch (S / C) to keep hold of the heart.',
+  'campaign.mission.heart-mold.lesson.floor.title': 'THE LAST MOLD',
+  'campaign.mission.heart-mold.lesson.floor.keys': 'A / D',
+  'campaign.mission.heart-mold.lesson.floor.body': 'Move to the last mold at the center of the foundry.',
+  'campaign.mission.heart-mold.lesson.mark.title': 'THE ECHO HEART',
+  'campaign.mission.heart-mold.lesson.mark.keys': 'M · MAP',
+  'campaign.mission.heart-mold.lesson.mark.body': 'Find the ◆ marker and pick up the echo heart.',
+  'campaign.mission.heart-mold.lesson.pulse.title': 'OVERDRIVE',
+  'campaign.mission.heart-mold.lesson.pulse.keys': 'Z',
+  'campaign.mission.heart-mold.lesson.pulse.body':
+    'The heat vent drives you out of cover. Overdrive helps you keep hold of the heart.',
+  'campaign.mission.heart-mold.lesson.hold.title': 'HOLD THE LINE',
+  'campaign.mission.heart-mold.lesson.hold.keys': 'M · MAP',
+  'campaign.mission.heart-mold.lesson.hold.body':
+    'Carry the score to thirty points: every six seconds of holding yields one point.',
+  'campaign.mission.heart-mold.radio.welcome.speaker': 'Reef',
+  'campaign.mission.heart-mold.radio.welcome.text':
+  'campaign.mission.heart-mold.radio.first-pulse.speaker': 'Reef',
+  'campaign.mission.heart-mold.radio.first-pulse.text':
+  'campaign.mission.heart-mold.radio.half.speaker': 'Reef',
+  'campaign.mission.heart-mold.radio.half.text':
+    'Halfway there. The boilers are overheating, and the vents keep coming — protect the heart.',
+  'campaign.mission.heart-mold.radio.almost.speaker': 'Reef',
+  'campaign.mission.heart-mold.radio.almost.text':
+    'Almost there. A few more seconds — and the jamming code is ours.',
+  'campaign.mission.heart-mold.debrief.victoryTitle': 'CODE ASSEMBLED',
+  'campaign.mission.heart-mold.debrief.victoryText':
+    'The echo heart quiets in your hands, and Reef raises the reader: “Got it. The transmitter’s full frequency. Now we feed it into the reactor loop — and it goes silent.” But across the station, in the reactor hall, emergency sirens are already starting to howl.',
+  'campaign.mission.heart-mold.debrief.defeatTitle': 'THE MOLD SEALS',
+  'campaign.mission.heart-mold.debrief.defeatText':
+  'campaign.mission.cold-shutdown.title': 'Cold Shutdown',
+  'campaign.mission.cold-shutdown.premise':
+  'campaign.mission.cold-shutdown.goal':
+    'Break the reactor crates, deliver the control crystals to the blue base and score 70 points in eight minutes. The loop overloads every twelve seconds. This is the final shift of the Watch.',
+  'campaign.mission.cold-shutdown.opening.0.kicker': 'REACTOR LOOP · 09:20',
+  'campaign.mission.cold-shutdown.opening.0.title': 'Cold Shutdown',
+  'campaign.mission.cold-shutdown.opening.0.text':
+    'The plasma rings on the crown spin faster and faster. A low siren wails through the station, and somewhere below the floor the shaft is waking. Voss is nowhere to be seen — only his laugh on the open channel.',
+  'campaign.mission.cold-shutdown.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.cold-shutdown.opening.1.title': '“Shut It Down by Hand”',
+  'campaign.mission.cold-shutdown.opening.1.text':
+    '“Shift, this is Reef. We have the frequency, but the loop won’t listen to code anymore. Gather the control crystals from the crates and carry them to the blue base. Seventy points — and the reactor goes into cold shutdown. Eight minutes. We have no more time than that.”',
+  'campaign.mission.cold-shutdown.opening.2.kicker': 'FINAL SHIFT',
+  'campaign.mission.cold-shutdown.opening.2.title': 'Eight Minutes to Silence',
+  'campaign.mission.cold-shutdown.opening.2.text':
+    'A large core from the central crate is worth 10 points, a small one — 3. Overloads hit the whole arena every twelve seconds. Crouch (S / C) and keep moving: the whole station depends on it.',
+  'campaign.mission.cold-shutdown.lesson.base.title': 'BLUE BASES',
+  'campaign.mission.cold-shutdown.lesson.base.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.base.body':
+    'Move toward the crates: the control crystals sit on the terraces and by the side pockets.',
+  'campaign.mission.cold-shutdown.lesson.crate.title': 'BREAK THE CRATE',
+  'campaign.mission.cold-shutdown.lesson.crate.keys': 'LMB',
+  'campaign.mission.cold-shutdown.lesson.crate.body': 'Break a reactor crate and pick up a control crystal.',
+  'campaign.mission.cold-shutdown.lesson.deliver.title': 'DELIVERY',
+  'campaign.mission.cold-shutdown.lesson.deliver.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.deliver.body':
+    'Carry the crystal to the blue base: a large one is worth 10 points, a small one — 3.',
+  'campaign.mission.cold-shutdown.lesson.overheat.title': 'OVERDRIVE',
+  'campaign.mission.cold-shutdown.lesson.overheat.keys': 'Z',
+  'campaign.mission.cold-shutdown.lesson.overheat.body':
+    'The overload drives you out of cover. Overdrive helps you dodge the blow and keep hold of your crystal.',
+  'campaign.mission.cold-shutdown.lesson.last-shift.title': 'FINAL PUSH',
+  'campaign.mission.cold-shutdown.lesson.last-shift.keys': 'A / D',
+  'campaign.mission.cold-shutdown.lesson.last-shift.body':
+    'Carry the score to seventy points and force the loop into cold shutdown.',
+  'campaign.mission.cold-shutdown.radio.welcome.speaker': 'Reef',
+  'campaign.mission.cold-shutdown.radio.welcome.text':
+    'Shift, this is Reef. Last run. Break the crates and haul the crystals to the blue base. Seventy points — and the reactor goes to sleep.',
+  'campaign.mission.cold-shutdown.radio.first-core.speaker': 'Reef',
+  'campaign.mission.cold-shutdown.radio.first-core.text':
+    'First crystals are at the base. The loop is still holding, but it gets worse every second.',
+  'campaign.mission.cold-shutdown.radio.half.speaker': 'Voss',
+  'campaign.mission.cold-shutdown.radio.half.text':
+    'Voss on the line: “Do you really think cold shutdown will change anything? It’s almost awake.”',
+  'campaign.mission.cold-shutdown.radio.almost.speaker': 'Reef',
+  'campaign.mission.cold-shutdown.radio.almost.text':
+  'campaign.mission.cold-shutdown.debrief.victoryTitle': 'THE WATCH IS OVER',
+  'campaign.mission.cold-shutdown.debrief.victoryText':
+  'campaign.mission.cold-shutdown.debrief.defeatTitle': 'THE LOOP RUNS AWAY',
+  'campaign.mission.cold-shutdown.debrief.defeatText':
 };
 
 /** Both runtime catalogs keyed by supported locale. */

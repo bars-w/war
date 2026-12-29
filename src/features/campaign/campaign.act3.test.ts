@@ -348,7 +348,8 @@ describe('Act II finale and Act III opener (foundry / reactor)', () => {
     const slot = state.P[7];
     if (!slot) throw new Error('missing reactor robot slot');
     configureRobot(slot, state.round);
-    expect(slot.robot).toBe('boss');
+    // Reactor survival at difficulty 2 (>= 2) fields the third boss type, Hydra.
+    expect(slot.robot).toBe('hydra');
 
     // Controlled real simulation: clearing wave one advances the round and awards the wave point.
     const controlled = legacyMatch(loop, 7500);

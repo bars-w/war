@@ -11,9 +11,13 @@ export type CampaignMissionId =
   | 'white-heat'
   | 'reactor-loop'
   | 'casting-cores'
-  | 'core-echo';
+  | 'core-echo'
+  | 'foundry-warden'
+  | 'three-loops'
+  | 'heart-mold'
+  | 'cold-shutdown';
 
-/** Story acts: Act I is the original four shifts, Act II adds ridge/foundry, Act III continues on foundry and the reactor. */
+/** Story acts: Act I is the original four shifts, Act II adds ridge/foundry, Act III ends in the reactor's cold shutdown. */
 export type CampaignAct = 1 | 2 | 3;
 
 export interface CampaignProgress {

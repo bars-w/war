@@ -319,6 +319,33 @@ describe('i18n catalog integrity', () => {
       'campaign.mission.core-echo.lesson.echo.title',
       'campaign.mission.core-echo.radio.pressure.text',
       'campaign.mission.core-echo.debrief.defeatText',
+      'campaign.mission.foundry-warden.title',
+      'campaign.mission.foundry-warden.premise',
+      'campaign.mission.foundry-warden.goal',
+      'campaign.mission.foundry-warden.opening.1.title',
+      'campaign.mission.foundry-warden.lesson.warden.body',
+      'campaign.mission.foundry-warden.radio.last-wave.text',
+      'campaign.mission.foundry-warden.debrief.victoryTitle',
+      'campaign.mission.three-loops.title',
+      'campaign.mission.three-loops.premise',
+      'campaign.mission.three-loops.goal',
+      'campaign.mission.three-loops.lesson.zone.title',
+      'campaign.mission.three-loops.radio.first-point.text',
+      'campaign.mission.three-loops.debrief.victoryText',
+      'campaign.mission.heart-mold.title',
+      'campaign.mission.heart-mold.premise',
+      'campaign.mission.heart-mold.opening.1.title',
+      'campaign.mission.heart-mold.lesson.mark.body',
+      'campaign.mission.heart-mold.radio.almost.text',
+      'campaign.mission.heart-mold.debrief.defeatTitle',
+      'campaign.mission.cold-shutdown.title',
+      'campaign.mission.cold-shutdown.premise',
+      'campaign.mission.cold-shutdown.goal',
+      'campaign.mission.cold-shutdown.lesson.last-shift.body',
+      'campaign.mission.cold-shutdown.radio.half.text',
+      'campaign.mission.cold-shutdown.debrief.victoryTitle',
+      'campaign.mission.cold-shutdown.debrief.victoryText',
+      'campaign.mission.cold-shutdown.debrief.defeatTitle',
       'campaign.archive.title',
       'meta.tab.armory',
       'meta.store.tryOn',
@@ -344,6 +371,10 @@ describe('i18n catalog integrity', () => {
     expect(ALL_EN['campaign.mission.reactor-loop.title']).toBe('Reactor Loop');
     expect(ALL_EN['campaign.mission.casting-cores.title']).toBe('Casting Cores');
     expect(ALL_EN['campaign.mission.core-echo.title']).toBe('Core Echo');
+    expect(ALL_EN['campaign.mission.foundry-warden.title']).toBe('Furnace Warden');
+    expect(ALL_EN['campaign.mission.three-loops.title']).toBe('Three Loops');
+    expect(ALL_EN['campaign.mission.heart-mold.title']).toBe('Heart in the Mold');
+    expect(ALL_EN['campaign.mission.cold-shutdown.title']).toBe('Cold Shutdown');
     expect(ALL_EN['meta.tab.armory']).toBe('Armory');
     expect(ALL_EN['reports.outcome.victory']).toBe('Victory');
     expect(ALL_EN['loading.failed']).toBe('Loading failed. Check your connection.');

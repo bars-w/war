@@ -27,6 +27,10 @@ const RU_TEXT_HASHES: Readonly<Record<CampaignMissionId, string>> = {
   'reactor-loop': '184d3dd157ff0e254de86b00276746932440979b879cbe2a36d6dd5a8fef1478',
   'casting-cores': 'bad7707b68ad4fb22924bfa0af76a0bc1e2df963178c2841d0042922a52491e9',
   'core-echo': 'dcb5e48fa0c62966ecc3350f65c9cba33d2db7e6f6e490b5d09adf3313f3182f',
+  'foundry-warden': '699238b945aa076d2c03af42e5cafa9def101e93240f85134935ff8c0c76a30d',
+  'three-loops': 'b7edcd0eccadaf424e24eb9540067a977eb8aa1d2be396e306e1be8b99250223',
+  'heart-mold': 'e88ff7fafe6264333d2bb6ebc1d3f491e2e4b59f3034a2886c906c6fbd0b1b7c',
+  'cold-shutdown': '868e89b808705afcb5445f065dd09726f1b9c77c748847a3aa32138c84f9cfe0',
 };
 
 function textOf(mission: CampaignMission) {
@@ -74,7 +78,7 @@ afterEach(() => {
 
 describe('campaign localization', () => {
   it('keeps canonical CAMPAIGN_MISSIONS Russian text and structure identical to the pre-i18n snapshot', () => {
-    expect(CAMPAIGN_MISSIONS).toHaveLength(10);
+    expect(CAMPAIGN_MISSIONS).toHaveLength(14);
     expect(campaignOrder).toEqual([
       'first-watch',
       'breach',
@@ -86,8 +90,14 @@ describe('campaign localization', () => {
       'reactor-loop',
       'casting-cores',
       'core-echo',
+      'foundry-warden',
+      'three-loops',
+      'heart-mold',
+      'cold-shutdown',
     ]);
-    expect(CAMPAIGN_MISSIONS.map((mission) => mission.act)).toEqual([1, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    expect(CAMPAIGN_MISSIONS.map((mission) => mission.act)).toEqual([
+      1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3,
+    ]);
     for (const mission of CAMPAIGN_MISSIONS) {
       const hash = createHash('sha256')
         .update(JSON.stringify(textOf(mission)))
@@ -127,16 +137,32 @@ describe('campaign localization', () => {
     expect(CAMPAIGN_MISSIONS[9]?.act).toBe(3);
     expect(CAMPAIGN_MISSIONS[9]?.levelId).toBe('reactor');
     expect(CAMPAIGN_MISSIONS[9]?.goal).toContain('32 очка');
+    expect(CAMPAIGN_MISSIONS[10]?.title).toBe('Страж горна');
+    expect(CAMPAIGN_MISSIONS[10]?.act).toBe(3);
+    expect(CAMPAIGN_MISSIONS[10]?.levelId).toBe('foundry');
+    expect(CAMPAIGN_MISSIONS[10]?.goal).toContain('Стража');
+    expect(CAMPAIGN_MISSIONS[11]?.title).toBe('Три контура');
+    expect(CAMPAIGN_MISSIONS[11]?.act).toBe(3);
+    expect(CAMPAIGN_MISSIONS[11]?.levelId).toBe('reactor');
+    expect(CAMPAIGN_MISSIONS[11]?.goal).toContain('220 очков');
+    expect(CAMPAIGN_MISSIONS[12]?.title).toBe('Сердце в форме');
+    expect(CAMPAIGN_MISSIONS[12]?.act).toBe(3);
+    expect(CAMPAIGN_MISSIONS[12]?.levelId).toBe('foundry');
+    expect(CAMPAIGN_MISSIONS[12]?.goal).toContain('30 очков');
+    expect(CAMPAIGN_MISSIONS[13]?.title).toBe('Холодный останов');
+    expect(CAMPAIGN_MISSIONS[13]?.act).toBe(3);
+    expect(CAMPAIGN_MISSIONS[13]?.levelId).toBe('reactor');
+    expect(CAMPAIGN_MISSIONS[13]?.goal).toContain('70 очков');
     // The canonical export stays Russian even when another locale is active.
     setLocale('en');
     expect(CAMPAIGN_MISSIONS[0]?.title).toBe('Первая смена');
-    expect(campaignProgressLabel({ version: 1, completed: [], seen: [] })).toBe('ACT I · Shift 01 / 10');
+    expect(campaignProgressLabel({ version: 1, completed: [], seen: [] })).toBe('ACT I · Shift 01 / 14');
   });
 
   it('exposes complete English missions with identical mechanics, ids, conditions and scene metadata', () => {
     const ru = localizedCampaignMissions('ru');
     const en = localizedCampaignMissions('en');
-    expect(en).toHaveLength(10);
+    expect(en).toHaveLength(14);
     expect(en.map((mission) => mission.id)).toEqual(ru.map((mission) => mission.id));
     for (let index = 0; index < ru.length; index += 1) {
       const ruMission = ru[index];
@@ -201,6 +227,30 @@ describe('campaign localization', () => {
     expect(en[9]?.title).toBe('Core Echo');
     expect(en[9]?.lessons.map((lesson) => lesson.id)).toEqual(['crown', 'echo', 'pulse', 'hold']);
     expect(en[9]?.debrief.victoryTitle).toBe('SILENCE ON AIR');
+    expect(en[10]?.title).toBe('Furnace Warden');
+    expect(en[10]?.lessons.map((lesson) => lesson.id)).toEqual([
+      'line',
+      'suppress',
+      'overdrive',
+      'third-wave',
+      'warden',
+    ]);
+    expect(en[10]?.debrief.victoryTitle).toBe('WARDEN FELLED');
+    expect(en[11]?.title).toBe('Three Loops');
+    expect(en[11]?.lessons.map((lesson) => lesson.id)).toEqual(['crown', 'zone', 'hold', 'pulse']);
+    expect(en[11]?.debrief.victoryTitle).toBe('CIRCUIT BROKEN');
+    expect(en[12]?.title).toBe('Heart in the Mold');
+    expect(en[12]?.lessons.map((lesson) => lesson.id)).toEqual(['floor', 'mark', 'pulse', 'hold']);
+    expect(en[12]?.debrief.victoryTitle).toBe('CODE ASSEMBLED');
+    expect(en[13]?.title).toBe('Cold Shutdown');
+    expect(en[13]?.lessons.map((lesson) => lesson.id)).toEqual([
+      'base',
+      'crate',
+      'deliver',
+      'overheat',
+      'last-shift',
+    ]);
+    expect(en[13]?.debrief.victoryTitle).toBe('THE WATCH IS OVER');
   });
 
   it('resolves localized missions by id and follows the active locale', () => {
@@ -214,6 +264,10 @@ describe('campaign localization', () => {
     expect(requireCampaignMission('reactor-loop', 'ru').title).toBe('Реакторный контур');
     expect(requireCampaignMission('casting-cores', 'en').title).toBe('Casting Cores');
     expect(requireCampaignMission('core-echo', 'ru').title).toBe('Эхо ядра');
+    expect(requireCampaignMission('foundry-warden', 'en').title).toBe('Furnace Warden');
+    expect(requireCampaignMission('three-loops', 'ru').title).toBe('Три контура');
+    expect(requireCampaignMission('heart-mold', 'en').title).toBe('Heart in the Mold');
+    expect(requireCampaignMission('cold-shutdown', 'ru').title).toBe('Холодный останов');
     expect(getCampaignMission('unknown')).toBeUndefined();
 
     setLocale('en-US');
@@ -226,6 +280,10 @@ describe('campaign localization', () => {
     expect(requireCampaignMission('reactor-loop').goal).toContain('one revive');
     expect(requireCampaignMission('casting-cores').goal).toContain('45 points');
     expect(requireCampaignMission('core-echo').goal).toContain('32 points');
+    expect(requireCampaignMission('foundry-warden').goal).toContain('Warden');
+    expect(requireCampaignMission('three-loops').goal).toContain('220 points');
+    expect(requireCampaignMission('heart-mold').goal).toContain('30 points');
+    expect(requireCampaignMission('cold-shutdown').goal).toContain('70 points');
     expect(nextCampaignMission({ version: 1, completed: ['first-watch', 'breach'], seen: [] })?.title).toBe(
       'Colossus',
     );
@@ -238,8 +296,8 @@ describe('campaign localization', () => {
 
   it('localizes campaign progress labels, completion and next-mission accessors', () => {
     const empty = { version: 1 as const, completed: [] as CampaignMissionId[], seen: [] as string[] };
-    expect(campaignProgressLabel(empty, 'ru')).toBe('Акт I · Смена 01 / 10');
-    expect(campaignProgressLabel(empty, 'en')).toBe('ACT I · Shift 01 / 10');
+    expect(campaignProgressLabel(empty, 'ru')).toBe('Акт I · Смена 01 / 14');
+    expect(campaignProgressLabel(empty, 'en')).toBe('ACT I · Shift 01 / 14');
     const done = {
       version: 1 as const,
       completed: [
@@ -253,6 +311,10 @@ describe('campaign localization', () => {
         'reactor-loop',
         'casting-cores',
         'core-echo',
+        'foundry-warden',
+        'three-loops',
+        'heart-mold',
+        'cold-shutdown',
       ] as CampaignMissionId[],
       seen: [] as string[],
     };
@@ -270,46 +332,78 @@ describe('campaign localization', () => {
     expect(campaignComplete(actOneDone)).toBe(false);
     expect(nextCampaignMission(actOneDone, 'ru')?.id).toBe('iron-tide');
     expect(nextCampaignMission(actOneDone, 'en')?.title).toBe('Iron Tide');
-    expect(campaignProgressLabel(actOneDone, 'ru')).toBe('Акт II · Смена 05 / 10');
-    expect(campaignProgressLabel(actOneDone, 'en')).toBe('ACT II · Shift 05 / 10');
+    expect(campaignProgressLabel(actOneDone, 'ru')).toBe('Акт II · Смена 05 / 14');
+    expect(campaignProgressLabel(actOneDone, 'en')).toBe('ACT II · Shift 05 / 14');
     const midActTwo = {
       ...actOneDone,
       completed: [...actOneDone.completed, 'iron-tide' as CampaignMissionId],
     };
     expect(nextCampaignMission(midActTwo, 'en')?.title).toBe('Broken Signal');
-    expect(campaignProgressLabel(midActTwo, 'en')).toBe('ACT II · Shift 06 / 10');
+    expect(campaignProgressLabel(midActTwo, 'en')).toBe('ACT II · Shift 06 / 14');
     const actTwoDone = {
       ...actOneDone,
       completed: [...midActTwo.completed, 'broken-signal' as CampaignMissionId],
     };
     expect(nextCampaignMission(actTwoDone, 'ru')?.id).toBe('white-heat');
     expect(nextCampaignMission(actTwoDone, 'en')?.title).toBe('White Heat');
-    expect(campaignProgressLabel(actTwoDone, 'ru')).toBe('Акт II · Смена 07 / 10');
-    expect(campaignProgressLabel(actTwoDone, 'en')).toBe('ACT II · Shift 07 / 10');
+    expect(campaignProgressLabel(actTwoDone, 'ru')).toBe('Акт II · Смена 07 / 14');
+    expect(campaignProgressLabel(actTwoDone, 'en')).toBe('ACT II · Shift 07 / 14');
     const actTwoFinaleDone = {
       ...actTwoDone,
       completed: [...actTwoDone.completed, 'white-heat' as CampaignMissionId],
     };
     expect(nextCampaignMission(actTwoFinaleDone, 'ru')?.id).toBe('reactor-loop');
     expect(nextCampaignMission(actTwoFinaleDone, 'en')?.title).toBe('Reactor Loop');
-    expect(campaignProgressLabel(actTwoFinaleDone, 'ru')).toBe('Акт III · Смена 08 / 10');
-    expect(campaignProgressLabel(actTwoFinaleDone, 'en')).toBe('ACT III · Shift 08 / 10');
+    expect(campaignProgressLabel(actTwoFinaleDone, 'ru')).toBe('Акт III · Смена 08 / 14');
+    expect(campaignProgressLabel(actTwoFinaleDone, 'en')).toBe('ACT III · Shift 08 / 14');
     const reactorDone = {
       ...actTwoFinaleDone,
       completed: [...actTwoFinaleDone.completed, 'reactor-loop' as CampaignMissionId],
     };
     expect(nextCampaignMission(reactorDone, 'ru')?.id).toBe('casting-cores');
     expect(nextCampaignMission(reactorDone, 'en')?.title).toBe('Casting Cores');
-    expect(campaignProgressLabel(reactorDone, 'ru')).toBe('Акт III · Смена 09 / 10');
-    expect(campaignProgressLabel(reactorDone, 'en')).toBe('ACT III · Shift 09 / 10');
+    expect(campaignProgressLabel(reactorDone, 'ru')).toBe('Акт III · Смена 09 / 14');
+    expect(campaignProgressLabel(reactorDone, 'en')).toBe('ACT III · Shift 09 / 14');
     const castingDone = {
       ...reactorDone,
       completed: [...reactorDone.completed, 'casting-cores' as CampaignMissionId],
     };
     expect(nextCampaignMission(castingDone, 'ru')?.id).toBe('core-echo');
     expect(nextCampaignMission(castingDone, 'en')?.title).toBe('Core Echo');
-    expect(campaignProgressLabel(castingDone, 'ru')).toBe('Акт III · Смена 10 / 10');
-    expect(campaignProgressLabel(castingDone, 'en')).toBe('ACT III · Shift 10 / 10');
+    expect(campaignProgressLabel(castingDone, 'ru')).toBe('Акт III · Смена 10 / 14');
+    expect(campaignProgressLabel(castingDone, 'en')).toBe('ACT III · Shift 10 / 14');
+    const echoDone = {
+      ...castingDone,
+      completed: [...castingDone.completed, 'core-echo' as CampaignMissionId],
+    };
+    expect(nextCampaignMission(echoDone, 'ru')?.id).toBe('foundry-warden');
+    expect(nextCampaignMission(echoDone, 'en')?.title).toBe('Furnace Warden');
+    expect(campaignProgressLabel(echoDone, 'ru')).toBe('Акт III · Смена 11 / 14');
+    expect(campaignProgressLabel(echoDone, 'en')).toBe('ACT III · Shift 11 / 14');
+    const wardenDone = {
+      ...echoDone,
+      completed: [...echoDone.completed, 'foundry-warden' as CampaignMissionId],
+    };
+    expect(nextCampaignMission(wardenDone, 'ru')?.id).toBe('three-loops');
+    expect(nextCampaignMission(wardenDone, 'en')?.title).toBe('Three Loops');
+    expect(campaignProgressLabel(wardenDone, 'ru')).toBe('Акт III · Смена 12 / 14');
+    expect(campaignProgressLabel(wardenDone, 'en')).toBe('ACT III · Shift 12 / 14');
+    const loopsDone = {
+      ...wardenDone,
+      completed: [...wardenDone.completed, 'three-loops' as CampaignMissionId],
+    };
+    expect(nextCampaignMission(loopsDone, 'ru')?.id).toBe('heart-mold');
+    expect(nextCampaignMission(loopsDone, 'en')?.title).toBe('Heart in the Mold');
+    expect(campaignProgressLabel(loopsDone, 'ru')).toBe('Акт III · Смена 13 / 14');
+    expect(campaignProgressLabel(loopsDone, 'en')).toBe('ACT III · Shift 13 / 14');
+    const moldDone = {
+      ...loopsDone,
+      completed: [...loopsDone.completed, 'heart-mold' as CampaignMissionId],
+    };
+    expect(nextCampaignMission(moldDone, 'ru')?.id).toBe('cold-shutdown');
+    expect(nextCampaignMission(moldDone, 'en')?.title).toBe('Cold Shutdown');
+    expect(campaignProgressLabel(moldDone, 'ru')).toBe('Акт III · Смена 14 / 14');
+    expect(campaignProgressLabel(moldDone, 'en')).toBe('ACT III · Shift 14 / 14');
 
     setLocale('en');
     const active = {
@@ -319,7 +413,7 @@ describe('campaign localization', () => {
     };
     expect(nextCampaignMission(active)?.index).toBe(2);
     expect(nextCampaignMission(active)?.title).toBe('The Breach');
-    expect(campaignProgressLabel(active)).toBe('ACT I · Shift 02 / 10');
+    expect(campaignProgressLabel(active)).toBe('ACT I · Shift 02 / 14');
   });
 
   it('delivers English mission title, goal, lessons and radio in CampaignDirector feedback', () => {
