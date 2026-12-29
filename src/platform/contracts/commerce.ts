@@ -90,4 +90,13 @@ export interface PurchasesPort {
   restore(): Promise<readonly PurchaseGrant[]>;
   /** Only for platforms where the game consumes a granted consumable. */
   consume(grant: PurchaseGrant): Promise<ConsumeStatus>;
+  /**
+   * Optional transaction ids whose grants are revoked according to the latest
+   * authenticated platform reconciliation snapshot (for example VK server
+   * inventory orders with status `refunded`). The list is replaced on each
+   * successful reconciliation and is not cumulative. Adapters without
+   * server-confirmed refunds omit this method, so existing platforms keep
+   * their behaviour unchanged.
+   */
+  revocations?(): readonly string[];
 }

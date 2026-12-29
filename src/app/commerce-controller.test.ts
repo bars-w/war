@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CareerStore } from '../features/career/career.store';
 import type { CareerStorage } from '../features/career/career.store';
 import type { CommerceGrantMap } from '../features/monetization/commerce-config';
+import type { ProductDefinition } from '../features/monetization/entitlements';
 import type {
   AdCapabilities,
   AdOutcome,
@@ -16,6 +17,7 @@ import type {
   StoreProduct,
 } from '../platform/contracts/commerce';
 import { CommerceController, DEFAULT_INTERSTITIAL_COOLDOWN_MS } from './commerce-controller';
+import { resetLocale, setLocale } from '../i18n';
 
 const NOW = Date.UTC(2026, 11, 28, 12, 0, 0);
 const grantMap: CommerceGrantMap = {
@@ -60,10 +62,12 @@ class FakePurchases implements PurchasesPort {
     Promise.resolve({ status: 'failed', errorCode: 'unconfigured' });
   restoreImpl: () => Promise<readonly PurchaseGrant[]> = () => Promise.resolve([]);
   consumeImpl: (grant: PurchaseGrant) => Promise<ConsumeStatus> = () => Promise.resolve('consumed');
+  revocationsImpl: () => readonly string[] = () => [];
   readonly listCalls: number[] = [];
   readonly purchaseCalls: string[] = [];
   readonly restoreCalls: number[] = [];
   readonly consumeCalls: PurchaseGrant[] = [];
+  revocationsCalls = 0;
 
   capabilities(): PurchaseCapabilities {
     return this.caps;
@@ -83,6 +87,10 @@ class FakePurchases implements PurchasesPort {
   consume(grant: PurchaseGrant): Promise<ConsumeStatus> {
     this.consumeCalls.push(grant);
     return this.consumeImpl(grant);
+  }
+  revocations(): readonly string[] {
+    this.revocationsCalls += 1;
+    return this.revocationsImpl();
   }
 }
 
@@ -982,5 +990,273 @@ describe('CommerceController natural-break interstitial', () => {
     expect(ads.interstitialCalls).toHaveLength(1);
     expect(controller.view().rewarded).toMatchObject({ busy: false, canWatch: true });
     expect(controller.view().notice).toEqual({ tone: 'success', message: 'Награда +15 ◆ начислена.' });
+  });
+});
+
+describe('CommerceController refund reconciliation', () => {
+  const pack100: ProductDefinition = {
+    id: 'vk_credits_100',
+    kind: 'consumable',
+    currency: 'premium',
+    amount: 100,
+  };
+  const magma: ProductDefinition = {
+    id: 'paint_magma',
+    kind: 'permanent',
+    entitlementId: 'paint:magma',
+  };
+  const polarNight: ProductDefinition = {
+    id: 'paint_polar_night',
+    kind: 'permanent',
+    entitlementId: 'paint:polar_night',
+  };
+
+  it('revokes a refunded entitlement, unequips its paint and emits a refresh; a repeated restore is idempotent', async () => {
+    const { controller, career, purchases } = setup();
+    career.applyCommerceGrant(polarNight, 'vk-order-101');
+    expect(career.shopItem(10)).toBe(true);
+    expect(career.view.owned).toContain(10);
+    expect(career.view.equipped).toEqual([10]);
+    purchases.revocationsImpl = () => ['vk-order-101'];
+    const revokeSpy = vi.spyOn(career, 'applyCommerceRevoke');
+    let changes = 0;
+    controller.subscribe(() => {
+      changes += 1;
+    });
+
+    await controller.start();
+    await flush();
+    expect(revokeSpy).toHaveBeenCalledTimes(1);
+    expect(career.view.owned).not.toContain(10);
+    expect(career.view.equipped).not.toContain(10);
+    expect(career.view.commerce?.ownedEntitlements).toEqual([]);
+    expect(career.view.commerce?.transactions).toEqual([
+      {
+        transactionId: 'vk-order-101',
+        productId: 'paint_polar_night',
+        status: 'refunded',
+        grant: { kind: 'entitlement', entitlementId: 'paint:polar_night' },
+      },
+    ]);
+    expect(controller.view().notice).toEqual({
+      tone: 'info',
+      message: 'Возврат покупок учтён: 1.',
+    });
+    expect(changes).toBeGreaterThan(0);
+
+    controller.open();
+    await flush();
+    expect(revokeSpy).toHaveBeenCalledTimes(2);
+    expect(career.view.owned).not.toContain(10);
+    expect(career.view.equipped).not.toContain(10);
+    expect(career.view.commerce?.transactions).toHaveLength(1);
+    expect(career.view.commerce?.transactions[0]?.status).toBe('refunded');
+    revokeSpy.mockRestore();
+  });
+
+  it('revokes a refunded premium grant, reduces the wallet and records debt when crystals were spent, without double debit', async () => {
+    const { controller, career, purchases, storage } = setup();
+    career.applyCommerceGrant(pack100, 'vk-order-201');
+    // Spend 50 crystals on Quartz: 50 remain, then the refund of +100 creates debt 50.
+    expect(career.shopItem(12)).toBe(true);
+    expect(career.view.meta.crystals).toBe(50);
+    purchases.revocationsImpl = () => ['vk-order-201'];
+
+    await controller.start();
+    await flush();
+    expect(career.view.meta.crystals).toBe(0);
+    expect(career.view.commerce?.accounts.premium).toEqual({ balance: 0, debt: 50 });
+    expect(career.view.commerce?.transactions).toEqual([
+      {
+        transactionId: 'vk-order-201',
+        productId: 'vk_credits_100',
+        status: 'refunded',
+        grant: { kind: 'consumable', currency: 'premium', amount: 100 },
+      },
+    ]);
+    expect(controller.view().balance).toBe(0);
+    expect(controller.view().notice).toEqual({
+      tone: 'info',
+      message: 'Возврат покупок учтён: 1.',
+    });
+    // Debt blocks further crystal spending until a new confirmed grant covers it.
+    expect(career.shopItem(13)).toBe(false);
+
+    controller.open();
+    await flush();
+    expect(career.view.meta.crystals).toBe(0);
+    expect(career.view.commerce?.accounts.premium).toEqual({ balance: 0, debt: 50 });
+    expect(career.view.commerce?.transactions).toHaveLength(1);
+
+    const reloaded = new CareerStore(storage, { now: () => NOW });
+    expect(reloaded.view.meta.crystals).toBe(0);
+    expect(reloaded.view.commerce?.accounts.premium).toEqual({ balance: 0, debt: 50 });
+  });
+
+  it('applies active grants and several refunds together, ignores unknown ids and shows a combined notice', async () => {
+    const { controller, career, purchases } = setup();
+    career.applyCommerceGrant(pack100, 'vk-order-301');
+    career.applyCommerceGrant(magma, 'vk-order-303');
+    purchases.restoreImpl = () =>
+      Promise.resolve([
+        {
+          kind: 'consumable',
+          productId: 'crystals_80',
+          currency: 'premium',
+          amount: 80,
+          transactionId: 'vk-order-302',
+        },
+        {
+          kind: 'entitlement',
+          productId: 'paint_polar_night',
+          entitlementId: 'paint:polar_night',
+          transactionId: 'vk-order-304',
+        },
+      ]);
+    purchases.revocationsImpl = () => ['vk-order-303', 'vk-order-303', 'vk-order-301', 'vk-order-999'];
+
+    await controller.start();
+    await flush();
+    // 100 (refunded grant) + 80 (active grant) - 100 (refund) = 80.
+    expect(career.view.meta.crystals).toBe(80);
+    expect(career.view.owned).toContain(10);
+    expect(career.view.owned).not.toContain(11);
+    expect(career.view.commerce?.ownedEntitlements).toEqual(['paint:polar_night']);
+    expect(career.view.commerce?.transactions.map((tx) => [tx.transactionId, tx.status])).toEqual([
+      ['vk-order-301', 'refunded'],
+      ['vk-order-303', 'refunded'],
+      ['vk-order-302', 'applied'],
+      ['vk-order-304', 'applied'],
+    ]);
+    expect(controller.view().notice).toEqual({
+      tone: 'success',
+      message: 'Восстановлено покупок: 2, возвратов учтено: 2.',
+    });
+    expect(controller.view().balance).toBe(80);
+    expect(controller.view().products.find((item) => item.id === 'paint_polar_night')?.owned).toBe(true);
+
+    controller.open();
+    await flush();
+    expect(career.view.meta.crystals).toBe(80);
+    expect(career.view.owned).toContain(10);
+    expect(career.view.owned).not.toContain(11);
+    expect(career.view.commerce?.transactions.filter((tx) => tx.status === 'refunded')).toHaveLength(2);
+  });
+
+  it('does not count a refund when storage is unavailable, reports it and retries on the next restore', async () => {
+    const { controller, career, purchases } = setup();
+    career.applyCommerceGrant(pack100, 'vk-order-401');
+    purchases.revocationsImpl = () => ['vk-order-401'];
+    const originalRevoke = career.applyCommerceRevoke.bind(career);
+    let failFirst = true;
+    const revokeSpy = vi.spyOn(career, 'applyCommerceRevoke').mockImplementation((transactionId: string) => {
+      if (failFirst) {
+        failFirst = false;
+        return { applied: false, reason: 'storage_unavailable', persisted: false };
+      }
+      return originalRevoke(transactionId);
+    });
+
+    await controller.start();
+    await flush();
+    expect(revokeSpy).toHaveBeenCalledTimes(1);
+    expect(career.view.meta.crystals).toBe(100);
+    expect(career.view.commerce?.transactions[0]?.status).toBe('applied');
+    expect(controller.view().notice).toEqual({
+      tone: 'error',
+      message:
+        'Возврат покупок подтверждён, но профиль сейчас нельзя сохранить. Возврат применится при следующем открытии магазина.',
+    });
+    expect(controller.view().balance).toBe(100);
+
+    // The adapter snapshot still contains the refund, so open() retries it.
+    controller.open();
+    await flush();
+    expect(revokeSpy).toHaveBeenCalledTimes(2);
+    expect(career.view.meta.crystals).toBe(0);
+    expect(career.view.commerce?.transactions[0]?.status).toBe('refunded');
+    expect(controller.view().notice).toEqual({
+      tone: 'info',
+      message: 'Возврат покупок учтён: 1.',
+    });
+    expect(controller.view().balance).toBe(0);
+    revokeSpy.mockRestore();
+  });
+
+  it('keeps refund reconciliation optional on failed restores and isolates a throwing revocations accessor', async () => {
+    const { controller, career, purchases } = setup();
+    purchases.restoreImpl = () => Promise.reject(new Error('inventory unavailable'));
+    purchases.revocationsImpl = () => {
+      throw new Error('revocations must not be read after failed restore');
+    };
+    await controller.start();
+    await flush();
+    expect(purchases.revocationsCalls).toBe(0);
+    expect(controller.view().notice).toEqual({
+      tone: 'error',
+      message: 'Не удалось проверить ранее оформленные покупки. Попробуйте открыть магазин ещё раз.',
+    });
+    expect(career.view.commerce).toBeUndefined();
+
+    // A successful restore with a broken optional accessor still credits grants.
+    purchases.restoreImpl = () =>
+      Promise.resolve([
+        {
+          kind: 'consumable',
+          productId: 'crystals_80',
+          currency: 'premium',
+          amount: 80,
+          transactionId: 'vk-order-501',
+        },
+      ]);
+    purchases.revocationsImpl = () => {
+      throw new Error('adapter bug');
+    };
+    controller.open();
+    await flush();
+    expect(career.view.meta.crystals).toBe(80);
+    expect(controller.view().notice).toEqual({
+      tone: 'success',
+      message: 'Восстановлено покупок: 1.',
+    });
+  });
+
+  it('localizes refund and combined restore notices in English', async () => {
+    setLocale('en');
+    try {
+      const first = setup();
+      first.career.applyCommerceGrant(pack100, 'vk-order-601');
+      first.purchases.revocationsImpl = () => ['vk-order-601'];
+      await first.controller.start();
+      await flush();
+      expect(first.controller.view().notice).toEqual({
+        tone: 'info',
+        message: 'Refunds applied: 1.',
+      });
+      expect(first.career.view.meta.crystals).toBe(0);
+
+      const second = setup();
+      second.career.applyCommerceGrant(pack100, 'vk-order-602');
+      second.purchases.restoreImpl = () =>
+        Promise.resolve([
+          {
+            kind: 'consumable',
+            productId: 'crystals_80',
+            currency: 'premium',
+            amount: 80,
+            transactionId: 'vk-order-603',
+          },
+        ]);
+      second.purchases.revocationsImpl = () => ['vk-order-602'];
+      await second.controller.start();
+      await flush();
+      expect(second.controller.view().notice).toEqual({
+        tone: 'success',
+        message: 'Restored purchases: 1; refunds applied: 1.',
+      });
+      expect(second.career.view.meta.crystals).toBe(80);
+    } finally {
+      resetLocale();
+    }
   });
 });

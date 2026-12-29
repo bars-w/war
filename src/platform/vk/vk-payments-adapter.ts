@@ -18,6 +18,12 @@
  *   entitlements / currency credits from the authenticated inventory. Refunds,
  *   duplicates and unknown/mismatched grants are skipped. It never opens an
  *   order box.
+ * - `revocations()` exposes the latest authenticated inventory snapshot's
+ *   `refunded` order transaction ids (`vk-order-<orderId>`) so the commerce
+ *   controller can reconcile previously granted local purchases through the
+ *   durable ledger. The snapshot is replaced after every valid inventory read
+ *   (restore or purchase polling); failed/401/malformed reads never invent or
+ *   clear revocations, and client order-box responses never populate it.
  * - `consume()` is always `not_applicable` (server ledger owns currency; there
  *   is no client-side consume).
  * - Session tokens come from the injected `api.getAccessToken` provider and
@@ -508,6 +514,7 @@ export class VkPaymentsAdapter implements PurchasesPort {
   private catalogLoaded = false;
   private products: readonly StoreProduct[] = [];
   private grants: ReadonlyMap<string, VkPaymentsGrant> = new Map();
+  private revokedTransactions: readonly string[] = Object.freeze([]);
   private purchaseInFlight = false;
 
   constructor(options: VkPaymentsAdapterOptions = {}) {
@@ -651,7 +658,18 @@ export class VkPaymentsAdapter implements PurchasesPort {
     if (this.disposed || response.kind !== 'ok') return [];
     const inventory = parseInventory(response.value);
     if (inventory === null) return [];
+    this.applyInventoryRevocations(inventory);
     return this.buildRestoreGrants(inventory);
+  }
+
+  /**
+   * Transaction ids of live orders whose last successfully read authenticated
+   * inventory status is `refunded` (`vk-order-<canonicalOrderId>`). Returns a
+   * defensive copy; an empty list means no confirmed refunds in the latest
+   * snapshot (or no successful inventory read yet).
+   */
+  revocations(): readonly string[] {
+    return [...this.revokedTransactions];
   }
 
   /** VK currency is granted by the server ledger; the client never consumes. */
@@ -667,6 +685,7 @@ export class VkPaymentsAdapter implements PurchasesPort {
     this.catalogLoaded = false;
     this.products = [];
     this.grants = new Map();
+    this.revokedTransactions = Object.freeze([]);
     const pending = [...this.cancelers];
     this.cancelers.clear();
     for (const cancel of pending) {
@@ -788,6 +807,7 @@ export class VkPaymentsAdapter implements PurchasesPort {
         lastError = 'invalid_inventory';
         continue;
       }
+      this.applyInventoryRevocations(inventory);
       const order = inventory.orders.find((entry) => entry.orderId === orderId);
       if (order === undefined) {
         lastError = 'confirmation_timeout';
@@ -800,6 +820,24 @@ export class VkPaymentsAdapter implements PurchasesPort {
       return { status: 'purchased', grant: confirmed.grant };
     }
     return { status: 'pending', errorCode: lastError };
+  }
+
+  /**
+   * Replaces the revocation snapshot from one validated, authenticated live
+   * inventory projection. Only `refunded` orders contribute; duplicates are
+   * collapsed and order is deterministic (inventory order, canonical ids).
+   */
+  private applyInventoryRevocations(inventory: ParsedInventory): void {
+    const revoked: string[] = [];
+    const seen = new Set<string>();
+    for (const order of inventory.orders) {
+      if (order.status !== 'refunded') continue;
+      const transactionId = vkOrderTransactionId(order.orderId);
+      if (seen.has(transactionId)) continue;
+      seen.add(transactionId);
+      revoked.push(transactionId);
+    }
+    this.revokedTransactions = Object.freeze(revoked);
   }
 
   private buildRestoreGrants(inventory: ParsedInventory): PurchaseGrant[] {

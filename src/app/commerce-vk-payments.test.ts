@@ -531,6 +531,135 @@ describe('VK commerce with server-confirmed payments', () => {
     h.runtime.dispose();
   });
 
+  it('reconciles server-confirmed refunds through the real adapter: removes a refunded paint and debits premium balance', async () => {
+    const h = createRuntime();
+    await h.runtime.start();
+    const orders: unknown[] = [];
+    const entitlements: unknown[] = [];
+    const credits: unknown[] = [];
+    let nextOrder = 101;
+    h.paymentsBridge.handler = (props) => {
+      const orderId = nextOrder;
+      nextOrder += 1;
+      orders.push(order(orderId, props.item, 'chargeable', props.item === 'premium_credits_100' ? 7 : 15));
+      if (props.item === 'paint_polar_night') {
+        entitlements.push(entitlement(orderId, 'paint_polar_night', 'paint:polar_night'));
+      } else {
+        credits.push(credit(orderId, 'premium_credits_100', 100));
+      }
+      h.server.state.inventory = inventoryWith(orders, entitlements, credits);
+      return { status: 'success', order_id: String(orderId) };
+    };
+
+    h.runtime.ui.buy('paint_polar_night');
+    await flush();
+    h.runtime.ui.buy('premium_credits_100');
+    await flush();
+    expect(h.career.view.owned).toContain(10);
+    expect(h.career.view.meta.crystals).toBe(100);
+    expect(h.career.view.commerce?.transactions.map((tx) => [tx.transactionId, tx.status])).toEqual([
+      ['vk-order-101', 'applied'],
+      ['vk-order-102', 'applied'],
+    ]);
+    expect(h.runtime.ui.view().balance).toBe(100);
+
+    // Both orders are refunded server-side; the inventory no longer projects
+    // their entitlements/credits, only refunded order rows.
+    h.server.state.inventory = inventoryWith(
+      [order(101, 'paint_polar_night', 'refunded'), order(102, 'premium_credits_100', 'refunded', 7)],
+      [],
+      [],
+    );
+    h.runtime.ui.open();
+    await flush(90);
+    expect(h.paymentsBridge.calls).toHaveLength(2);
+    expect(h.career.view.owned).not.toContain(10);
+    expect(h.career.view.meta.crystals).toBe(0);
+    expect(h.career.view.commerce?.ownedEntitlements).toEqual([]);
+    expect(h.career.view.commerce?.accounts.premium).toEqual({ balance: 0, debt: 0 });
+    expect(h.career.view.commerce?.transactions).toEqual([
+      {
+        transactionId: 'vk-order-101',
+        productId: 'paint_polar_night',
+        status: 'refunded',
+        grant: { kind: 'entitlement', entitlementId: 'paint:polar_night' },
+      },
+      {
+        transactionId: 'vk-order-102',
+        productId: 'premium_credits_100',
+        status: 'refunded',
+        grant: { kind: 'consumable', currency: 'premium', amount: 100 },
+      },
+    ]);
+    expect(h.runtime.ui.view().notice).toEqual({
+      tone: 'info',
+      message: 'Возврат покупок учтён: 2.',
+    });
+    expect(h.runtime.ui.view().balance).toBe(0);
+    expect(h.runtime.ui.view().products[0]).toMatchObject({ owned: false, canBuy: true });
+
+    // Reopening with the same refunded snapshot is idempotent.
+    h.runtime.ui.open();
+    await flush(90);
+    expect(h.career.view.meta.crystals).toBe(0);
+    expect(h.career.view.owned).not.toContain(10);
+    expect(h.career.view.commerce?.transactions).toHaveLength(2);
+    expect(h.paymentsBridge.calls).toHaveLength(2);
+    h.runtime.dispose();
+  });
+
+  it('reconciles mixed active grants and refunds at startup through authenticated inventory', async () => {
+    const server = createServer({
+      inventory: inventoryWith(
+        [
+          order(505, 'premium_credits_100', 'refunded', 7),
+          order(507, 'premium_credits_100', 'chargeable', 7),
+          order(508, 'paint_polar_night', 'refunded'),
+        ],
+        [],
+        [credit(507, 'premium_credits_100', 100)],
+      ),
+    });
+    const h = createRuntime({ server });
+    // Local ledger already granted the two purchases that the server now reports as refunded.
+    expect(
+      h.career.applyCommerceGrant(
+        { id: 'vk_credits_100', kind: 'consumable', currency: 'premium', amount: 100 },
+        'vk-order-505',
+      ).applied,
+    ).toBe(true);
+    expect(
+      h.career.applyCommerceGrant(
+        { id: 'paint_magma', kind: 'permanent', entitlementId: 'paint:magma' },
+        'vk-order-508',
+      ).applied,
+    ).toBe(true);
+    expect(h.career.shopItem(11)).toBe(true);
+    expect(h.career.view.owned).toContain(11);
+    expect(h.career.view.equipped).toEqual([11]);
+    expect(h.career.view.meta.crystals).toBe(100);
+
+    await h.runtime.start();
+    expect(h.paymentsBridge.calls).toEqual([]);
+    // +100 active grant, -100 refunded credit => 100; refunded paint removed/unequipped.
+    expect(h.career.view.meta.crystals).toBe(100);
+    expect(h.career.view.commerce?.accounts.premium).toEqual({ balance: 100, debt: 0 });
+    expect(h.career.view.owned).not.toContain(11);
+    expect(h.career.view.equipped).not.toContain(11);
+    expect(h.career.view.commerce?.transactions.map((tx) => [tx.transactionId, tx.status])).toEqual([
+      ['vk-order-505', 'refunded'],
+      ['vk-order-508', 'refunded'],
+      ['vk-order-507', 'applied'],
+    ]);
+    expect(h.runtime.ui.view().notice).toEqual({
+      tone: 'success',
+      message: 'Восстановлено покупок: 1, возвратов учтено: 2.',
+    });
+    expect(h.runtime.ui.view().balance).toBe(100);
+    expect(h.runtime.ui.view().products[0]).toMatchObject({ owned: false, canBuy: true });
+    h.runtime.dispose();
+  });
+
   it('falls back to the ads-only storefront when payments are disabled and retries the catalog on store open', async () => {
     const server = createServer({ catalogStatus: 404 });
     const h = createRuntime({ server });

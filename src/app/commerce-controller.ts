@@ -672,8 +672,61 @@ export class CommerceController implements HangarCommerce {
           if (result?.applied) credited += 1;
         }
         if (this.disposed) return;
-        if (credited > 0) {
+        // Server-confirmed refunds (optional platform port): reverse local
+        // ledger transactions by id. The ledger itself is idempotent, so a
+        // repeated snapshot or reload never revokes the same grant twice.
+        let revoked = 0;
+        let revokeUnsaved = false;
+        let revocationSnapshot: readonly string[] = [];
+        if (typeof purchases.revocations === 'function') {
+          try {
+            revocationSnapshot = purchases.revocations();
+          } catch {
+            revocationSnapshot = [];
+          }
+        }
+        if (Array.isArray(revocationSnapshot)) {
+          const handled = new Set<string>();
+          for (const transactionId of revocationSnapshot) {
+            if (this.disposed) return;
+            if (typeof transactionId !== 'string' || transactionId.length === 0) continue;
+            if (handled.has(transactionId)) continue;
+            handled.add(transactionId);
+            let result: ReturnType<CareerStore['applyCommerceRevoke']>;
+            try {
+              result = this.career.applyCommerceRevoke(transactionId);
+            } catch {
+              revokeUnsaved = true;
+              continue;
+            }
+            if (result.applied) {
+              revoked += 1;
+            } else if (result.reason === 'storage_unavailable') {
+              // The adapter snapshot still contains this transaction id, so
+              // the next restore (store open) retries it. Unknown/already
+              // refunded ids are intentionally ignored.
+              revokeUnsaved = true;
+            }
+          }
+        }
+        if (this.disposed) return;
+        if (revokeUnsaved) {
+          this.notice = { tone: 'error', message: t('commerce.notice.refundNotSaved') };
+          this.lastRestoreFailed = false;
+        } else if (credited > 0 && revoked > 0) {
+          this.notice = {
+            tone: 'success',
+            message: t('commerce.notice.restoredAndRefunded', {
+              restored: credited,
+              revoked,
+            }),
+          };
+          this.lastRestoreFailed = false;
+        } else if (credited > 0) {
           this.notice = { tone: 'success', message: t('commerce.notice.restored', { count: credited }) };
+          this.lastRestoreFailed = false;
+        } else if (revoked > 0) {
+          this.notice = { tone: 'info', message: t('commerce.notice.refundsApplied', { count: revoked }) };
           this.lastRestoreFailed = false;
         } else if (this.lastRestoreFailed) {
           this.lastRestoreFailed = false;

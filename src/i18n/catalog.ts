@@ -1079,6 +1079,10 @@ export const RU_MESSAGES = {
   'arena.reactor.team':
     'Трамплины на старте забрасывают в боковые карманы, а с боксов — на верхние кольца. Под вентиляцией у трапов пригнитесь (S или C).',
 
+  'commerce.notice.refundsApplied': 'Возврат покупок учтён: {count}.',
+  'commerce.notice.restoredAndRefunded': 'Восстановлено покупок: {restored}, возвратов учтено: {revoked}.',
+  'commerce.notice.refundNotSaved':
+    'Возврат покупок подтверждён, но профиль сейчас нельзя сохранить. Возврат применится при следующем открытии магазина.',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2139,6 +2143,10 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'arena.reactor.team':
     'Launch pads at the start throw you into the side pockets, and pads on the bays reach the upper rings. Crouch under the ventilation ducts by the stairs (S or C).',
 
+  'commerce.notice.refundsApplied': 'Refunds applied: {count}.',
+  'commerce.notice.restoredAndRefunded': 'Restored purchases: {restored}; refunds applied: {revoked}.',
+  'commerce.notice.refundNotSaved':
+    'Refunds are confirmed, but the profile cannot be saved right now. They will be applied the next time you open the shop.',
 };
 
 /** Both runtime catalogs keyed by supported locale. */

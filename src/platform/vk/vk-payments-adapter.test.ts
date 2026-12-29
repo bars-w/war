@@ -1161,3 +1161,192 @@ describe('VkPaymentsAdapter restore and consume', () => {
     expect(fetch.requests).toHaveLength(1);
   });
 });
+
+describe('VkPaymentsAdapter refund reconciliation snapshot', () => {
+  it('exposes refunded order transaction ids from authenticated live inventory on restore', async () => {
+    const fetch = routedFetch();
+    const bridge = new FakePaymentsBridge();
+    fetch.handler = (url) => {
+      if (url === CATALOG_PATH) return json(CATALOG);
+      return json(
+        inventoryWith(
+          [
+            order(101, 'paint_polar_night'),
+            order(405, 'paint_polar_night', 'refunded'),
+            order(102, 'premium_credits_100', 'chargeable', 7),
+            order('000405', 'paint_polar_night', 'refunded'),
+            order('9007199254740993', 'premium_credits_100', 'refunded', 7),
+          ],
+          [entitlement(101, 'paint_polar_night', 'paint:polar_night')],
+          [credit(102, 'premium_credits_100', 100)],
+        ),
+      );
+    };
+    const adapter = makeAdapter(fetch, {}, bridge);
+    expect(adapter.revocations()).toEqual([]);
+    await adapter.initialize();
+    // The public catalog never populates or confirms refunds.
+    expect(adapter.revocations()).toEqual([]);
+    const grants = await adapter.restore();
+    expect(grants.map((grant) => grant.transactionId)).toEqual(['vk-order-101', 'vk-order-102']);
+    expect(adapter.revocations()).toEqual(['vk-order-405', 'vk-order-9007199254740993']);
+    expect(fetch.inventoryRequests()).toHaveLength(1);
+    expect(fetch.inventoryRequests()[0]?.init.headers.Authorization).toBe('Bearer ' + TOKEN);
+    expect(bridge.calls).toEqual([]);
+    // Defensive copy: caller mutation cannot alter the snapshot.
+    const copy = adapter.revocations() as string[];
+    copy.push('vk-order-tamper');
+    expect(adapter.revocations()).toEqual(['vk-order-405', 'vk-order-9007199254740993']);
+  });
+
+  it('never invents or clears revocations on 401, network error or malformed inventory', async () => {
+    const freshFetch = routedFetch(CATALOG, 200, {});
+    freshFetch.handler = (url) => (url === CATALOG_PATH ? json(CATALOG) : json({}, 401));
+    const fresh = makeAdapter(freshFetch);
+    expect(await fresh.restore()).toEqual([]);
+    expect(fresh.revocations()).toEqual([]);
+
+    const fetch = routedFetch(
+      CATALOG,
+      200,
+      inventoryWith([order(500, 'premium_credits_100', 'refunded', 7)]),
+    );
+    const adapter = makeAdapter(fetch);
+    expect(await adapter.restore()).toEqual([]);
+    expect(adapter.revocations()).toEqual(['vk-order-500']);
+
+    fetch.handler = (url) => (url === CATALOG_PATH ? json(CATALOG) : json({}, 401));
+    expect(await adapter.restore()).toEqual([]);
+    expect(adapter.revocations()).toEqual(['vk-order-500']);
+
+    fetch.handler = (url) => {
+      if (url === CATALOG_PATH) return json(CATALOG);
+      throw new Error('network failed SECRET');
+    };
+    expect(await adapter.restore()).toEqual([]);
+    expect(adapter.revocations()).toEqual(['vk-order-500']);
+
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json({
+            playerId: 'vk-1',
+            environment: 'live',
+            orders: 'bad',
+            entitlements: [],
+            currencyCredits: [],
+          });
+    expect(await adapter.restore()).toEqual([]);
+    expect(adapter.revocations()).toEqual(['vk-order-500']);
+
+    // A valid newer snapshot without refunds replaces (clears) the list.
+    fetch.handler = (url) => (url === CATALOG_PATH ? json(CATALOG) : json(emptyInventory()));
+    expect(await adapter.restore()).toEqual([]);
+    expect(adapter.revocations()).toEqual([]);
+
+    // A newer snapshot with a different refunded order replaces, not accumulates.
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json(inventoryWith([order(600, 'premium_credits_100', 'refunded', 7)]));
+    await adapter.restore();
+    expect(adapter.revocations()).toEqual(['vk-order-600']);
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json(inventoryWith([order(700, 'paint_polar_night', 'refunded')]));
+    await adapter.restore();
+    expect(adapter.revocations()).toEqual(['vk-order-700']);
+  });
+
+  it('registers a refund observed during purchase polling and never grants the refunded order', async () => {
+    const fetch = routedFetch();
+    const bridge = new FakePaymentsBridge();
+    bridge.handler = () => ({ status: 'success', order_id: '808' });
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json(
+            inventoryWith(
+              [order(808, 'premium_credits_100', 'refunded', 7)],
+              [],
+              [credit(808, 'premium_credits_100', 100)],
+            ),
+          );
+    const adapter = makeAdapter(fetch, { pollDelaysMs: [0, 0] }, bridge);
+    await adapter.initialize();
+    expect(await adapter.purchase('premium_credits_100')).toEqual({
+      status: 'cancelled',
+      errorCode: 'order_refunded',
+    });
+    expect(adapter.revocations()).toEqual(['vk-order-808']);
+    expect(bridge.calls).toHaveLength(1);
+    expect(fetch.inventoryRequests()).toHaveLength(1);
+  });
+
+  it('replaces the snapshot from a valid purchase-poll inventory while confirming another active order', async () => {
+    const fetch = routedFetch();
+    const bridge = new FakePaymentsBridge();
+    bridge.handler = () => ({ status: 'success', order_id: '909' });
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json(
+            inventoryWith(
+              [
+                order(700, 'paint_polar_night', 'refunded'),
+                order(909, 'premium_credits_100', 'chargeable', 7),
+              ],
+              [],
+              [credit(909, 'premium_credits_100', 100)],
+            ),
+          );
+    const adapter = makeAdapter(fetch, { pollDelaysMs: [0] }, bridge);
+    await adapter.initialize();
+    expect(await adapter.purchase('premium_credits_100')).toEqual({
+      status: 'purchased',
+      grant: {
+        kind: 'consumable',
+        productId: 'premium_credits_100',
+        currency: 'premium',
+        amount: 100,
+        transactionId: 'vk-order-909',
+      },
+    });
+    expect(adapter.revocations()).toEqual(['vk-order-700']);
+
+    // A malformed or unauthorized next poll must not invent/clear the previous snapshot.
+    bridge.handler = () => ({ status: 'success', order_id: '910' });
+    fetch.handler = (url) =>
+      url === CATALOG_PATH
+        ? json(CATALOG)
+        : json({
+            playerId: 'vk-1',
+            environment: 'live',
+            orders: 'bad',
+            entitlements: [],
+            currencyCredits: [],
+          });
+    expect(await adapter.purchase('premium_credits_100')).toEqual({
+      status: 'pending',
+      errorCode: 'invalid_inventory',
+    });
+    expect(adapter.revocations()).toEqual(['vk-order-700']);
+    fetch.handler = (url) => (url === CATALOG_PATH ? json(CATALOG) : json({}, 401));
+    expect(await adapter.purchase('premium_credits_100')).toEqual({
+      status: 'pending',
+      errorCode: 'unauthorized',
+    });
+    expect(adapter.revocations()).toEqual(['vk-order-700']);
+  });
+
+  it('clears the revocation snapshot on terminal dispose', async () => {
+    const fetch = routedFetch(CATALOG, 200, inventoryWith([order(42, 'paint_polar_night', 'refunded')]));
+    const adapter = makeAdapter(fetch);
+    await adapter.restore();
+    expect(adapter.revocations()).toEqual(['vk-order-42']);
+    adapter.dispose();
+    expect(adapter.revocations()).toEqual([]);
+    expect(() => adapter.dispose()).not.toThrow();
+  });
+});
