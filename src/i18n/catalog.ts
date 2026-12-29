@@ -1167,6 +1167,12 @@ export const RU_MESSAGES = {
   'weapon.family.smg': 'ПП',
   'weapon.family.melee': 'Ближний бой',
 
+  // --- localized hero display names ---
+  'hero.selin.name': 'Селин',
+  'hero.noel.name': 'Ноэль',
+  'hero.aira.name': 'Айра',
+  'hero.ren.name': 'Рен',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2314,6 +2320,12 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'weapon.family.flamethrower': 'Flamethrower',
   'weapon.family.smg': 'SMG',
   'weapon.family.melee': 'Melee',
+
+  // --- localized hero display names ---
+  'hero.selin.name': 'Selin',
+  'hero.noel.name': 'Noel',
+  'hero.aira.name': 'Aira',
+  'hero.ren.name': 'Ren',
 
 };
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { info, stations, wrists } from '../data/data';
-import { heroDescription, heroTitle, stationName, wristName } from './game-terms';
+import { heroDescription, heroName, heroTitle, stationName, wristName } from './game-terms';
+import { names, slots } from '../features/roster/cast';
 import { resetLocale, setLocale } from './index';
 
 afterEach(() => resetLocale());
@@ -55,12 +56,12 @@ describe('hero abilities, wrist gadgets and stations localization', () => {
     expect(stationName(-3)).toBe('');
   });
 
-  it('keeps ids, names and list lengths stable and switches back to Russian immediately', () => {
+  it('keeps slot ids and list lengths stable, localizes names and switches back immediately', () => {
     const namesBefore = info.map((entry) => entry[0]);
     expect(wrists.length).toBe(5);
     expect(stations.length).toBe(5);
     setLocale('en');
-    expect(info.map((entry) => entry[0])).toEqual(namesBefore);
+    expect(info.map((entry) => entry[0])).toEqual(['Selin', 'Noel', 'Aira', 'Ren']);
     expect(info[2]?.[1]).toBe('Dash');
     expect(wrists[2]).toBe('Grenade');
     setLocale('ru');
@@ -69,5 +70,24 @@ describe('hero abilities, wrist gadgets and stations localization', () => {
     expect(info[2]?.[2]).toContain('по направлению движения или прицела');
     expect(wrists[2]).toBe('Граната');
     expect(stations[2]).toBe('Мина');
+  });
+
+  it('localizes hero display names in info tuples and cast names without touching slot ids', () => {
+    expect(slots).toEqual(['Selin', 'Noel', 'Aira', 'Ren']);
+    expect([...names]).toEqual(['Селин', 'Ноэль', 'Айра', 'Рен']);
+    expect(info.map((entry) => entry[0])).toEqual(['Селин', 'Ноэль', 'Айра', 'Рен']);
+    expect(heroName(1)).toBe('Ноэль');
+    setLocale('en');
+    expect([...names]).toEqual(['Selin', 'Noel', 'Aira', 'Ren']);
+    expect(info.map((entry) => entry[0])).toEqual(['Selin', 'Noel', 'Aira', 'Ren']);
+    expect(names.map((name) => name.toUpperCase())).toEqual(['SELIN', 'NOEL', 'AIRA', 'REN']);
+    expect(names.at(4)).toBeUndefined();
+    expect(heroName(2, 'en')).toBe('Aira');
+    expect(heroName(2, 'ru')).toBe('Айра');
+    expect(heroName(-1)).toBe('');
+    expect(heroName(4)).toBe('');
+    setLocale('ru');
+    expect(info[0]?.[0]).toBe('Селин');
+    expect(names[3]).toBe('Рен');
   });
 });

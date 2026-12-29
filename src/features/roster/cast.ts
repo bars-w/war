@@ -1,10 +1,18 @@
 import { catalog, heroes } from '../catalog/catalog.data';
 import type { CatalogEntry } from '../catalog/catalog.types';
+import { heroName } from '../../i18n/game-terms';
 
 // Profile IDs are gameplay slots. Preserve the movement, upgrades and saves of v13.
 export const slots = ['Selin', 'Noel', 'Aira', 'Ren'] as const;
 export type CastSlot = (typeof slots)[number];
-export const names: readonly string[] = slots.map((slot) => heroes[slot]);
+const baseNames: readonly string[] = slots.map((slot) => heroes[slot]);
+/** Display names of the four v7 hero slots; active UI locale wins over archived catalog names. */
+export const names: readonly string[] = new Proxy([...baseNames], {
+  get(target, property, receiver): unknown {
+    if (typeof property === 'string' && /^[0-3]$/.test(property)) return heroName(Number(property));
+    return Reflect.get(target, property, receiver);
+  },
+});
 export interface CastState {
   skin: boolean;
 }

@@ -141,3 +141,19 @@ export function weaponFamilyName(id: number, locale: Locale = getLocale()): stri
       return '';
   }
 }
+
+/** Localized display name of a v7 hero slot (0 Selin, 1 Noel, 2 Aira, 3 Ren). */
+export function heroName(hero: number, locale: Locale = getLocale()): string {
+  switch (hero) {
+    case 0:
+      return t('hero.selin.name', undefined, locale);
+    case 1:
+      return t('hero.noel.name', undefined, locale);
+    case 2:
+      return t('hero.aira.name', undefined, locale);
+    case 3:
+      return t('hero.ren.name', undefined, locale);
+    default:
+      return '';
+  }
+}

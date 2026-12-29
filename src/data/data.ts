@@ -1,5 +1,5 @@
 import { names } from '../features/roster/cast';
-import { heroDescription, heroTitle, stationName, wristName } from '../i18n/game-terms';
+import { heroDescription, heroName, heroTitle, stationName, wristName } from '../i18n/game-terms';
 import { baseGuns, models, rack } from '../features/arsenal/arsenal';
 import { validWeaponRole } from '../features/arsenal/access';
 import { getLevel } from '../features/arena/config';
@@ -36,6 +36,7 @@ function heroInfo(name: string, hero: number): HeroInfo {
   const base: [string, string, string] = [name, '', ''];
   return new Proxy(base, {
     get(target, property, receiver): unknown {
+      if (property === '0') return heroName(hero);
       if (property === '1') return heroTitle(hero);
       if (property === '2') return heroDescription(hero);
       return Reflect.get(target, property, receiver);
