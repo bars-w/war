@@ -4,7 +4,8 @@ import { timeLabel } from '../../features/battle/modes/trial';
 import { drawing } from '../components/previews';
 import { waypoint, placeTag } from '../../features/battle/ai/tactics';
 import { labels as effectNames } from '../../features/battle/combat/status';
-import { difficulties } from '../../features/battle/modes/rounds';
+import { difficulties, isBossRobot } from '../../features/battle/modes/rounds';
+import { bossHudPresentation } from './boss-hud';
 import { modelName, model, rack } from '../../features/arsenal/arsenal';
 import { reloadScale } from '../../features/career/career';
 import { roleInfo } from '../../features/roster/classes';
@@ -147,32 +148,17 @@ export function drawHUD(
       gold,
     );
     if (round.siege && round.index === 5) {
-      const boss = P.find((a) => a.robot === 'boss');
-      if (boss && !boss.dead) {
-        const phase = round.bossPhase ?? 1;
+      const boss = P.find((a) => !a.dead && isBossRobot(a.robot));
+      const bossHud = boss ? bossHudPresentation(round, boss) : null;
+      if (boss && bossHud) {
         const life = cl((boss.hp + boss.shield) / Math.max(1, boss.max + boss.shieldCap), 0, 1);
         panel(414, 116, 452, 40);
         box(424, 139, 432, 5, '#261624');
-        box(424, 139, 432 * life, 5, phase === 3 ? gold : red);
+        box(424, 139, 432 * life, 5, bossHud.critical ? gold : red);
         for (const cut of [0.34, 0.67]) line(424 + 432 * cut, 137, 424 + 432 * cut, 146, '#06111be6', 2);
-        txt('КОЛОСС   ·   ФАЗА ' + phase + ' / 3', 428, 132, 12.5, white, 'left');
-        txt(
-          Math.ceil(boss.hp + boss.shield) + ' HP',
-          860,
-          132,
-          11.5,
-          phase === 3 ? gold : '#ffc1c5',
-          'right',
-        );
-        txt(
-          phase === 3
-            ? 'ЯДРО ОТКРЫТО · УХОДИТЕ ИЗ КРАСНЫХ КРУГОВ'
-            : 'ЦЕЛЬТЕСЬ В КОРПУС · СЛЕДИТЕ ЗА КРАСНЫМ КРУГОМ',
-          640,
-          150,
-          9.5,
-          phase === 3 ? gold : '#b8cfde',
-        );
+        txt(bossHud.title, 428, 132, 12.5, white, 'left');
+        txt(bossHud.hpText, 860, 132, 11.5, bossHud.critical ? gold : '#ffc1c5', 'right');
+        txt(bossHud.hint, 640, 150, 9.5, bossHud.critical ? gold : '#b8cfde');
       }
       const b = round.bomb;
       if (b) {
