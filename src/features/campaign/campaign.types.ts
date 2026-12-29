@@ -9,9 +9,11 @@ export type CampaignMissionId =
   | 'iron-tide'
   | 'broken-signal'
   | 'white-heat'
-  | 'reactor-loop';
+  | 'reactor-loop'
+  | 'casting-cores'
+  | 'core-echo';
 
-/** Story acts: Act I is the original four shifts, Act II adds ridge/foundry, Act III opens on the reactor. */
+/** Story acts: Act I is the original four shifts, Act II adds ridge/foundry, Act III continues on foundry and the reactor. */
 export type CampaignAct = 1 | 2 | 3;
 
 export interface CampaignProgress {

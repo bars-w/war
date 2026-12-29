@@ -305,6 +305,20 @@ describe('i18n catalog integrity', () => {
       'campaign.mission.reactor-loop.lesson.heart.title',
       'campaign.mission.reactor-loop.radio.second-wave.speaker',
       'campaign.mission.reactor-loop.debrief.victoryText',
+      'campaign.mission.casting-cores.title',
+      'campaign.mission.casting-cores.premise',
+      'campaign.mission.casting-cores.goal',
+      'campaign.mission.casting-cores.opening.0.kicker',
+      'campaign.mission.casting-cores.lesson.deliver.body',
+      'campaign.mission.casting-cores.radio.almost.text',
+      'campaign.mission.casting-cores.debrief.victoryTitle',
+      'campaign.mission.core-echo.title',
+      'campaign.mission.core-echo.premise',
+      'campaign.mission.core-echo.goal',
+      'campaign.mission.core-echo.opening.1.title',
+      'campaign.mission.core-echo.lesson.echo.title',
+      'campaign.mission.core-echo.radio.pressure.text',
+      'campaign.mission.core-echo.debrief.defeatText',
       'campaign.archive.title',
       'meta.tab.armory',
       'meta.store.tryOn',
@@ -328,6 +342,8 @@ describe('i18n catalog integrity', () => {
     expect(ALL_EN['campaign.mission.broken-signal.title']).toBe('Broken Signal');
     expect(ALL_EN['campaign.mission.white-heat.title']).toBe('White Heat');
     expect(ALL_EN['campaign.mission.reactor-loop.title']).toBe('Reactor Loop');
+    expect(ALL_EN['campaign.mission.casting-cores.title']).toBe('Casting Cores');
+    expect(ALL_EN['campaign.mission.core-echo.title']).toBe('Core Echo');
     expect(ALL_EN['meta.tab.armory']).toBe('Armory');
     expect(ALL_EN['reports.outcome.victory']).toBe('Victory');
     expect(ALL_EN['loading.failed']).toBe('Loading failed. Check your connection.');

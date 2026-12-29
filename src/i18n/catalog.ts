@@ -732,6 +732,107 @@ export const RU_MESSAGES = {
   'campaign.mission.reactor-loop.debrief.defeatTitle': 'ПЕРЕГРУЗКА',
   'campaign.mission.reactor-loop.debrief.defeatText':
     'Контур захлёбывается плазмой, и «Колосс» уходит вниз, к ядру. Восс глушит канал: «Смена, отходите. Реактор ещё не взорвался — но у вас больше нет права на ошибку».',
+  'campaign.mission.casting-cores.title': 'Литейные ядра',
+  'campaign.mission.casting-cores.premise':
+    '07:55. Котлы литейного двора ещё дымятся, а под мостовым настилом остывают ядра данных, залитые Воссом в формы. Второй передатчик отзывается на них с частотой реакторного контура. Соберите уцелевшие ядра и доставьте их на синюю базу, пока перегрев не превратил двор в пепел.',
+  'campaign.mission.casting-cores.goal':
+    'Разбейте грузовые ящики, доставьте кристальные ядра на синюю базу и наберите 45 очков за шесть минут. Берегитесь тепловых сбросов.',
+  'campaign.mission.casting-cores.opening.0.kicker': 'ЛИТЕЙНЫЙ ДВОР · 07:55',
+  'campaign.mission.casting-cores.opening.0.title': 'Литейные ядра',
+  'campaign.mission.casting-cores.opening.0.text':
+    'В литейных формах остывают десятки светящихся ядер. Восс успел выплавить из данных ограничители для реактора, но партия не прошла закалку — и теперь каждое ядро отзывается на гул под станцией.',
+  'campaign.mission.casting-cores.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.casting-cores.opening.1.title': '«Забрать до перегрева»',
+  'campaign.mission.casting-cores.opening.1.text':
+    '«Смена, это Риф. Ядра ещё тёплые, а котлы вот-вот сорвутся. Разбей ящики, отнеси ядра на синюю базу и уходим к реактору, пока контур не перегрелся».',
+  'campaign.mission.casting-cores.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.casting-cores.opening.2.title': 'Остыть до срока',
+  'campaign.mission.casting-cores.opening.2.text':
+    'Большое ядро из центрального ящика даёт 10 очков, малое — 3. Тепловой сброс бьёт каждые пятнадцать секунд: приседайте (S / C), чтобы удержаться на ногах.',
+  'campaign.mission.casting-cores.lesson.floor.title': 'ЛИТЕЙНЫЙ ПОДВАЛ',
+  'campaign.mission.casting-cores.lesson.floor.keys': 'A / D',
+  'campaign.mission.casting-cores.lesson.floor.body':
+    'Спуститесь к ящикам: они стоят на террасах и под мостом.',
+  'campaign.mission.casting-cores.lesson.crate.title': 'РАЗБИТЬ ЯЩИК',
+  'campaign.mission.casting-cores.lesson.crate.keys': 'ЛКМ',
+  'campaign.mission.casting-cores.lesson.crate.body':
+    'Разбейте грузовой ящик: из него выпадет кристальное ядро.',
+  'campaign.mission.casting-cores.lesson.deliver.title': 'СИНЯЯ БАЗА',
+  'campaign.mission.casting-cores.lesson.deliver.keys': 'A / D',
+  'campaign.mission.casting-cores.lesson.deliver.body':
+    'Подберите ядро и отнесите его на синюю базу. Большое ядро даёт 10 очков.',
+  'campaign.mission.casting-cores.lesson.heat.title': 'ФОРСАЖ',
+  'campaign.mission.casting-cores.lesson.heat.keys': 'Z',
+  'campaign.mission.casting-cores.lesson.heat.body':
+    'Тепловой сброс бьёт по площади. Форсаж помогает уйти из-под удара и не выронить ядро.',
+  'campaign.mission.casting-cores.radio.welcome.speaker': 'Риф',
+  'campaign.mission.casting-cores.radio.welcome.text':
+    'Смена, это Риф. Мы под литейным мостом — тут ящики с ядрами. Забери как можно больше, пока котлы не разнесло.',
+  'campaign.mission.casting-cores.radio.first-core.speaker': 'Риф',
+  'campaign.mission.casting-cores.radio.first-core.text':
+    'Первое ядро на базе. Не жадничай: за большими ядрами придётся лезть в центр двора.',
+  'campaign.mission.casting-cores.radio.half.speaker': 'Риф',
+  'campaign.mission.casting-cores.radio.half.text':
+    'Половина есть. Котлы перегреваются, сбросы идут один за другим — следи за таймером.',
+  'campaign.mission.casting-cores.radio.almost.speaker': 'Риф',
+  'campaign.mission.casting-cores.radio.almost.text':
+    'Осталось немного. Ядра уже резонируют с реактором — быстрее на базу!',
+  'campaign.mission.casting-cores.debrief.victoryTitle': 'ЯДРА СОБРАНЫ',
+  'campaign.mission.casting-cores.debrief.victoryText':
+    'Последнее ядро ложится на синюю базу, и на экране вспыхивает частота: она совпадает с ритмом реакторного контура. Реактор отвечает низким гулом, и Риф хватает тебя за плечо: «Они не просто светятся. Это ключи к тому, что под станцией. Нам нужно на корону — сейчас».',
+  'campaign.mission.casting-cores.debrief.defeatTitle': 'ЯДРА ПОТЕРЯНЫ',
+  'campaign.mission.casting-cores.debrief.defeatText':
+    'Очередной сброс разбрасывает ядра по полу, и они плавятся в остывающем металле. Риф глушит канал: «Уходим. Даже без ядер мы знаем, где искать — реакторный контур».',
+  'campaign.mission.core-echo.title': 'Эхо ядра',
+  'campaign.mission.core-echo.premise':
+    '08:20. Ядра указали на реакторный контур — но вместо того, чтобы заглушить его, Восс подключил эхо-ядро к выпуклой короне. Пока оно удерживается на месте, реактор транслирует сигнал вниз, к тому, что скрыто под станцией. Удержите эхо и не дайте контуру перегрузиться.',
+  'campaign.mission.core-echo.goal':
+    'Найдите метку ◆, удерживайте эхо-ядро и прикрывайте носителя. Нужно 32 очка за пять минут; перегрузки контура бьют каждые четырнадцать секунд.',
+  'campaign.mission.core-echo.opening.0.kicker': 'РЕАКТОРНЫЙ КОНТУР · 08:20',
+  'campaign.mission.core-echo.opening.0.title': 'Эхо ядра',
+  'campaign.mission.core-echo.opening.0.text':
+    'На выпуклой короне, там, где сходятся плазменные кольца, висит светящееся эхо-ядро. От него вниз уходит тонкий луч — прямо к скрытому под станцией передатчику. Стоит эху замереть на месте, и сигнал становится громче.',
+  'campaign.mission.core-echo.opening.1.kicker': 'ЭФИР · КАНАЛ 03',
+  'campaign.mission.core-echo.opening.1.title': '«Удержи его на себе»',
+  'campaign.mission.core-echo.opening.1.text':
+    '«Смена, это Риф. Эхо-ядро — ключ Восса к передатчику. Удержи его на себе: каждые шесть секунд оно настраивает контур — тридцать два очка, и мы заглушим сигнал».',
+  'campaign.mission.core-echo.opening.2.kicker': 'ЗАДАЧА СМЕНЫ',
+  'campaign.mission.core-echo.opening.2.title': 'Тридцать два до тишины',
+  'campaign.mission.core-echo.opening.2.text':
+    'Каждые шесть секунд владения эхом дают очко. Метка ◆ сменит место, если уронить ядро. Перегрузка бьёт по всей арене — приседайте (S / C), чтобы удержаться на ногах.',
+  'campaign.mission.core-echo.lesson.crown.title': 'КОРОНА',
+  'campaign.mission.core-echo.lesson.crown.keys': 'A / D',
+  'campaign.mission.core-echo.lesson.crown.body':
+    'Займите позицию на выпуклой короне: метка ◆ появляется на одном из её секторов.',
+  'campaign.mission.core-echo.lesson.echo.title': 'ЭХО',
+  'campaign.mission.core-echo.lesson.echo.keys': 'M · КАРТА',
+  'campaign.mission.core-echo.lesson.echo.body': 'Найдите метку ◆ и подхватите эхо-ядро.',
+  'campaign.mission.core-echo.lesson.pulse.title': 'ИМПУЛЬС',
+  'campaign.mission.core-echo.lesson.pulse.keys': 'Z',
+  'campaign.mission.core-echo.lesson.pulse.body':
+    'Перегрузка контура выбивает из укрытия. Форсаж помогает удержать эхо-ядро.',
+  'campaign.mission.core-echo.lesson.hold.title': 'УДЕРЖАНИЕ',
+  'campaign.mission.core-echo.lesson.hold.keys': 'M · КАРТА',
+  'campaign.mission.core-echo.lesson.hold.body':
+    'Донесите счёт до тридцати двух очков: каждые шесть секунд владения дают одно очко.',
+  'campaign.mission.core-echo.radio.welcome.speaker': 'Риф',
+  'campaign.mission.core-echo.radio.welcome.text':
+    'Смена, это Риф. Эхо-ядро на короне. Восс использует его как ретранслятор — удержи его на себе, пока контур не замолчит.',
+  'campaign.mission.core-echo.radio.first-pulse.speaker': 'Риф',
+  'campaign.mission.core-echo.radio.first-pulse.text':
+    'Эхо отзывается. Восемь очков есть — контур уже начинает сбиваться с ритма.',
+  'campaign.mission.core-echo.radio.pressure.speaker': 'Риф',
+  'campaign.mission.core-echo.radio.pressure.text':
+    'Половина пути. Перегрузки идут одна за другой, металл гудит — не отпускай ядро.',
+  'campaign.mission.core-echo.radio.final.speaker': 'Риф',
+  'campaign.mission.core-echo.radio.final.text':
+    'Осталось несколько секунд. Ещё немного — и передатчик замолчит.',
+  'campaign.mission.core-echo.debrief.victoryTitle': 'ТИШИНА В ЭФИРЕ',
+  'campaign.mission.core-echo.debrief.victoryText':
+    'Эхо-ядро гаснет, и луч уходит в пол. Реакторный контур стихает, но на нижнем ярусе что-то отвечает ему глубоким гулом — теперь уже без помех. Риф смотрит на датчики: «Мы заглушили передатчик. Но то, что под станцией, только что открыло глаза».',
+  'campaign.mission.core-echo.debrief.defeatTitle': 'СИГНАЛ УШЁЛ ПОД ЗЕМЛЮ',
+  'campaign.mission.core-echo.debrief.defeatText':
+    'Эхо-ядро срывается с короны и падает в шахту. Восс довольно смеётся в эфир: «Спасибо за настройку. Передатчик и так справился». Риф сжимает зубы: «Вниз. Пока оно не закончило просыпаться».',
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -1468,6 +1569,99 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mission.reactor-loop.debrief.defeatTitle': 'MELTDOWN',
   'campaign.mission.reactor-loop.debrief.defeatText':
     "The loop drowns in plasma, and the Colossus descends toward the core. Voss cuts the channel: “Shift, fall back. The reactor hasn't blown yet — but you no longer have room to fail.”",
+  'campaign.mission.casting-cores.title': 'Casting Cores',
+  'campaign.mission.casting-cores.premise':
+  'campaign.mission.casting-cores.goal':
+    'Break the cargo crates, deliver the crystal cores to the blue base and score 45 points in six minutes. Beware of heat vents.',
+  'campaign.mission.casting-cores.opening.0.kicker': 'FOUNDRY FLOOR · 07:55',
+  'campaign.mission.casting-cores.opening.0.title': 'Casting Cores',
+  'campaign.mission.casting-cores.opening.0.text':
+    'Dozens of glowing cores are cooling in the casting molds. Voss managed to cast limiters for the reactor from the data, but the batch never finished tempering — and now every core answers the hum beneath the station.',
+  'campaign.mission.casting-cores.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.casting-cores.opening.1.title': '“Grab Them Before the Overheat”',
+  'campaign.mission.casting-cores.opening.1.text':
+    '“Shift, this is Reef. The cores are still warm, and the boilers are about to blow. Break the crates, carry the cores to the blue base and we head for the reactor before the loop overheats.”',
+  'campaign.mission.casting-cores.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.casting-cores.opening.2.title': 'Cool Before the Deadline',
+  'campaign.mission.casting-cores.opening.2.text':
+    'A large core from the central crate is worth 10 points, a small one — 3. A heat vent strikes every fifteen seconds: crouch (S / C) to stay on your feet.',
+  'campaign.mission.casting-cores.lesson.floor.title': 'CASTING FLOOR',
+  'campaign.mission.casting-cores.lesson.floor.keys': 'A / D',
+  'campaign.mission.casting-cores.lesson.floor.body':
+    'Move toward the crates: they sit on the terraces and under the bridge.',
+  'campaign.mission.casting-cores.lesson.crate.title': 'BREAK THE CRATE',
+  'campaign.mission.casting-cores.lesson.crate.keys': 'LMB',
+  'campaign.mission.casting-cores.lesson.crate.body': 'Break a cargo crate: a crystal core will drop out.',
+  'campaign.mission.casting-cores.lesson.deliver.title': 'BLUE BASE',
+  'campaign.mission.casting-cores.lesson.deliver.keys': 'A / D',
+  'campaign.mission.casting-cores.lesson.deliver.body':
+    'Pick up a core and carry it to the blue base. A large core is worth 10 points.',
+  'campaign.mission.casting-cores.lesson.heat.title': 'OVERDRIVE',
+  'campaign.mission.casting-cores.lesson.heat.keys': 'Z',
+  'campaign.mission.casting-cores.lesson.heat.body':
+    'The heat vent hits the whole floor. Overdrive helps you dodge the blow and keep hold of your core.',
+  'campaign.mission.casting-cores.radio.welcome.speaker': 'Reef',
+  'campaign.mission.casting-cores.radio.welcome.text':
+  'campaign.mission.casting-cores.radio.first-core.speaker': 'Reef',
+  'campaign.mission.casting-cores.radio.first-core.text':
+  'campaign.mission.casting-cores.radio.half.speaker': 'Reef',
+  'campaign.mission.casting-cores.radio.half.text':
+    'Halfway there. The boilers are overheating, and the vents keep coming — watch the timer.',
+  'campaign.mission.casting-cores.radio.almost.speaker': 'Reef',
+  'campaign.mission.casting-cores.radio.almost.text':
+    'Almost there. The cores are already resonating with the reactor — get them to the base!',
+  'campaign.mission.casting-cores.debrief.victoryTitle': 'CORES RECOVERED',
+  'campaign.mission.casting-cores.debrief.victoryText':
+  'campaign.mission.casting-cores.debrief.defeatTitle': 'CORES LOST',
+  'campaign.mission.casting-cores.debrief.defeatText':
+  'campaign.mission.core-echo.title': 'Core Echo',
+  'campaign.mission.core-echo.premise':
+    '08:20. The cores pointed to the reactor loop — but instead of shutting it down, Voss connected an echo core to the convex crown. While it stays in place, the reactor broadcasts a signal down to what lies hidden beneath the station. Hold the echo and keep the loop from overloading.',
+  'campaign.mission.core-echo.goal':
+    'Find the ◆ marker, hold the echo core and cover the carrier. 32 points are needed in five minutes; the loop overloads every fourteen seconds.',
+  'campaign.mission.core-echo.opening.0.kicker': 'REACTOR LOOP · 08:20',
+  'campaign.mission.core-echo.opening.0.title': 'Core Echo',
+  'campaign.mission.core-echo.opening.0.text':
+    'On the convex crown, where the plasma rings meet, hangs a glowing echo core. A thin beam runs down from it — straight to the transmitter hidden beneath the station. The moment the echo settles in place, the signal grows louder.',
+  'campaign.mission.core-echo.opening.1.kicker': 'ON AIR · CHANNEL 03',
+  'campaign.mission.core-echo.opening.1.title': '“Hold It on Yourself”',
+  'campaign.mission.core-echo.opening.1.text':
+  'campaign.mission.core-echo.opening.2.kicker': 'SHIFT OBJECTIVE',
+  'campaign.mission.core-echo.opening.2.title': 'Thirty-Two to Silence',
+  'campaign.mission.core-echo.opening.2.text':
+    'Every six seconds of holding the echo yields a point. The ◆ marker moves if you drop the core. The overload hits the whole arena — crouch (S / C) to stay on your feet.',
+  'campaign.mission.core-echo.lesson.crown.title': 'THE CROWN',
+  'campaign.mission.core-echo.lesson.crown.keys': 'A / D',
+  'campaign.mission.core-echo.lesson.crown.body':
+    'Move onto the convex crown: the ◆ marker appears on one of its sectors.',
+  'campaign.mission.core-echo.lesson.echo.title': 'THE ECHO',
+  'campaign.mission.core-echo.lesson.echo.keys': 'M · MAP',
+  'campaign.mission.core-echo.lesson.echo.body': 'Find the ◆ marker and pick up the echo core.',
+  'campaign.mission.core-echo.lesson.pulse.title': 'IMPULSE',
+  'campaign.mission.core-echo.lesson.pulse.keys': 'Z',
+  'campaign.mission.core-echo.lesson.pulse.body':
+    'The loop overload drives you out of cover. Overdrive helps you keep hold of the echo core.',
+  'campaign.mission.core-echo.lesson.hold.title': 'HOLD THE LINE',
+  'campaign.mission.core-echo.lesson.hold.keys': 'M · MAP',
+  'campaign.mission.core-echo.lesson.hold.body':
+    'Carry the score to thirty-two points: every six seconds of holding yields one point.',
+  'campaign.mission.core-echo.radio.welcome.speaker': 'Reef',
+  'campaign.mission.core-echo.radio.welcome.text':
+    'Shift, this is Reef. The echo core is on the crown. Voss is using it as a relay — hold it on yourself until the loop goes quiet.',
+  'campaign.mission.core-echo.radio.first-pulse.speaker': 'Reef',
+  'campaign.mission.core-echo.radio.first-pulse.text':
+    'The echo is answering. Eight points are in — the loop is already losing its rhythm.',
+  'campaign.mission.core-echo.radio.pressure.speaker': 'Reef',
+  'campaign.mission.core-echo.radio.pressure.text':
+  'campaign.mission.core-echo.radio.final.speaker': 'Reef',
+  'campaign.mission.core-echo.radio.final.text':
+    'Just a few more seconds. A little more — and the transmitter goes silent.',
+  'campaign.mission.core-echo.debrief.victoryTitle': 'SILENCE ON AIR',
+  'campaign.mission.core-echo.debrief.victoryText':
+    'The echo core dims, and the beam sinks into the floor. The reactor loop falls quiet, but something on the lower tier answers with a deep rumble — now without interference. Reef looks at the sensors: “We jammed the transmitter. But whatever is beneath the station just opened its eyes.”',
+  'campaign.mission.core-echo.debrief.defeatTitle': 'SIGNAL WENT DEEP',
+  'campaign.mission.core-echo.debrief.defeatText':
+    'The echo core slips from the crown and falls into the shaft. Voss laughs into the channel: “Thanks for the tuning. The transmitter managed on its own.” Reef grits his teeth: “Down. Before it finishes waking up.”',
 };
 
 /** Both runtime catalogs keyed by supported locale. */
