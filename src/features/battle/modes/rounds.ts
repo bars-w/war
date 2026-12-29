@@ -1,6 +1,7 @@
 import { SIEGE, ELIM } from './domination';
 import { loadout } from '../../../data/data';
 import { required } from '../match/model';
+import { getLocale, t, type Locale } from '../../../i18n';
 import type {
   Blast,
   BossKind,
@@ -11,7 +12,23 @@ import type {
   TitanPattern,
 } from '../match/model';
 
-export const difficulties = ['Обычная', 'Тяжёлая', 'Кошмар'] as const;
+const DIFFICULTY_RU = ['Обычная', 'Тяжёлая', 'Кошмар'] as const;
+const DIFFICULTY_EN = ['Normal', 'Hard', 'Nightmare'] as const;
+
+/**
+ * Difficulty labels indexed by the numeric difficulty tier. The hangar UI and
+ * HUD read these by index, so a locale-aware proxy localizes every consumer
+ * without changing the established number-to-tier mapping.
+ */
+export const difficulties: readonly string[] = new Proxy([...DIFFICULTY_RU] as string[], {
+  get(target, property, receiver): unknown {
+    if (typeof property === 'string' && /^[0-2]$/.test(property)) {
+      const index = Number(property);
+      return (getLocale() === 'en' ? DIFFICULTY_EN : DIFFICULTY_RU)[index];
+    }
+    return Reflect.get(target, property, receiver);
+  },
+});
 
 /** One plasma volley (or core-nova bolt) scheduled by the Warden boss rules. */
 export interface WardenVolley {
@@ -84,21 +101,23 @@ export const TITAN_RULES = {
   quakeRadius: 190,
 } as const;
 
-const bossNames: Readonly<Record<BossKind, string>> = {
-  boss: 'Колосс',
-  warden: 'Страж',
-  hydra: 'Гидра',
-  titan: 'Титан',
-};
-
 /** Pure boss predicate for HUD/tactics/report code outside the battle feature. */
 export function isBossRobot(robot: RobotKind | null | undefined): boolean {
   return robot === 'boss' || robot === 'warden' || robot === 'hydra' || robot === 'titan';
 }
 
-/** Russian display name for a siege boss archetype; unknown input falls back to the Colossus. */
-export function bossDisplayName(kind: BossKind | null | undefined): string {
-  return kind ? (bossNames[kind] ?? 'Колосс') : 'Колосс';
+/** Localized display name for a siege boss archetype; unknown input falls back to the Colossus. */
+export function bossDisplayName(kind: BossKind | null | undefined, locale: Locale = getLocale()): string {
+  switch (kind) {
+    case 'warden':
+      return t('boss.name.warden', undefined, locale);
+    case 'hydra':
+      return t('boss.name.hydra', undefined, locale);
+    case 'titan':
+      return t('boss.name.titan', undefined, locale);
+    default:
+      return t('boss.name.boss', undefined, locale);
+  }
 }
 
 /** Hydra tuning shared by the rules and their tests. Pattern timings use head + 1 as index. */
