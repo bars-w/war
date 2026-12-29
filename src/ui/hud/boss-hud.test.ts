@@ -139,4 +139,87 @@ describe('boss HUD presentation', () => {
       '0 HP',
     );
   });
+
+  it('renders the whole boss panel in English when locale is en', () => {
+    expect(bossHudPresentation(round({ bossPhase: 2 }), boss('boss'), 'en')).toMatchObject({
+      name: 'Colossus',
+      title: 'COLOSSUS   ·   PHASE 2 / 3',
+      hpText: '1000 HP',
+      hint: 'AIM FOR THE HULL · WATCH THE RED CIRCLE',
+    });
+    expect(bossHudPresentation(round({ bossPhase: 3 }), boss('boss'), 'en')?.hint).toBe(
+      'CORE EXPOSED · LEAVE THE RED CIRCLES',
+    );
+    expect(
+      bossHudPresentation(round({ bossPhase: 1, wardenAegis: 0.67 }), boss('warden'), 'en'),
+    ).toMatchObject({
+      name: 'Warden',
+      title: 'WARDEN   ·   PHASE 1 / 3',
+      hint: 'AEGIS 67% · FLANK IT',
+      critical: false,
+    });
+    expect(bossHudPresentation(round({ bossPhase: 1, wardenAegis: 0 }), boss('warden'), 'en')?.hint).toBe(
+      'AEGIS BROKEN · FINISH THE HULL',
+    );
+    expect(bossHudPresentation(round({ bossPhase: 2, wardenAegis: 0 }), boss('warden'), 'en')?.hint).toBe(
+      'WATCH THE PLASMA FAN · AIM FOR THE HULL',
+    );
+    const hydra = {
+      head: 1,
+      exposed: false,
+      carapace: 187.2,
+      carapaceMax: 250,
+      pattern: 'rockets' as const,
+      burst: 3,
+      shot: 0,
+      delay: 0.8,
+      aimX: 100,
+      aimY: 100,
+    };
+    expect(bossHudPresentation(round({ bossPhase: 2, hydra }), boss('hydra'), 'en')).toMatchObject({
+      name: 'Hydra',
+      title: 'HYDRA   ·   PHASE 2 / 3',
+      hint: 'HEAD BETA · CARAPACE 188 / 250',
+      critical: false,
+    });
+    expect(
+      bossHudPresentation(
+        round({ bossPhase: 2, hydra: { ...hydra, exposed: true, carapace: 0 } }),
+        boss('hydra'),
+        'en',
+      ),
+    ).toMatchObject({
+      hint: 'CORE EXPOSED · ATTACK THE HULL',
+      critical: true,
+    });
+    expect(bossHudPresentation(round({ bossPhase: 1 }), boss('hydra'), 'en')?.hint).toBe(
+      'THREE HEADS · HIT THE ACTIVE HEAD',
+    );
+    const titan = { overheated: false, vent: 0, step: 0, pattern: 'rail' as const, aimX: 100, aimY: 100 };
+    expect(bossHudPresentation(round({ bossPhase: 1, titan }), boss('titan'), 'en')).toMatchObject({
+      name: 'Titan',
+      title: 'TITAN   ·   PHASE 1 / 3',
+      hint: 'ARMORED · CLEAR THE RAILGUN LINE',
+    });
+    expect(
+      bossHudPresentation(
+        round({ bossPhase: 2, titan: { ...titan, pattern: 'seismic' } }),
+        boss('titan'),
+        'en',
+      )?.hint,
+    ).toBe('ARMORED · JUMP OVER THE SEISMIC WAVE');
+    expect(
+      bossHudPresentation(
+        round({ bossPhase: 2, titan: { ...titan, overheated: true, vent: 1.84 } }),
+        boss('titan'),
+        'en',
+      ),
+    ).toMatchObject({
+      hint: 'OVERHEATED 1.8s · VULNERABLE WINDOW',
+      critical: true,
+    });
+    expect(bossHudPresentation(round({ bossPhase: 1 }), boss('titan'), 'en')?.hint).toBe(
+      'ARMORED · DODGE THE RAIL AND SEISMIC WAVES',
+    );
+  });
 });

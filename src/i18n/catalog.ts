@@ -1040,6 +1040,29 @@ export const RU_MESSAGES = {
   'campaign.mission.cold-shutdown.debrief.defeatTitle': 'КОНТУР УШЁЛ В РАЗГОН',
   'campaign.mission.cold-shutdown.debrief.defeatText':
     'Перегрузка накрывает корону, и контур срывается в разгон. Реакторный зал заливает белый свет, а под станцией открывается шахта. Восс успевает крикнуть в эфир: «Оно проснулось!» — и связь обрывается. «Вахта» провалена. Но у тебя ещё есть шанс переиграть эту смену.',
+  // --- localized boss HUD ---
+  'boss.name.boss': 'Колосс',
+  'boss.name.warden': 'Страж',
+  'boss.name.hydra': 'Гидра',
+  'boss.name.titan': 'Титан',
+  'boss.title': '{name}   ·   ФАЗА {phase} / {max}',
+  'boss.hp': '{hp} HP',
+  'boss.boss.core': 'ЯДРО ОТКРЫТО · УХОДИТЕ ИЗ КРАСНЫХ КРУГОВ',
+  'boss.boss.armor': 'ЦЕЛЬТЕСЬ В КОРПУС · СЛЕДИТЕ ЗА КРАСНЫМ КРУГОМ',
+  'boss.warden.aegis': 'АЭГИДА {percent}% · ОБОЙДИТЕ С ФЛАНГА',
+  'boss.warden.broken': 'АЭГИДА РАЗБИТА · ДОБИВАЙТЕ КОРПУС',
+  'boss.warden.sweep': 'СЛЕДИТЕ ЗА ВЕЕРОМ ПЛАЗМЫ · ЦЕЛЬТЕСЬ В КОРПУС',
+  'boss.hydra.fallback': 'ТРИ ГОЛОВЫ · БЕЙТЕ ПО АКТИВНОЙ ГОЛОВЕ',
+  'boss.hydra.exposed': 'ЯДРО ОТКРЫТО · АТАКУЙТЕ КОРПУС',
+  'boss.hydra.head': 'ГОЛОВА {head} · ПАНЦИРЬ {carapace} / {max}',
+  'boss.hydra.head.alpha': 'АЛЬФА',
+  'boss.hydra.head.beta': 'БЕТА',
+  'boss.hydra.head.gamma': 'ГАММА',
+  'boss.titan.fallback': 'БРОНЯ · УКЛОНЯЙТЕСЬ ОТ РЕЛЬСЫ И СЕЙСМИКИ',
+  'boss.titan.overheated': 'ПЕРЕГРЕВ {seconds}с · ОКНО УЯЗВИМОСТИ',
+  'boss.titan.seismic': 'БРОНЯ · ПРЫГАЙТЕ ЧЕРЕЗ СЕЙСМИЧЕСКУЮ ВОЛНУ',
+  'boss.titan.rail': 'БРОНЯ · УХОДИТЕ С ЛИНИИ РЕЛЬСОТРОНА',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2060,6 +2083,29 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'campaign.mission.cold-shutdown.debrief.victoryText':
   'campaign.mission.cold-shutdown.debrief.defeatTitle': 'THE LOOP RUNS AWAY',
   'campaign.mission.cold-shutdown.debrief.defeatText':
+  // --- localized boss HUD ---
+  'boss.name.boss': 'Colossus',
+  'boss.name.warden': 'Warden',
+  'boss.name.hydra': 'Hydra',
+  'boss.name.titan': 'Titan',
+  'boss.title': '{name}   ·   PHASE {phase} / {max}',
+  'boss.hp': '{hp} HP',
+  'boss.boss.core': 'CORE EXPOSED · LEAVE THE RED CIRCLES',
+  'boss.boss.armor': 'AIM FOR THE HULL · WATCH THE RED CIRCLE',
+  'boss.warden.aegis': 'AEGIS {percent}% · FLANK IT',
+  'boss.warden.broken': 'AEGIS BROKEN · FINISH THE HULL',
+  'boss.warden.sweep': 'WATCH THE PLASMA FAN · AIM FOR THE HULL',
+  'boss.hydra.fallback': 'THREE HEADS · HIT THE ACTIVE HEAD',
+  'boss.hydra.exposed': 'CORE EXPOSED · ATTACK THE HULL',
+  'boss.hydra.head': 'HEAD {head} · CARAPACE {carapace} / {max}',
+  'boss.hydra.head.alpha': 'ALPHA',
+  'boss.hydra.head.beta': 'BETA',
+  'boss.hydra.head.gamma': 'GAMMA',
+  'boss.titan.fallback': 'ARMORED · DODGE THE RAIL AND SEISMIC WAVES',
+  'boss.titan.overheated': 'OVERHEATED {seconds}s · VULNERABLE WINDOW',
+  'boss.titan.seismic': 'ARMORED · JUMP OVER THE SEISMIC WAVE',
+  'boss.titan.rail': 'ARMORED · CLEAR THE RAILGUN LINE',
+
 };
 
 /** Both runtime catalogs keyed by supported locale. */
