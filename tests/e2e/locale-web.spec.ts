@@ -34,6 +34,14 @@ test('?lang=en switches the live hangar to English for localized domain layers',
   expect(body).not.toContain('Селин');
   expect(body).not.toContain('VLR-7 Такт');
   expect(body).not.toContain('PD-9 Шанс');
+  await page.locator('#nav button').nth(3).click();
+  await expect(page.locator('#collectionCatalog')).toBeVisible();
+  const collection = (await page.locator('#collection').innerText()).toUpperCase();
+  for (const expected of ['VLR-7 TACT', 'VLR-7 TACT · CH', 'ORION-SR ZENITH', 'ASSAULT RIFLE']) {
+    expect(collection).toContain(expected);
+  }
+  expect(collection).not.toContain('VLR-7 ТАКТ');
+  expect(collection).not.toContain('АВТОМАТ');
   expect(errors).toEqual([]);
 });
 
@@ -55,5 +63,13 @@ test('stored web language survives reload and ?lang= overrides it', async ({ pag
   expect(russian).toContain('VLR-7 Такт');
   expect(russian).toContain('PD-9 Шанс');
   expect(russian).not.toContain('VLR-7 Tact');
+  await page.locator('#nav button').nth(3).click();
+  await expect(page.locator('#collectionCatalog')).toBeVisible();
+  const ruCollection = (await page.locator('#collection').innerText()).toUpperCase();
+  expect(ruCollection).toContain('VLR-7 ТАКТ');
+  expect(ruCollection).toContain('ORION-SR ЗЕНИТ');
+  expect(ruCollection).toContain('АВТОМАТ');
+  expect(ruCollection).not.toContain('VLR-7 TACT');
+  expect(ruCollection).not.toContain('ASSAULT RIFLE');
   expect(errors).toEqual([]);
 });

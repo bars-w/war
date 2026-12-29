@@ -12,6 +12,7 @@ import { required } from '../../features/battle/match/model';
 import type { TrainingActions } from '../components/ui.types';
 import { bindCommerceActions, renderCommerceSection } from './commerce-ui';
 import { getLocale, t, type Locale, type MessageKey } from '../../i18n';
+import { catalogItemName, weaponFamilyName } from '../../i18n/game-terms';
 
 export interface MetaActions extends TrainingActions {
   readonly previewDye: (id: number) => void;
@@ -38,7 +39,8 @@ const fmt = (n: number, locale: Locale = getLocale()): string =>
   Number(n).toLocaleString(locale === 'en' ? 'en-US' : 'ru-RU', { maximumFractionDigits: 1 });
 const fmtInteger = (n: number, locale: Locale = getLocale()): string =>
   Number(n).toLocaleString(locale === 'en' ? 'en-US' : 'ru');
-const name = (id: number): string => required(itemIndex.get(id), 'catalog item').NAME_RU;
+const name = (id: number): string =>
+  catalogItemName(required(itemIndex.get(id), 'catalog item'), getLocale());
 const accents: readonly string[] = ['#9ab4c9', '#64ebac', '#a99aff', '#ff955a', '#64ebac', '#64ebac'];
 const collectionTabs: readonly (readonly [CollectionSection, MessageKey])[] = [
   ['armory', 'meta.tab.armory'],
@@ -195,7 +197,7 @@ export function metaViews(actions: MetaActions): MetaViews {
       t('meta.armory.familyAria') +
       '">' +
       familyNames
-        .map((n, i) =>
+        .map((_, i) =>
           (slot === 2 && i === 4) ||
           (slot === 3 && i === 9) ||
           (![2, 3].includes(slot) && ![4, 9].includes(i))
@@ -205,7 +207,7 @@ export function metaViews(actions: MetaActions): MetaViews {
               (f === i ? 'selected' : '') +
               (permitsSlot(p.role, i, slot) ? '' : ' disabled') +
               '>' +
-              n +
+              weaponFamilyName(i) +
               (permitsSlot(p.role, i, slot) ? '' : t('meta.armory.otherClass')) +
               '</option>'
             : '',
@@ -323,7 +325,7 @@ export function metaViews(actions: MetaActions): MetaViews {
             '<article class="meta-card collection-card" style="--accent:' +
             (accents[i] ?? '') +
             '"><div class="card-top"><span>' +
-            (familyNames[f] ?? '') +
+            weaponFamilyName(f) +
             '</span><small>' +
             (have ? t('meta.status.unlocked') : t('meta.status.locked')) +
             '</small></div>' +
