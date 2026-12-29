@@ -1,8 +1,17 @@
 # WAR · Сектор 07 — статус реализации плана v2
 
-**Обновлено:** 29.12.2026, сороковой раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
+**Обновлено:** 29.12.2026, сорок первый раунд исполнения [плана доработки v2](plans/2026-12-28-war-top-indie-v2-plan.md).  
 **Аудит:** [готовность v2](audits/2026-12-28-war-top-indie-v2-audit.md).  
-**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `7b539f8` — RU/EN названия/метки 36 крафтовых вариантов оружия; расширенный Chromium EN-смоук. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+**Ветка:** `architecture/gamekit-v2`. Коммит раунда: `2733369` — RU/EN имена героев в info/cast.names + расширенный Chromium EN-смоук. В дереве остаются внешние незакоммиченные изменения арта/каталога/UI/a11y/settings/audio/keybinds/субтитров/package.json/AUTOPILOT; они не входят в наши коммиты.
+
+## Раунд 41: RU/EN отображаемые имена героев (info и cast.names)
+
+- **Коммит `2733369`:** `src/i18n/game-terms.ts` дополнен `heroName(hero,locale?)` с 4 ключами × RU/EN: `hero.{selin,noel,aira,ren}.name` — Селин/Ноэль/Айра/Рен ↔ **Selin/Noel/Aira/Ren**; неизвестный индекс → ''. 
+- **`src/data/data.ts`:** Proxy-кортеж `info` теперь локализует и индекс 0 (имя героя) через `heroName`; `title/description` уже локализованы в раунде 36. Внешние потребители (`menu.ts` вкладки героев/заголовок «МОЙ БОЕЦ», `modes.ts` heroName, `reports.ts`, `training.ts`, `hud/overlays.ts`) автоматически показывают EN-имена без правки этих файлов. 
+- **`src/features/roster/cast.ts`:** `names` стал locale-aware Proxy: индексы 0–3 читают `heroName` по активной локали; `slots` (`Selin/Noel/Aira/Ren`), порядок v7-слотов, `CastSlot`/`CastState`, `weaponItem/weaponKey` и визуальные ID не менялись; неизвестный индекс → undefined. `heroes`/архивный `baseNames`/runtime `NAME_RU` в каталоге оставлены как есть. В коммит включены только наши 8 строк каталога (4×2) в staged-блоб; catalog.test уже разрешает namespace `hero` и проверяет `game-terms.ts` как owned. Базовый каталог — **929 ключей**.
+- **Живой Chromium:** web пересобран; `/?lang=en` показывает вкладки **Selin, Aira, Ren, Noel** и заголовок **SELIN** вместо «Селин/Айра/Рен/Ноэль». Просмотрен `artifacts/round41-en-hangar.png`: также работают ранее локализованные карточки оружия VLR-7 Tact, PD-9 Chance, K-1 Thorn, KSR-4 Rumble, OSA-9 Swift, класс Assault/перк, Rocket/Turret, DOMINATION, SKYLINE RIDGE. Внешние заголовки «АНГАР/НАВЫКИ/МАГАЗИН/КОЛЛЕКЦИЯ/МОЙ БОЕЦ/ОРУЖИЕ И УСТРОЙСТВА», «ЗДОРОВЬЕ/ЩИТ/УРОН/СКОРОСТЬ» и нижняя подсказка режима остаются русскими (внешние незакоммиченные файлы). `tests/e2e/locale-web.spec.ts` расширен EN-именами/заголовком и проверкой отсутствия «Селин/SELIN» в EN, а в RU-переключении — наличием «Селин/СЕЛИН/VLR-7 Такт/PD-9 Шанс» и отсутствием английских; **2/2 PASS за 21.8с**, ошибок страницы нет.
+- **Тесты:** `src/i18n/game-terms.test.ts` — теперь **5 тестов**: прежние проверки способностей/устройств/станций адаптированы (имена героев ожидаемо меняются, длины/ID стабильны), добавлен тест hero display names для info/cast, явного locale, неизвестных индексов и возврата RU↔EN. Итог `npx vitest run` — **164 файла, 2125 тестов PASS**; `npx tsc --noEmit`, `npm run lint`, `npm run arch:check` — PASS (**362 модуля, 1472 связи, 0 нарушений**); все четыре сборки PASS; Playwright Chromium locale-web — 2/2 PASS. APK/RC после JS-изменения не пересобирались.
+- **Ограничения:** внешняя оболочка/меню/коллекция/настройки/обучение остаются частично русскими; UI-переключатель языка отсутствует (только `?lang=en`/storage); `meta-ui` коллекция читает `NAME_RU` напрямую. Реальный QA VK/Playgama/Android, production-подпись/биллинг/серверная проверка чеков, prediction/reconciliation, нагрузочный профиль и живой плейтест G1 не закрыты.
 
 ## Раунд 40: RU/EN названия и метки крафтовых вариантов оружия
 
