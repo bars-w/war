@@ -1,7 +1,8 @@
-import raw from './catalog.generated.json';
+import { decodePackedGzipBase64 } from './catalog.inflate';
+import { catalogPackedGzipBase64 } from './catalog.packed';
 import type { CatalogItem, CatalogItemBase, WeaponRow } from './catalog.types';
 
-const data = raw as unknown as {
+const data = JSON.parse(decodePackedGzipBase64(catalogPackedGzipBase64)) as {
   readonly items: readonly CatalogItem[];
   readonly weapons: readonly WeaponRow[];
 };

@@ -1155,6 +1155,18 @@ export const RU_MESSAGES = {
   'station.dome': 'Купол',
   'station.med': 'Медстанция',
 
+  // --- localized weapon family labels ---
+  'weapon.family.assault': 'Автомат',
+  'weapon.family.rifle': 'Винтовка',
+  'weapon.family.shotgun': 'Дробовик',
+  'weapon.family.machinegun': 'Пулемёт',
+  'weapon.family.pistol': 'Пистолет',
+  'weapon.family.charger': 'Зарядник',
+  'weapon.family.launcher': 'Ракетница',
+  'weapon.family.flamethrower': 'Огнемёт',
+  'weapon.family.smg': 'ПП',
+  'weapon.family.melee': 'Ближний бой',
+
 } as const;
 
 export type MessageKey = keyof typeof RU_MESSAGES;
@@ -2290,6 +2302,18 @@ export const EN_MESSAGES: Readonly<Record<MessageKey, string>> = {
   'station.mine': 'Mine',
   'station.dome': 'Dome',
   'station.med': 'Med Station',
+
+  // --- localized weapon family labels ---
+  'weapon.family.assault': 'Assault Rifle',
+  'weapon.family.rifle': 'Rifle',
+  'weapon.family.shotgun': 'Shotgun',
+  'weapon.family.machinegun': 'Machine Gun',
+  'weapon.family.pistol': 'Pistol',
+  'weapon.family.charger': 'Charger',
+  'weapon.family.launcher': 'Launcher',
+  'weapon.family.flamethrower': 'Flamethrower',
+  'weapon.family.smg': 'SMG',
+  'weapon.family.melee': 'Melee',
 
 };
 

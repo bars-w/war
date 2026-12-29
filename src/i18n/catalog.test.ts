@@ -231,7 +231,7 @@ describe('i18n catalog integrity', () => {
 
   it('groups keys by documented namespaces and covers required online/commerce semantics', () => {
     for (const key of Object.keys(ALL_RU)) {
-      expect(key).toMatch(/^(common|app|online|commerce|campaign|meta|reports|loading|boss|arena|role|mode|order|hero|wrist|station)\./);
+      expect(key).toMatch(/^(common|app|online|commerce|campaign|meta|reports|loading|boss|arena|role|mode|order|hero|wrist|station|weapon)\./);
     }
     const required: readonly string[] = [
       'common.close',

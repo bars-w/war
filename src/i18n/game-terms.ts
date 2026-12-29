@@ -68,3 +68,76 @@ export function stationName(id: number, locale: Locale = getLocale()): string {
       return '';
   }
 }
+
+const EN_LOOKALIKES: Readonly<Record<string, string>> = {
+  А: 'A',
+  В: 'B',
+  Е: 'E',
+  К: 'K',
+  М: 'M',
+  Н: 'N',
+  О: 'O',
+  Р: 'P',
+  П: 'P',
+  С: 'C',
+  Т: 'T',
+  У: 'U',
+  Х: 'X',
+  а: 'a',
+  е: 'e',
+  о: 'o',
+  р: 'p',
+  с: 'c',
+  у: 'u',
+  х: 'x',
+};
+const ANY_CYRILLIC = /[\u0400-\u04ff]/;
+
+/**
+ * Picks the catalog item's localized name. English rows occasionally contain
+ * Cyrillic lookalike letters (for example Cyrillic М in model suffixes); those
+ * are normalized to their Latin counterparts. Rows without a clean English
+ * name fall back to Russian instead of showing mixed-script mojibake.
+ */
+export function catalogItemName(
+  item: { readonly NAME_RU?: string; readonly NAME_EN?: string } | null | undefined,
+  locale: Locale = getLocale(),
+): string {
+  if (!item) return '';
+  if (locale === 'en') {
+    const raw = (item.NAME_EN ?? '').trim();
+    if (raw.length > 0) {
+      const normalized = raw.replace(/[АВЕКМНОПРСТУХаеорсух]/g, (letter) => EN_LOOKALIKES[letter] ?? letter);
+      if (!ANY_CYRILLIC.test(normalized) && /[A-Za-z]/.test(normalized)) return normalized;
+    }
+  }
+  return (item.NAME_RU ?? '').trim();
+}
+
+/** Localized weapon family label; ids follow the canonical ten families order. */
+export function weaponFamilyName(id: number, locale: Locale = getLocale()): string {
+  switch (id) {
+    case 0:
+      return t('weapon.family.assault', undefined, locale);
+    case 1:
+      return t('weapon.family.rifle', undefined, locale);
+    case 2:
+      return t('weapon.family.shotgun', undefined, locale);
+    case 3:
+      return t('weapon.family.machinegun', undefined, locale);
+    case 4:
+      return t('weapon.family.pistol', undefined, locale);
+    case 5:
+      return t('weapon.family.charger', undefined, locale);
+    case 6:
+      return t('weapon.family.launcher', undefined, locale);
+    case 7:
+      return t('weapon.family.flamethrower', undefined, locale);
+    case 8:
+      return t('weapon.family.smg', undefined, locale);
+    case 9:
+      return t('weapon.family.melee', undefined, locale);
+    default:
+      return '';
+  }
+}

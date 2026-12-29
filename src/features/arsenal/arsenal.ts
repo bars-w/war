@@ -2,6 +2,8 @@ import { RANGED, rangedForRole, validWeaponRole, permitsSlot } from './access';
 import { installVariants } from './variants';
 import { items, weapons, itemIndex, familyNames } from '../catalog/catalog.lookup';
 import type { ArsenalWeapon } from './arsenal.types';
+import { getLocale } from '../../i18n';
+import { catalogItemName, weaponFamilyName } from '../../i18n/game-terms';
 export { items, weapons, itemIndex, familyNames };
 export type { ArsenalWeapon } from './arsenal.types';
 
@@ -71,13 +73,24 @@ export const model = (kit: WeaponKit | null | undefined, family: number): Arsena
   requireWeapon(kit?.models?.[family] ?? baseIds[family]);
 export const modelName = (kit: WeaponKit | null | undefined, family: number): string => {
   const gun = model(kit, family);
-  return itemIndex.get(gun.TypeId)?.NAME_RU ?? '';
+  return catalogItemName(itemIndex.get(gun.TypeId), getLocale());
 };
-export const baseGuns: readonly GunSummary[] = baseIds.map((id, i) => {
+const baseRows: GunSummary[] = baseIds.map((id, i) => {
   const w = requireWeapon(id);
   const name = familyNames[i];
   if (name === undefined) throw new Error('Unknown weapon family index: ' + i);
   return [name, w.ClipSize, w.FireRate, w.Damage, w.BulletSpeed, w.ReloadTime] as const;
+});
+/** Base weapon summaries; the family label follows the active UI locale. */
+export const baseGuns: readonly GunSummary[] = new Proxy(baseRows, {
+  get(target, property, receiver): unknown {
+    if (typeof property === 'string' && /^\d+$/.test(property)) {
+      const index = Number(property);
+      const row = target[index];
+      if (row !== undefined) return [weaponFamilyName(index), row[1], row[2], row[3], row[4], row[5]];
+    }
+    return Reflect.get(target, property, receiver);
+  },
 });
 // One source unit is three arena units. Preserve time of flight and weapon DPS.
 export const unit = 3;
