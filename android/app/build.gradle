@@ -11,6 +11,35 @@ if (!myTrackerApiKey) {
     myTrackerApiKey = "REPLACE_WITH_MYTRACKER_API_KEY"
 }
 
+// Release signing is opt-in and comes only from explicit environment variables
+// or local Gradle properties (-P / untracked ~/.gradle/gradle.properties).
+// Nothing is hardcoded here; debug builds never require or use this config.
+def releaseSigningValue = { String name ->
+    def raw = System.getenv(name)
+    if (raw == null || raw.length() == 0) {
+        raw = project.findProperty(name)
+    }
+    return raw == null ? null : raw.toString()
+}
+def releaseKeystorePath = releaseSigningValue("ANDROID_RELEASE_KEYSTORE")?.trim()
+def releaseKeystorePassword = releaseSigningValue("ANDROID_RELEASE_KEYSTORE_PASSWORD")
+def releaseKeyAlias = releaseSigningValue("ANDROID_RELEASE_KEY_ALIAS")?.trim()
+def releaseKeyPassword = releaseSigningValue("ANDROID_RELEASE_KEY_PASSWORD")
+def missingReleaseSigning = []
+if (!releaseKeystorePath) {
+    missingReleaseSigning << "ANDROID_RELEASE_KEYSTORE"
+}
+if (!releaseKeystorePassword) {
+    missingReleaseSigning << "ANDROID_RELEASE_KEYSTORE_PASSWORD"
+}
+if (!releaseKeyAlias) {
+    missingReleaseSigning << "ANDROID_RELEASE_KEY_ALIAS"
+}
+if (!releaseKeyPassword) {
+    missingReleaseSigning << "ANDROID_RELEASE_KEY_PASSWORD"
+}
+def hasReleaseSigning = missingReleaseSigning.isEmpty()
+
 android {
     namespace = "com.sector07.war"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -33,11 +62,73 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing false
+                enableV2Signing true
+                enableV3Signing true
+                enableV4Signing false
+            }
+        }
+    }
     buildTypes {
         release {
+            // Release-candidate validation: R8 shrinking/optimization and resource
+            // shrinking stay enabled. Never silently fall back to the debug key.
             minifyEnabled true
+            shrinkResources true
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+tasks.register("validateReleaseSigning") {
+    group = "verification"
+    description = "Refuses unsigned/debug-signed release builds and checks release signing inputs."
+    doLast {
+        if (!hasReleaseSigning) {
+            throw new GradleException(
+                "Release signing is not configured. Missing: ${missingReleaseSigning.join(', ')}. " +
+                    "Set ANDROID_RELEASE_KEYSTORE, ANDROID_RELEASE_KEYSTORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS and " +
+                    "ANDROID_RELEASE_KEY_PASSWORD via environment or local Gradle properties. " +
+                    "Debug builds are unaffected."
+            )
+        }
+        if (!file(releaseKeystorePath).isFile()) {
+            throw new GradleException(
+                "Release keystore file was not found (ANDROID_RELEASE_KEYSTORE). Use an absolute path to an existing keystore."
+            )
+        }
+    }
+}
+
+tasks.matching {
+    it.name in ["assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle", "signReleaseBundle"]
+}.configureEach {
+    dependsOn("validateReleaseSigning")
+}
+
+// Catch aggregate tasks (for example `assemble` or `build`) that would otherwise
+// try to produce an unsigned release artifact when signing inputs are absent.
+gradle.taskGraph.whenReady { graph ->
+    def releaseTaskNames = ["assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle", "signReleaseBundle"] as Set
+    def requestsRelease = graph.allTasks.any { task ->
+        task.project == project && releaseTaskNames.contains(task.name)
+    }
+    if (requestsRelease && !hasReleaseSigning) {
+        throw new GradleException(
+            "Release signing is not configured. Missing: ${missingReleaseSigning.join(', ')}. " +
+                "Refusing to build an unsigned or debug-signed release. Set the ANDROID_RELEASE_* signing variables " +
+                "(see android/README.md). Debug builds are unaffected."
+        )
     }
 }
 

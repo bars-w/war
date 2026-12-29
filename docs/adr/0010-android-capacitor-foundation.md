@@ -1,8 +1,9 @@
 # ADR 0010 — Android Capacitor foundation for WAR · Сектор 07
 
-- Статус: **debug APK собран и проверен офлайн; нативный плагин скомпилирован; устройство/сеть/релиз не проверены**.
+- Статус: **debug APK и test-signed release candidate (APK/AAB, R8/shrink) собраны и проверены офлайн; production-релиз, устройство и сеть не проверены**.
 - Дата: 2026-12-28 (обновлено после реальной сборки APK).
 - Область: только Android-контур. Web/VK/Playgama-адаптеры и их SDK не меняются.
+- Release-candidate срез (R8, env-only подпись, APK/AAB, ограничения) вынесен в [ADR 0032](0032-android-release-build.md).
 
 ## Контекст
 
@@ -138,8 +139,9 @@ JS-обёртка/`AdsPort`/аналитика пока не подключен�
 - Нет JS-интеграции `Sector07Ads`, consent-UI, реальных ad unit id и tracker id, событий MyTracker.
 - Нет биллинга магазина/серверной проверки чеков; `BILLING`-разрешение и `billingclient` —
   транзитивные зависимости MyTracker.
-- Нет release-сборки, R8, собственной подписи, `google-services.json`, Firebase, Google Mobile Ads,
-  mediation-адаптеров и отдельного AppMetrica SDK.
+- Production-релиз, production-keystore/CI-секреты, Play App Signing, `google-services.json`, Firebase,
+  Google Mobile Ads, mediation-адаптеры и отдельный AppMetrica SDK не добавлялись. Валидационная
+  R8-сборка с эфемерным test-сертификатом (APK/AAB, не для магазина) описана в [ADR 0032](0032-android-release-build.md).
 - Не добавлялись фиктивные manifest-ключи `yandex_ads_app_id`/`mytracker_api_key`: AAR
   8.8.1/3.6.0 их не читают; используется runtime-аргумент/ресурс.
 
@@ -162,5 +164,5 @@ lint/format сгенерированные gitignored копии web-ассет�
 удалены; для повторного `npm run check` после сборки APK их нужно удалить или добавить пути в
 корневые ignore-конфиги (см. `android/README.md`).
 
-**Не проверено:** запуск на устройстве/эмуляторе, реальные РСЯ/MyTracker/биллинг, release-сборка
-и подпись, стор-публикация, HTTPS/WSS собственного сервера на устройстве.
+**Не проверено:** запуск на устройстве/эмуляторе (включая release R8-runtime), реальные РСЯ/MyTracker/
+биллинг, production-подпись и стор-публикация, HTTPS/WSS собственного сервера на устройстве.

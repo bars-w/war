@@ -257,6 +257,36 @@ describe('Android build configuration contract', () => {
     expect(apkScript).toContain("'war-debug.apk'");
     expect(apkScript).not.toMatch(/\bshell:\s*true\b/);
   });
+
+  it('ships an env-driven release-candidate builder that never hardcodes signing secrets', () => {
+    const releaseScriptPath = resolve(projectRoot, 'scripts/build-android-release.mjs');
+    expect(existsSync(releaseScriptPath)).toBe(true);
+    const releaseScript = readText(releaseScriptPath);
+    for (const variable of [
+      'ANDROID_RELEASE_KEYSTORE',
+      'ANDROID_RELEASE_KEYSTORE_PASSWORD',
+      'ANDROID_RELEASE_KEY_ALIAS',
+      'ANDROID_RELEASE_KEY_PASSWORD',
+    ]) {
+      expect(releaseScript).toContain(variable);
+    }
+    expect(releaseScript).toContain("'assembleRelease'");
+    expect(releaseScript).toContain("'bundleRelease'");
+    expect(releaseScript).toContain('org.gradle.wrapper.GradleWrapperMain');
+    expect(releaseScript).toContain('com.android.apksigner.ApkSignerTool');
+    expect(releaseScript).toContain('Verified using v2 scheme');
+    expect(releaseScript).toContain('Verified using v3 scheme');
+    expect(releaseScript).toContain('jarsignerBinary');
+    expect(releaseScript).toContain("'war-release-rc.apk'");
+    expect(releaseScript).toContain("'war-release-rc.aab'");
+    expect(releaseScript).toContain('Not for store publication');
+    expect(releaseScript).not.toMatch(/\bshell:\s*true\b/);
+    expect(releaseScript).not.toMatch(
+      /\bANDROID_RELEASE_(?:KEYSTORE_PASSWORD|KEY_PASSWORD)\s*[:=]\s*["'][^"']+["']/,
+    );
+    expect(releaseScript).not.toMatch(/storePassword\s*[:=]\s*["'][^"']+["']/);
+    expect(releaseScript).not.toMatch(/\bkeytool\b[\s\S]{0,80}-genkeypair/);
+  });
 });
 
 describe('generated Android project configuration', () => {
@@ -327,6 +357,70 @@ describe('generated Android project configuration', () => {
     expect(appBuild).toContain('System.getenv("MYTRACKER_API_KEY")');
     expect(appBuild).toContain('resValue "string", "mytracker_api_key_injected", myTrackerApiKey');
     expect(appBuild).toContain("apply from: 'capacitor.build.gradle'");
+  });
+
+  it('enables R8 + resource shrinking and opt-in env-only release signing without debug fallback', () => {
+    const appBuild = readText(resolve(androidRoot, 'app/build.gradle'));
+    for (const variable of [
+      'ANDROID_RELEASE_KEYSTORE',
+      'ANDROID_RELEASE_KEYSTORE_PASSWORD',
+      'ANDROID_RELEASE_KEY_ALIAS',
+      'ANDROID_RELEASE_KEY_PASSWORD',
+    ]) {
+      expect(appBuild).toContain(variable);
+    }
+    expect(appBuild).toContain('System.getenv(name)');
+    expect(appBuild).toContain('project.findProperty(name)');
+    expect(appBuild).toContain('if (hasReleaseSigning)');
+    expect(appBuild).toContain('signingConfig signingConfigs.release');
+    expect(appBuild).toMatch(/minifyEnabled true/);
+    expect(appBuild).toMatch(/shrinkResources true/);
+    expect(appBuild).toContain(
+      "proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+    );
+    expect(appBuild).toContain('enableV2Signing true');
+    expect(appBuild).toContain('enableV3Signing true');
+    expect(appBuild).toContain('tasks.register("validateReleaseSigning")');
+    expect(appBuild).toContain('Refusing to build an unsigned or debug-signed release');
+    expect(appBuild).not.toContain('signingConfig signingConfigs.debug');
+    expect(appBuild).not.toMatch(/\b(?:storePassword|keyPassword)\s+["'][^"']+["']/);
+    expect(appBuild).not.toMatch(/\b(?:storePassword|keyPassword)\s*=\s*["'][^"']+["']/);
+
+    const gradleProperties = readText(resolve(androidRoot, 'gradle.properties'));
+    expect(gradleProperties).not.toMatch(
+      /ANDROID_RELEASE|KEYSTORE|STORE_PASSWORD|KEY_PASSWORD|storePassword|keyPassword/i,
+    );
+    const androidIgnore = readText(resolve(androidRoot, '.gitignore'));
+    for (const pattern of ['*.jks', '*.keystore', '*.p12', '*.pfx', 'keystore.properties']) {
+      expect(androidIgnore).toContain(pattern);
+    }
+    const rootIgnore = readText(resolve(projectRoot, '.gitignore'));
+    expect(rootIgnore).toContain('artifacts/');
+  });
+
+  it('keeps Capacitor bridge, plugin reflection, WebView interfaces and SDK entry points under R8', () => {
+    const rules = readText(resolve(androidRoot, 'app/proguard-rules.pro'));
+    for (const rule of [
+      '-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod',
+      '-keep class com.sector07.war.** { *; }',
+      '-keep class com.getcapacitor.** { *; }',
+      '-keep interface com.getcapacitor.** { *; }',
+      '@android.webkit.JavascriptInterface <methods>;',
+      '-keep @com.getcapacitor.annotation.CapacitorPlugin public class * { *; }',
+      '-keep public class * extends com.getcapacitor.Plugin { *; }',
+      '-keep @interface com.getcapacitor.annotation.** { *; }',
+      '-keep @interface com.getcapacitor.PluginMethod { *; }',
+      '@com.getcapacitor.PluginMethod public <methods>;',
+      '-keep class com.yandex.mobile.ads.common.YandexAds { *; }',
+      '-keep class com.yandex.mobile.ads.rewarded.** { *; }',
+      '-keep class com.yandex.mobile.ads.interstitial.** { *; }',
+      '-keep class com.yandex.mobile.ads.banner.** { *; }',
+      '-keep class com.my.tracker.MyTracker { *; }',
+    ]) {
+      expect(rules, rule).toContain(rule);
+    }
+    // R8 must not be disabled or silenced in order to make the release green.
+    expect(rules).not.toMatch(/^\s*-dont(?:shrink|obfuscate|optimize)\b|\b-ignorewarnings\b/m);
   });
 
   it('registers a compiled consent-gated Sector07Ads bridge with placeholder-safe tracker config', () => {
