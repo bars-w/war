@@ -58,7 +58,7 @@ describe('Warden (Страж) selection and configuration', () => {
     expect(bossKindFor('foundry', Number.NaN)).toBe('boss');
     expect(bossKindFor('ridge', 0)).toBe('boss');
     expect(bossKindFor('ridge', 1)).toBe('boss');
-    expect(bossKindFor('ridge', 2)).toBe('boss');
+    expect(bossKindFor('ridge', 2)).toBe('titan');
     expect(bossKindFor('reactor', 0)).toBe('boss');
     expect(bossKindFor('reactor', 1)).toBe('boss');
     expect(bossKindFor('reactor', 2)).toBe('hydra');

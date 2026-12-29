@@ -13,12 +13,14 @@ export type GameMode =
   | 'team3'
   | 'crystal3';
 
-export type RobotKind = 'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss' | 'warden' | 'hydra';
+export type RobotKind =
+  'scout' | 'rifle' | 'rocket' | 'heavy' | 'jammer' | 'boss' | 'warden' | 'hydra' | 'titan';
 /**
  * Heavy siege bosses that can lead the fifth survival wave. `'boss'` is the
- * Colossus, `'warden'` the foundry aegis guard, `'hydra'` the reactor serpent.
+ * Colossus, `'warden'` the foundry aegis guard, `'hydra'` the reactor serpent,
+ * `'titan'` the ridge siege mech.
  */
-export type BossKind = 'boss' | 'warden' | 'hydra';
+export type BossKind = 'boss' | 'warden' | 'hydra' | 'titan';
 /** Active plasma sweep of the Warden boss; null while idle or telegraphing. */
 export interface WardenState {
   /** Volleys still to release in the current sweep. */
@@ -52,6 +54,22 @@ export interface HydraState {
   /** Seconds until the next volley of the current attack. */
   delay: number;
   /** World-space aim point captured when the attack was locked. */
+  aimX: number;
+  aimY: number;
+}
+/** Signature attack of the Titan siege mech. */
+export type TitanPattern = 'rail' | 'seismic';
+/** Siege-mech boss: cool armored gun cycles alternate with open overheat windows. */
+export interface TitanState {
+  /** True while the vents are open: no attacks, armor dropped, direct damage amplified. */
+  overheated: boolean;
+  /** Seconds left in the overheat window; 0 while armored. */
+  vent: number;
+  /** Index of the next attack in the current phase's cool-cycle sequence. */
+  step: number;
+  /** Attack currently telegraphed or just fired. */
+  pattern: TitanPattern;
+  /** World-space lock: railgun lane height / quake origin. */
   aimX: number;
   aimY: number;
 }
@@ -212,7 +230,7 @@ export interface RoundState {
   revives: number;
   bomb: Bomb | null;
   alarm: number;
-  /** Boss escalation stage: 1..3 (Colossus/Warden by pool ratio, Hydra by active head). */
+  /** Boss escalation stage 1..3 (by pool ratio; Hydra uses the active head instead). */
   bossPhase?: number;
   /** Siege boss archetype for wave five; absent means the Colossus. */
   bossKind?: BossKind;
@@ -222,6 +240,8 @@ export interface RoundState {
   warden?: WardenState | null;
   /** Active Hydra segments and attack, or null when idle/not a Hydra wave. */
   hydra?: HydraState | null;
+  /** Active Titan heat cycle and attack, or null when idle/not a Titan wave. */
+  titan?: TitanState | null;
 }
 
 export interface TrialRun {

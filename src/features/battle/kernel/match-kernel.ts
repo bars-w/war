@@ -23,6 +23,7 @@ export type {
   KernelSnapshot,
   KernelStatusSnapshot,
   KernelTrialSnapshot,
+  KernelTitanSnapshot,
   KernelWardenSnapshot,
 } from './projection';
 

@@ -4,8 +4,8 @@ import { advanceProjectiles } from '../combat/projectiles';
 import { createRoster } from '../match/roster';
 import { newTrial, checkpoint } from '../modes/trial';
 import { grenadeStun } from '../combat/status';
-import { rounds, roundStep, configureRobot, bossKindFor } from '../modes/rounds';
-import type { HydraVolley, WardenVolley } from '../modes/rounds';
+import { rounds, roundStep, configureRobot, bossKindFor, isBossRobot, TITAN_RULES } from '../modes/rounds';
+import type { HydraVolley, TitanShot, WardenVolley } from '../modes/rounds';
 import { strikeCrate } from '../modes/objectives';
 import { rack, model, unit, replenish } from '../../arsenal/arsenal';
 import { ballistics, scatter } from '../combat/ballistics';
@@ -208,6 +208,19 @@ const HYDRA_ENERGY = {
   spiral: { bolts: 8, twist: Math.PI / 12, speed: 470, damage: 22, life: 1.45 },
 } as const;
 const HYDRA_ROCKET = { damage: 70, offsets: [-110, 0, 110], flight: [0.94, 1, 1.06], gravity: 860 } as const;
+/** Titan authored shots: gold pierce railgun slugs and ground-hugging seismic waves. */
+const TITAN_STRIKE = {
+  weapon: 8,
+  tracer: 1,
+  railDamage: 85,
+  railSpeed: 2400,
+  railLife: 1.6,
+  railPierce: 10,
+  shockDamage: 40,
+  shockSpeed: 560,
+  shockLife: 2.5,
+  shockLift: 9,
+} as const;
 
 export function createMatchSimulation(options: SimulationOptions): MatchSimulation {
   const {
@@ -366,6 +379,12 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       if (b === p && a.shieldBroken) snd('shatter', { gain: 0.82 });
       return;
     }
+    if (round && !ally && a.robot === 'titan' && round.titan) {
+      // Titan's seal: cool armor plates halve direct damage; an open overheat
+      // window multiplies it instead. Phase thresholds strip the plating.
+      const phase = round.bossPhase ?? 1;
+      n *= round.titan.overheated ? (TITAN_RULES.hot[phase] ?? 1.3) : (TITAN_RULES.armor[phase] ?? 0.55);
+    }
     if (b === p && !ally) {
       mark = 0.15;
       snd(head ? 'head' : 'hit');
@@ -436,7 +455,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       a.reload = 0;
       if (!ally) {
         if (!control && !objective && !round) score[b.r] = (score[b.r] ?? 0) + 1;
-        if (a.robot === 'boss' || a.robot === 'warden' || a.robot === 'hydra') b.bosses = (b.bosses ?? 0) + 1;
+        if (isBossRobot(a.robot)) b.bosses = (b.bosses ?? 0) + 1;
         const streak = (b.streak ?? 0) + 1;
         b.streak = streak;
         const chain =
@@ -742,6 +761,70 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
     });
   }
 
+  function titanVolley(shot: TitanShot): void {
+    const { boss } = shot;
+    const muzzleX = boss.x,
+      muzzleY = boss.y - lineOfFire(boss);
+    if (shot.pattern === 'rail') {
+      // A gold piercing slug flies along the locked torso-height lane. Any jump
+      // lifts the hitbox above it; cover blocks it like every projectile.
+      const dir = shot.x < boss.x ? -1 : 1;
+      B.push({
+        a: boss,
+        x: boss.x + dir * 24,
+        y: shot.y,
+        age: 0,
+        u: dir * TITAN_STRIKE.railSpeed,
+        v: 0,
+        l: TITAN_STRIKE.railLife,
+        n: TITAN_STRIKE.railDamage,
+        weapon: TITAN_STRIKE.weapon,
+        tracer: TITAN_STRIKE.tracer,
+        device: true,
+        pierce: TITAN_STRIKE.railPierce,
+      });
+      events.push({ type: 'pulse', x: muzzleX, y: muzzleY, age: 0, team: 1, tint: '#ffd36b' });
+      fx(muzzleX + dir * 10, muzzleY, '#ffe1a1', 14, 280);
+      snd('overdrive', {
+        dx: boss.x - p.x,
+        dy: boss.y - p.y,
+        remote: true,
+        gain: 0.85,
+        pitch: 0.82,
+      });
+      return;
+    }
+    // Seismic strike: a local foot blast pushes nearby players and two
+    // ground-hugging waves roll left and right; only jumping/jetting clears them.
+    const floor = boss.y - TITAN_STRIKE.shockLift;
+    for (const dir of [-1, 1]) {
+      B.push({
+        a: boss,
+        x: boss.x + dir * 20,
+        y: floor,
+        age: 0,
+        u: dir * TITAN_STRIKE.shockSpeed,
+        v: 0,
+        l: TITAN_STRIKE.shockLife,
+        n: TITAN_STRIKE.shockDamage,
+        weapon: TITAN_STRIKE.weapon,
+        tracer: TITAN_STRIKE.tracer,
+        device: true,
+      });
+    }
+    events.push({ type: 'pulse', x: boss.x, y: boss.y - 6, age: 0, team: 1, tint: '#ffb347' });
+    fx(boss.x, boss.y - 6, '#ffcf7a', 18, 240);
+    snd('shatter', { dx: boss.x - p.x, dy: boss.y - p.y, remote: true, gain: 0.62 });
+    boom({
+      x: boss.x,
+      y: boss.y - 20,
+      n: TITAN_RULES.quakeDamage,
+      radius: TITAN_RULES.quakeRadius,
+      a: boss,
+      tech: 'physical',
+    });
+  }
+
   const field = systems({ P, B, events, fx, snd, damage, boom, roll: rand });
   const projectiles: ProjectileStepOptions = {
     B,
@@ -851,7 +934,7 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (round?.waiting) {
-      roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley);
+      roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley, titanVolley);
       if (!t) {
         if (round.siege) score[1] = 5;
         finish();
@@ -1163,7 +1246,11 @@ export function createMatchSimulation(options: SimulationOptions): MatchSimulati
       }
     }
     if (objective && objectiveStep(objective, P, score, d, announce, rand, scoreLimit)) finish();
-    if (round && roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley)) finish();
+    if (
+      round &&
+      roundStep(round, P, score, d, restart, announce, boom, wardenVolley, hydraVolley, titanVolley)
+    )
+      finish();
     if (!trial && t <= 1e-9) {
       if (round?.siege && (score[0] ?? 0) < 5) score[1] = 5;
       t = 0;

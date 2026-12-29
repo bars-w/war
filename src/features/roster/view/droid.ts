@@ -17,6 +17,8 @@ const tints: Readonly<Record<RobotKind, number>> = {
   warden: 0x1f8f8a,
   // Amethyst carapace with magenta nodes and gold trim for the three-headed Hydra.
   hydra: 0x8c3fb0,
+  // Pale titanium with ivory slabs and amber coils for the biped siege Titan.
+  titan: 0xa8b0b8,
 };
 
 // Armoured machines use the same muzzle height and movement envelope as infantry.
@@ -30,18 +32,20 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     boss = kind === 'boss',
     warden = kind === 'warden',
     hydra = kind === 'hydra',
+    titan = kind === 'titan',
     fast = kind === 'scout',
     jammer = kind === 'jammer';
   const steel = 0x75889a,
     dark = 0x1d2534,
     black = 0x0b121a,
     brass = 0xe6b45c,
-    hot = warden ? '#62f4de' : hydra ? '#ff54c8' : '#ff4b38';
+    ivory = 0xd8d0bf,
+    hot = warden ? '#62f4de' : hydra ? '#ff54c8' : titan ? '#ffc65c' : '#ff4b38';
   const tint = tints[kind];
   // The Hydra's chest cannon sits below its three fanned necks.
   if (hydra) gun.position.y = 7;
   const k = kit(body),
-    d = warden ? 38 : hydra ? 34 : boss ? 35 : heavy ? 30 : fast ? 20 : 25;
+    d = warden ? 38 : titan ? 37 : hydra ? 34 : boss ? 35 : heavy ? 30 : fast ? 20 : 25;
   k.shell(dark, [
     [-12, 14, 12],
     [-5, d - 3, 18],
@@ -138,6 +142,14 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
         visor.box(-5, 16.2, 7.6 * s, 11, 5.4, 2.4, tint, 0.28 * s);
         visor.box(-9.5, 17.4, 7.6 * s, 2.6, 2.6, 2.6, brass, 0.28 * s);
       }
+    }
+    if (titan) {
+      // Bunker brow, ivory glacis plate and a single amber sensor mast.
+      visor.box(3, 10.2, 0, 31, 3.2, 21, ivory);
+      visor.box(1, 14.4, 0, 18, 3.2, 14, dark, 0.02);
+      visor.box(-6, 16.6, 0, 3.2, 9, 3.2, steel, 0.02);
+      visor.ball(-6, 21.8, 0, 2.8, 2.6, 2.8, hot);
+      for (const s of [-1, 1]) visor.box(4, 8.4, 9.6 * s, 10, 4.2, 2.2, brass, 0.06 * s);
     }
     visor.finish();
   }
@@ -311,6 +323,21 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       for (let j = 0; j < 3; j++) k.pin(-20, 1.5 + j * 3.4, 14 * s + (j - 1) * 1.8, 1.5, 3, black, 'x');
       k.box(-9, 14, 9 * s, 4, 4, 4, hot, -0.4);
     }
+  } else if (titan) {
+    // Siege-mech fittings: ivory glacis slabs flanking the amber core, twin
+    // louvered exhaust towers behind the shoulders and hazard-striped pauldrons.
+    for (const s of [-1, 1]) {
+      k.box(13, 3, 12 * s, 9, 22, 10.5, ivory, 0.04 * s);
+      k.box(18, 10, 12 * s, 3, 2.6, 8, dark, 0.04 * s);
+      k.box(18, -4, 12 * s, 3, 2.2, 8, brass, 0.04 * s);
+      k.box(-17, 22, 13 * s, 13, 26, 10, dark, 0.08 * s);
+      k.box(-17, 36, 13 * s, 15, 3.6, 11.5, ivory, 0.08 * s);
+      for (let j = 0; j < 5; j++)
+        k.box(-24, 13 + j * 4.4, 13 * s, 2.2, 2.0, 8.4, j % 2 ? hot : brass, 0.08 * s);
+      k.box(2, 18, 17 * s, 20, 6, 12, ivory, 0.16 * s);
+      k.box(9, 20.8, 17 * s, 11, 2.4, 9, brass, 0.16 * s);
+      k.box(13, 18, 17 * s, 3.2, 3.4, 11, dark, 0.16 * s);
+    }
   }
   k.finish();
   const core = boss
@@ -319,9 +346,15 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       ? [-1, 1].map((s) => halo(body, 0, 0, 14.8 * s, 38, 38, 0x62f4de, 0.55))
       : hydra
         ? [halo(body, 0, 0, 15.2, 38, 38, 0xff54c8, 0.52), halo(body, -6, 21, 0, 30, 26, 0xb27cff, 0.4)]
-        : jammer
-          ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
-          : [];
+        : titan
+          ? [
+              halo(body, 0, 0, 14.8, 36, 36, 0xffc65c, 0.5),
+              halo(body, -18, 22, 17, 26, 30, 0xffb347, 0.4),
+              halo(body, -18, 22, -17, 26, 30, 0xffb347, 0.4),
+            ]
+          : jammer
+            ? [halo(body, -12, 27, 0, 36, 36, 0x9b7cff, 0.5)]
+            : [];
   const scan = halo(head, 13, 5, 11, 27, 15, hot, 0.8);
   const arm = kit(gun);
   arm.box(8, 0, 0, 20, 8, 8, steel);
@@ -355,6 +388,20 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
     arm.pin(29, 0, 0, 3.4, 7, black, 'x');
     arm.pin(29, 0, 0, 1.8, 8, hot, 'x');
   }
+  if (titan) {
+    // Long twin-rail siege cannon: dark receiver, pale rails, alternating
+    // steel/brass coils with amber rings and an ivory muzzle brake.
+    arm.box(24, 0, 0, 46, 8, 11, dark);
+    arm.box(22, 2.6, 0, 40, 2.6, 7, tint);
+    arm.box(25, -4.6, 0, 40, 2.6, 9, steel);
+    for (let i = 0; i < 5; i++) {
+      arm.pin(12 + i * 8, 0, 0, 6.4, 3.4, i % 2 ? brass : steel, 'x');
+      arm.pin(16 + i * 8, 0, 0, 5.0, 1.6, hot, 'x');
+    }
+    arm.box(47, 0, 0, 8, 7, 12, ivory);
+    arm.pin(51, 0, 0, 3.4, 7, black, 'x');
+    arm.pin(51, 0, 0, 1.8, 8, hot, 'x');
+  }
   if (kind === 'rifle') {
     arm.pin(30, 0, 0, 2.1, 13, steel, 'x');
     arm.pin(9, 8, 0, 3.8, 16, dark, 'x');
@@ -364,12 +411,12 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
   arm.finish();
   const flash = halo(
     gun,
-    warden ? 41 : hydra ? 36 : 35,
+    titan ? 57 : warden ? 41 : hydra ? 36 : 35,
     0,
     2,
-    warden ? 48 : 44,
+    titan ? 54 : warden ? 48 : 44,
     32,
-    warden ? '#8ffff0' : hydra ? '#ff9be6' : '#ff9b47',
+    warden ? '#8ffff0' : hydra ? '#ff9be6' : titan ? '#ffe09a' : '#ff9b47',
   );
   const legs = [-1, 1].map((s) => {
     const hip = joint(body, 0, -5, 6 * s),
@@ -403,6 +450,14 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       shin.box(2, 2, 0, 5, 8, 9, steel, 0.05 * s);
       shin.box(4.2, 1, 0, 1.2, 6, 5, hot);
       boot.box(4, 0.8, 0, 13, 3.2, 9.6, steel, -0.06);
+    }
+    if (titan) {
+      thigh.box(0, -6, 4.6 * s, 10, 15, 3.2, ivory, 0.08 * s);
+      thigh.box(1.5, -2, 0, 4, 10, 8, brass, 0.06 * s);
+      shin.box(2.6, -5, 4.2 * s, 9, 17, 3, ivory, 0.06 * s);
+      shin.box(4, -11, 0, 3, 7, 9, steel, 0.06 * s);
+      boot.box(3.4, 0.5, 0, 17, 3.2, 10, ivory, -0.06);
+      boot.box(6, 1.6, 0, 4, 2.2, 6, hot, -0.06);
     }
     boot.finish();
     return { s, hip, knee, ankle };
@@ -441,6 +496,7 @@ export function droid(scene: T.Object3D, kind: RobotKind) {
       gun.position.x = -a.recoil * Math.cos(angle);
       gun.position.y = (hydra ? 7 : 13) - a.recoil * Math.sin(angle);
       if (warden) flash.scale.set(26 + Math.abs(Math.sin(time * 9)) * 12, 34, 1);
+      if (titan) flash.scale.set(28 + Math.abs(Math.sin(time * 11)) * 14, 36, 1);
       if (hydra) {
         for (const { neck, skull, base, phase } of hydraHeads) {
           neck.rotation.z = base + Math.sin(time * 2.2 + phase) * 0.075 + angle * 0.14 - a.recoil * 0.007;

@@ -1,7 +1,15 @@
 import { SIEGE, ELIM } from './domination';
 import { loadout } from '../../../data/data';
 import { required } from '../match/model';
-import type { Blast, BossKind, Fighter, HydraPattern, RobotKind, RoundState } from '../match/model';
+import type {
+  Blast,
+  BossKind,
+  Fighter,
+  HydraPattern,
+  RobotKind,
+  RoundState,
+  TitanPattern,
+} from '../match/model';
 
 export const difficulties = ['Обычная', 'Тяжёлая', 'Кошмар'] as const;
 
@@ -32,6 +40,66 @@ export interface HydraVolley {
   readonly y: number;
 }
 export type HydraFire = (volley: HydraVolley) => void;
+
+/** One railgun slug or seismic cast scheduled by the Titan rules. */
+export interface TitanShot {
+  readonly boss: Fighter;
+  readonly phase: number;
+  readonly pattern: TitanPattern;
+  /** Rail: locked point on the firing lane (`y` is the torso height); seismic: feet origin. */
+  readonly x: number;
+  readonly y: number;
+}
+export type TitanFire = (shot: TitanShot) => void;
+
+/**
+ * Titan tuning. Its cool phase fires a fixed attack sequence while armor plates
+ * stay closed (`armor` direct-damage multiplier); every cycle ends in an open
+ * overheat window (`vent` seconds, `hot` damage multiplier) before re-armoring.
+ * Index 0 is unused; phases 1..3 follow the hull pool ratio.
+ */
+export const TITAN_RULES = {
+  sequences: [
+    [],
+    ['rail', 'rail'],
+    ['rail', 'seismic'],
+    ['rail', 'seismic', 'rail'],
+  ] as readonly (readonly TitanPattern[])[],
+  /** Direct-damage multiplier while cool (armor up), per phase. */
+  armor: [0, 0.45, 0.55, 0.65],
+  /** Direct-damage multiplier while overheated, per phase. */
+  hot: [0, 1.25, 1.3, 1.35],
+  /** Overheat window seconds per phase. */
+  vent: [0, 3.2, 2.8, 2.3],
+  /** Telegraph seconds for a rail slug per phase. */
+  railWindup: [0, 1.25, 1.1, 0.95],
+  /** Telegraph seconds for a seismic strike per phase. */
+  seismicWindup: [0, 0, 1.15, 0.95],
+  /** Quiet seconds after a shot before the next telegraph, per phase. */
+  rest: [0, 2.4, 2.0, 1.7],
+  /** Seconds before the first telegraph after vents close / entering a phase. */
+  enter: [0, 0, 1.8, 1.5],
+  /** Direct strike at the Titan's feet when the seismic pattern fires. */
+  quakeDamage: 55,
+  quakeRadius: 190,
+} as const;
+
+const bossNames: Readonly<Record<BossKind, string>> = {
+  boss: 'Колосс',
+  warden: 'Страж',
+  hydra: 'Гидра',
+  titan: 'Титан',
+};
+
+/** Pure boss predicate for HUD/tactics/report code outside the battle feature. */
+export function isBossRobot(robot: RobotKind | null | undefined): boolean {
+  return robot === 'boss' || robot === 'warden' || robot === 'hydra' || robot === 'titan';
+}
+
+/** Russian display name for a siege boss archetype; unknown input falls back to the Colossus. */
+export function bossDisplayName(kind: BossKind | null | undefined): string {
+  return kind ? (bossNames[kind] ?? 'Колосс') : 'Колосс';
+}
 
 /** Hydra tuning shared by the rules and their tests. Pattern timings use head + 1 as index. */
 export const HYDRA_RULES = {
@@ -74,12 +142,13 @@ export const WARDEN_RULES = {
 } as const;
 
 /**
- * Deterministic survival boss selection. The Colossus stays on ridge at every
- * difficulty and on reactor up to Hard; the Warden guards foundry from Hard
- * upwards; the Hydra wakes on reactor only at Nightmare difficulty.
+ * Deterministic survival boss selection. Every arena keeps the Colossus on
+ * Normal/Hard except foundry from Hard upwards (Warden); at Nightmare each
+ * arena fields its own boss: ridge → Titan, foundry → Warden, reactor → Hydra.
  */
 export function bossKindFor(levelId: unknown, difficulty: number): BossKind {
   if (!Number.isFinite(difficulty)) return 'boss';
+  if (levelId === 'ridge' && difficulty >= 2) return 'titan';
   if (levelId === 'reactor' && difficulty >= 2) return 'hydra';
   if (levelId === 'foundry' && difficulty >= 1) return 'warden';
   return 'boss';
@@ -115,6 +184,9 @@ const units: Readonly<Record<RobotKind, UnitSpec>> = {
   // The Hydra's three energy carapaces carry its durability in stages; its own
   // hull is lighter. Role 1 (venom dart + trap) gives it a third support kit.
   hydra: ['Гидра', 3, 950, 680, 3, 1, 1.35],
+  // Siege mech: a hull between Hydra and Colossus whose cool armor halves
+  // incoming damage until the forced vent window exposes it to bonus damage.
+  titan: ['Титан', 3, 1180, 760, 3, 0, 1.55],
 };
 const reserves: readonly number[] = [5, 3, 1];
 
@@ -133,6 +205,7 @@ export function rounds(type: string, difficulty = 0, bossKind: BossKind = 'boss'
     bossKind,
     warden: null,
     hydra: null,
+    titan: null,
   };
 }
 
@@ -393,6 +466,108 @@ function hydraStep(
   });
 }
 
+function titanStep(
+  r: RoundState,
+  P: readonly Fighter[],
+  dt: number,
+  announce: (txt: string, r: number) => void,
+  boom: (b: Blast) => void,
+  fire: TitanFire,
+): void {
+  const boss = P.find((a) => !a.dead && a.robot === 'titan');
+  if (!boss) {
+    r.bomb = null;
+    r.titan = null;
+    return;
+  }
+  const pool = boss.hp + boss.shield;
+  const ratio = pool / Math.max(1, boss.max + boss.shieldCap);
+  const phase = ratio <= 0.34 ? 3 : ratio <= 0.67 ? 2 : 1;
+  const was = r.bossPhase ?? 1;
+  let t = r.titan;
+  if (!t) {
+    t = { overheated: false, vent: 0, step: 0, pattern: 'rail', aimX: boss.x, aimY: boss.y - 34 };
+    r.titan = t;
+    r.bossPhase = 1;
+  }
+  if (phase > was) {
+    // Armour plates buckle as the hull crosses a threshold: the interrupted
+    // cycle vents immediately and the next phase starts with a fresh sequence.
+    r.bossPhase = phase;
+    r.bomb = null;
+    t.overheated = true;
+    t.vent = TITAN_RULES.vent[phase] ?? 2.8;
+    t.step = 0;
+    t.pattern = 'rail';
+    announce(
+      phase === 2 ? 'ТИТАН   /   БРОНЯ II · СБРОС ТЕПЛА' : 'ТИТАН   /   ЯДРО III · АВАРИЙНЫЙ СБРОС',
+      1,
+    );
+    boom({
+      x: boss.x,
+      y: boss.y - 30,
+      n: phase === 2 ? 60 : 75,
+      radius: phase === 2 ? 200 : 215,
+      a: boss,
+      tech: 'plasma',
+    });
+    return;
+  }
+  if (t.overheated) {
+    t.vent -= dt;
+    if (t.vent <= 0) {
+      t.vent = 0;
+      t.overheated = false;
+      t.step = 0;
+      r.alarm = TITAN_RULES.enter[phase] ?? 1.5;
+      announce('ТИТАН   /   БРОНЯ ЗАКРЫТА · ЗАРЯД', 1);
+    }
+    return;
+  }
+  if (r.bomb) {
+    if ((r.bomb.time -= dt) <= 0) {
+      const pattern = t.pattern;
+      const x = r.bomb.x,
+        y = r.bomb.y;
+      r.bomb = null;
+      fire({ boss, phase, pattern, x, y });
+      const sequence = TITAN_RULES.sequences[phase] ?? [];
+      t.step++;
+      if (t.step >= sequence.length) {
+        // The whole cool cycle has been fired: the siege mech must vent.
+        t.step = 0;
+        t.overheated = true;
+        t.vent = TITAN_RULES.vent[phase] ?? 2.8;
+        announce('ТИТАН   /   ПЕРЕГРЕВ · ВЕНТИЛЯЦИЯ ОТКРЫТА', 1);
+      } else {
+        r.alarm = TITAN_RULES.rest[phase] ?? 2;
+      }
+    }
+    return;
+  }
+  if ((r.alarm -= dt) <= 0) {
+    const sequence = TITAN_RULES.sequences[phase] ?? [];
+    const pattern = sequence[t.step] ?? 'rail';
+    t.pattern = pattern;
+    const lead = P[0];
+    const target = lead && !lead.dead ? lead : P.find((a) => a.r === 0 && !a.dead);
+    if (pattern === 'rail') {
+      if (!target) return;
+      t.aimX = target.x;
+      t.aimY = target.y - 34;
+      r.bomb = { x: t.aimX, y: t.aimY, time: TITAN_RULES.railWindup[phase] ?? 1.1 };
+      r.alarm = TITAN_RULES.rest[phase] ?? 2;
+      announce('ТИТАН   /   РЕЛЬСОТРОН · ЗАРЯД', 1);
+    } else {
+      t.aimX = boss.x;
+      t.aimY = boss.y - 20;
+      r.bomb = { x: t.aimX, y: t.aimY, time: TITAN_RULES.seismicWindup[phase] ?? 1 };
+      r.alarm = TITAN_RULES.rest[phase] ?? 2;
+      announce('ТИТАН   /   СЕЙСМИЧЕСКИЙ УДАР', 1);
+    }
+  }
+}
+
 export function roundStep(
   r: RoundState,
   P: readonly Fighter[],
@@ -403,6 +578,7 @@ export function roundStep(
   boom: (b: Blast) => void,
   fire: WardenFire = () => {},
   hydraFire: HydraFire = () => {},
+  titanFire: TitanFire = () => {},
 ): boolean {
   if (r.waiting) {
     r.rest -= dt;
@@ -414,6 +590,7 @@ export function roundStep(
       r.bossPhase = 1;
       r.warden = null;
       r.hydra = null;
+      r.titan = null;
       // `undefined` marks a Warden wave whose aegis has not been raised yet.
       r.wardenAegis = undefined;
       if (r.siege) r.revives = reserves[r.difficulty] ?? 0;
@@ -429,6 +606,7 @@ export function roundStep(
     const bossKind = r.bossKind ?? 'boss';
     if (bossKind === 'warden') wardenStep(r, P, dt, announce, boom, fire);
     else if (bossKind === 'hydra') hydraStep(r, P, dt, announce, boom, hydraFire);
+    else if (bossKind === 'titan') titanStep(r, P, dt, announce, boom, titanFire);
     else {
       const boss = living.find((a) => a.robot === 'boss');
       if (!boss) r.bomb = null;
@@ -495,6 +673,7 @@ export function roundStep(
   r.bomb = null;
   r.warden = null;
   r.hydra = null;
+  r.titan = null;
   r.rest = 4;
   announce(
     r.siege ? 'ВОЛНА ОТБИТА' : ours === theirs ? 'НИЧЬЯ' : ours ? 'РАУНД ВЫИГРАН' : 'РАУНД ПРОИГРАН',

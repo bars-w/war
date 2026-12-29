@@ -27,6 +27,7 @@ import type {
   RoundState,
   StatusEffect,
   SurgeState,
+  TitanPattern,
   TrialRun,
   View,
 } from '../battle/match/model';
@@ -393,6 +394,7 @@ function projectProjectiles(
     // their element tags here keeps local and remote visuals equal.
     const wardenPlasma = owner.robot === 'warden' && weapon === 0 && !rocket && !wrist;
     const hydraEnergy = owner.robot === 'hydra' && weapon === 4 && !rocket && !wrist;
+    const titanStrike = owner.robot === 'titan' && weapon === 8 && !rocket && !wrist;
     return {
       a: owner,
       x: finiteOr(shot.x, 0),
@@ -409,7 +411,9 @@ function projectProjectiles(
         ? { tech: 'plasma' as const, device: true }
         : hydraEnergy
           ? { tech: 'energy' as const, device: true }
-          : {}),
+          : titanStrike
+            ? { tracer: 1, device: true }
+            : {}),
     };
   });
 }
@@ -511,6 +515,8 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
   const hydraMax = Math.max(0, finiteOr(hydra?.carapaceMax, 0));
   const pattern: HydraPattern =
     hydra?.pattern === 'rockets' || hydra?.pattern === 'spiral' ? hydra.pattern : 'ring';
+  const titan = source.titan;
+  const titanPattern: TitanPattern = titan?.pattern === 'seismic' ? 'seismic' : 'rail';
   return {
     siege: source.siege === true,
     index: finiteOr(source.index, 0),
@@ -523,7 +529,10 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
       : null,
     alarm: finiteOr(source.alarm, 0),
     bossPhase: finiteOr(source.bossPhase, 1),
-    bossKind: source.bossKind === 'warden' || source.bossKind === 'hydra' ? source.bossKind : 'boss',
+    bossKind:
+      source.bossKind === 'warden' || source.bossKind === 'hydra' || source.bossKind === 'titan'
+        ? source.bossKind
+        : 'boss',
     wardenAegis: Math.max(0, Math.min(1, aegis)),
     warden: source.warden
       ? {
@@ -546,6 +555,16 @@ function projectRound(source: KernelRoundSnapshot | null): RoundState | null {
           delay: Math.max(0, finiteOr(hydra.delay, 0)),
           aimX: finiteOr(hydra.aimX, 0),
           aimY: finiteOr(hydra.aimY, 0),
+        }
+      : null,
+    titan: titan
+      ? {
+          overheated: titan.overheated === true,
+          vent: Math.max(0, finiteOr(titan.vent, 0)),
+          step: Math.max(0, Math.floor(finiteOr(titan.step, 0))),
+          pattern: titanPattern,
+          aimX: finiteOr(titan.aimX, 0),
+          aimY: finiteOr(titan.aimY, 0),
         }
       : null,
   };

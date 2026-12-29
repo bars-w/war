@@ -8,6 +8,7 @@ import type {
   RoundState,
   StatusEffect,
   SurgeState,
+  TitanPattern,
 } from '../match/model';
 import { KERNEL_STEP_SECONDS } from './constants';
 
@@ -147,6 +148,15 @@ export interface KernelHydraSnapshot {
   readonly aimY: number;
 }
 
+export interface KernelTitanSnapshot {
+  readonly overheated: boolean;
+  readonly vent: number;
+  readonly step: number;
+  readonly pattern: TitanPattern;
+  readonly aimX: number;
+  readonly aimY: number;
+}
+
 export interface KernelRoundSnapshot {
   readonly siege: boolean;
   readonly index: number;
@@ -165,6 +175,8 @@ export interface KernelRoundSnapshot {
   readonly warden?: KernelWardenSnapshot | null;
   /** Active Hydra head/attack state, or null when idle or not a Hydra wave. */
   readonly hydra?: KernelHydraSnapshot | null;
+  /** Active Titan heat cycle/attack state, or null when idle or not a Titan wave. */
+  readonly titan?: KernelTitanSnapshot | null;
 }
 
 export interface KernelTrialSnapshot {
@@ -350,6 +362,16 @@ function projectRound(round: RoundState | null): KernelRoundSnapshot | null {
           delay: round.hydra.delay,
           aimX: round.hydra.aimX,
           aimY: round.hydra.aimY,
+        }
+      : null,
+    titan: round.titan
+      ? {
+          overheated: round.titan.overheated,
+          vent: round.titan.vent,
+          step: round.titan.step,
+          pattern: round.titan.pattern,
+          aimX: round.titan.aimX,
+          aimY: round.titan.aimY,
         }
       : null,
   };

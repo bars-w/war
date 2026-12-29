@@ -61,7 +61,7 @@ describe('Hydra (Гидра) selection and configuration', () => {
     expect(bossKindFor('reactor', Number.NaN)).toBe('boss');
     expect(bossKindFor('ridge', 0)).toBe('boss');
     expect(bossKindFor('ridge', 1)).toBe('boss');
-    expect(bossKindFor('ridge', 2)).toBe('boss');
+    expect(bossKindFor('ridge', 2)).toBe('titan');
     expect(bossKindFor('foundry', 0)).toBe('boss');
     expect(bossKindFor('foundry', 1)).toBe('warden');
     expect(bossKindFor('foundry', 2)).toBe('warden');
@@ -544,7 +544,7 @@ describe('Hydra in a real reactor survival simulation', () => {
       ['reactor', 0, 'boss'],
       ['foundry', 2, 'warden'],
       ['foundry', 1, 'warden'],
-      ['ridge', 2, 'boss'],
+      ['ridge', 2, 'titan'],
       ['ridge', 1, 'boss'],
     ] as const) {
       const kernel = createMatchKernel({
